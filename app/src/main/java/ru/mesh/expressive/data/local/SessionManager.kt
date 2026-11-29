@@ -717,6 +717,39 @@ class SessionManager(context: Context) {
         get() = prefs.getString("marks_notify_last_birthday_date", null)
         set(value) = prefs.edit().putString("marks_notify_last_birthday_date", value).apply()
 
+    // --- Заметки к урокам, пользовательские кружки и ежедневное ЦДЗ ---
+    var lessonNotes: List<LessonNoteItem>
+        get() = getJson("lesson_notes_json") ?: emptyList()
+        set(value) = saveJson("lesson_notes_json", value)
+
+    var customClubs: List<CustomClubItem>
+        get() = getJson("custom_clubs_json") ?: emptyList()
+        set(value) = saveJson("custom_clubs_json", value)
+
+    var scheduledNoteAlarmIds: Set<String>
+        get() = prefs.getStringSet("scheduled_note_alarm_ids", emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet("scheduled_note_alarm_ids", value).apply()
+
+    var dailyCdzNotifyEnabled: Boolean
+        get() = prefs.getBoolean("daily_cdz_notify_enabled", true)
+        set(value) = prefs.edit().putBoolean("daily_cdz_notify_enabled", value).apply()
+
+    var dailyCdzNotifyHour: Int
+        get() = prefs.getInt("daily_cdz_notify_hour", 20)
+        set(value) = prefs.edit().putInt("daily_cdz_notify_hour", value.coerceIn(0, 23)).apply()
+
+    var dailyCdzNotifyMinute: Int
+        get() = prefs.getInt("daily_cdz_notify_minute", 0)
+        set(value) = prefs.edit().putInt("daily_cdz_notify_minute", value.coerceIn(0, 59)).apply()
+
+    var dailyCdzNotifyIfEmpty: Boolean
+        get() = prefs.getBoolean("daily_cdz_notify_if_empty", false)
+        set(value) = prefs.edit().putBoolean("daily_cdz_notify_if_empty", value).apply()
+
+    var dailyCdzLastSentDate: String?
+        get() = prefs.getString("daily_cdz_last_sent_date", null)
+        set(value) = prefs.edit().putString("daily_cdz_last_sent_date", value).apply()
+
     fun logout() {
         prefs.edit()
             .remove("auth_token")

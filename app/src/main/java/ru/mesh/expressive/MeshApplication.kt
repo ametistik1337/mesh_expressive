@@ -15,9 +15,13 @@ class MeshApplication : Application() {
         super.onCreate()
         appContext = applicationContext
         installCrashLogger()
-        if (SessionManager(this).bypassVpnForNetwork) {
+        val sessionManager = SessionManager(this)
+        if (sessionManager.bypassVpnForNetwork) {
             bindPhysicalNetwork(this)
         }
+        ru.mesh.expressive.util.StudyNotificationManager.ensureChannels(this)
+        ru.mesh.expressive.util.StudyNotificationManager.scheduleDailyCdzAlarm(this, sessionManager)
+        ru.mesh.expressive.util.StudyNotificationManager.rescheduleAllNoteReminders(this, sessionManager)
     }
 
     private fun installCrashLogger() {

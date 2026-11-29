@@ -113,12 +113,24 @@ fun SettingsScreen(
     val dockTabs by viewModel.dockTabs.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
+    val customClubs by viewModel.customClubs.collectAsState()
+    val dailyCdzConfig by viewModel.dailyCdzNotifyConfig.collectAsState()
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             viewModel.updateMarksNotifyConfig(context) { it.copy(enabled = true) }
+        } else {
+            Toast.makeText(context, "Разрешение на уведомления не выдано", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cdzNotifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.updateDailyCdzNotifyConfig(context) { it.copy(enabled = true) }
         } else {
             Toast.makeText(context, "Разрешение на уведомления не выдано", Toast.LENGTH_SHORT).show()
         }
@@ -133,6 +145,8 @@ fun SettingsScreen(
     var showDockTabsDialog by remember { mutableStateOf(false) }
     var showDrawerVisibilityDialog by remember { mutableStateOf(false) }
     var showGpaTargetDialog by remember { mutableStateOf(false) }
+    var showCustomClubDialog by remember { mutableStateOf(false) }
+    var editingClub by remember { mutableStateOf<ru.mesh.expressive.data.model.CustomClubItem?>(null) }
 
     val wallpaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -613,6 +627,23 @@ fun SettingsScreen(
             }
         }
 
+        // 3.5. Section: Мои кружки и секции
+        item {
+            CustomClubsSettingsSection(
+                clubs = customClubs,
+                onAddClub = {
+                    editingClub = null
+                    showCustomClubDialog = true
+                },
+                onEditClub = { club ->
+                    editingClub = club
+                    showCustomClubDialog = true
+                },
+                onToggleClub = { id, enabled -> viewModel.toggleCustomClubEnabled(id, enabled) },
+                onDeleteClub = { id -> viewModel.deleteCustomClub(id) }
+            )
+        }
+
         // 4. Section: Оценки и Успеваемость
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -886,6 +917,48 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        // 5.6. Section: Ежедневный список ЦДЗ на завтра (20:00)
+        item {
+            DailyCdzNotificationSettingsSection(
+                config = dailyCdzConfig,
+                onToggleEnabled = { enable ->
+                    if (enable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                        !ru.mesh.expressive.util.MarksNotificationManager.hasNotificationPermission(context)
+                    ) {
+                        cdzNotifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.updateDailyCdzNotifyConfig(context) { it.copy(enabled = enable) }
+                    }
+                },
+                onPickTime = {
+                    android.app.TimePickerDialog(
+                        context,
+                        { _, hour, minute ->
+                            viewModel.updateDailyCdzNotifyConfig(context) {
+                                it.copy(hour = hour, minute = minute)
+                            }
+                        },
+                        dailyCdzConfig.hour,
+                        dailyCdzConfig.minute,
+                        true
+                    ).show()
+                },
+                onToggleNotifyIfEmpty = { v ->
+                    viewModel.updateDailyCdzNotifyConfig(context) { it.copy(notifyIfEmpty = v) }
+                },
+                onSendTest = {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                        !ru.mesh.expressive.util.MarksNotificationManager.hasNotificationPermission(context)
+                    ) {
+                        cdzNotifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.sendTestDailyCdzNotification(context)
+                        Toast.makeText(context, "Сводка ЦДЗ отправлена", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
         }
 
         } // end NOTIFICATIONS
@@ -1306,6 +1379,17 @@ fun SettingsScreen(
                 showGpaTargetDialog = false
             },
             onDismiss = { showGpaTargetDialog = false }
+        )
+    }
+
+    if (showCustomClubDialog) {
+        CustomClubEditorDialog(
+            existingClub = editingClub,
+            onDismiss = { showCustomClubDialog = false },
+            onSave = { savedClub ->
+                viewModel.saveCustomClub(savedClub)
+                showCustomClubDialog = false
+            }
         )
     }
 
@@ -2217,6 +2301,252 @@ private fun GpaTargetScoreDialog(
                 onClick = onDismiss,
                 shape = PillShape
             ) {
+                Text("Отмена")
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+    )
+}
+
+@Composable
+fun DailyCdzNotificationSettingsSection(
+    config: MeshMainViewModel.DailyCdzNotifyConfig,
+    onToggleEnabled: (Boolean) -> Unit,
+    onPickTime: () -> Unit,
+    onToggleNotifyIfEmpty: (Boolean) -> Unit,
+    onSendTest: () -> Unit
+) {
+    val formattedTime = String.format(java.util.Locale.getDefault(), "%02d:%02d", config.hour, config.minute)
+    val totalCards = if (config.enabled) 4 else 1
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingsSectionHeader("Список ЦДЗ на завтра")
+        ExpressiveSegmentedCard(index = 0, count = totalCards) {
+            SettingsToggleRow(
+                icon = Icons.Rounded.Quiz,
+                title = "Напоминание о ЦДЗ в $formattedTime",
+                subtitle = "Ежедневно присылать список невыполненных ЦДЗ на завтра",
+                isChecked = config.enabled,
+                accentIcon = true,
+                onCheckedChange = onToggleEnabled
+            )
+        }
+        if (config.enabled) {
+            ExpressiveSegmentedCard(index = 1, count = totalCards) {
+                SettingsActionRow(
+                    icon = Icons.Rounded.Schedule,
+                    title = "Время отправки",
+                    subtitle = "Каждый день в $formattedTime",
+                    onClick = onPickTime
+                )
+            }
+            ExpressiveSegmentedCard(index = 2, count = totalCards) {
+                SettingsToggleRow(
+                    icon = Icons.Rounded.DoneAll,
+                    title = "Уведомлять, если ЦДЗ нет",
+                    subtitle = "Присылать сообщение, даже когда на завтра ЦДЗ не задано",
+                    isChecked = config.notifyIfEmpty,
+                    onCheckedChange = onToggleNotifyIfEmpty
+                )
+            }
+            ExpressiveSegmentedCard(index = 3, count = totalCards) {
+                FilledTonalButton(
+                    onClick = onSendTest,
+                    shape = PillShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Quiz, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Проверить уведомление о ЦДЗ")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomClubsSettingsSection(
+    clubs: List<ru.mesh.expressive.data.model.CustomClubItem>,
+    onAddClub: () -> Unit,
+    onEditClub: (ru.mesh.expressive.data.model.CustomClubItem) -> Unit,
+    onToggleClub: (String, Boolean) -> Unit,
+    onDeleteClub: (String) -> Unit
+) {
+    val dayShortMap = remember {
+        mapOf(1 to "ПН", 2 to "ВТ", 3 to "СР", 4 to "ЧТ", 5 to "ПТ", 6 to "СБ", 7 to "ВС")
+    }
+    val totalCards = clubs.size + 1
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingsSectionHeader("Мои кружки и секции")
+        clubs.forEachIndexed { index, club ->
+            val daysLabel = club.daysOfWeek.sorted().mapNotNull { dayShortMap[it] }.joinToString(", ")
+            val timeLabel = if (club.endTime.isNotBlank()) "${club.startTime}–${club.endTime}" else club.startTime
+            val roomPart = club.room.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
+            ExpressiveSegmentedCard(index = index, count = totalCards) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onEditClub(club) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = club.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "$daysLabel • $timeLabel$roomPart",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ExpressiveSwitch(
+                            checked = club.isEnabled,
+                            onCheckedChange = { onToggleClub(club.id, it) }
+                        )
+                        IconButton(onClick = { onDeleteClub(club.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Удалить кружок",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        ExpressiveSegmentedCard(index = clubs.size, count = totalCards) {
+            FilledTonalButton(
+                onClick = onAddClub,
+                shape = PillShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Добавить кружок (после 16:50)")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CustomClubEditorDialog(
+    existingClub: ru.mesh.expressive.data.model.CustomClubItem?,
+    onDismiss: () -> Unit,
+    onSave: (ru.mesh.expressive.data.model.CustomClubItem) -> Unit
+) {
+    var title by remember(existingClub) { mutableStateOf(existingClub?.title ?: "") }
+    var selectedDays by remember(existingClub) { mutableStateOf(existingClub?.daysOfWeek ?: setOf(1, 3)) }
+    var startTime by remember(existingClub) { mutableStateOf(existingClub?.startTime?.ifBlank { "16:50" } ?: "16:50") }
+    var endTime by remember(existingClub) { mutableStateOf(existingClub?.endTime ?: "18:20") }
+    var room by remember(existingClub) { mutableStateOf(existingClub?.room ?: "") }
+
+    val dayOptions = remember {
+        listOf(1 to "ПН", 2 to "ВТ", 3 to "СР", 4 to "ЧТ", 5 to "ПТ", 6 to "СБ", 7 to "ВС")
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (existingClub == null) "Новый кружок" else "Редактировать кружок",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Название кружка") },
+                    placeholder = { Text("Например: Робототехника") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    text = "Дни недели",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    dayOptions.forEach { (dow, label) ->
+                        val checked = dow in selectedDays
+                        FilterChip(
+                            selected = checked,
+                            onClick = {
+                                selectedDays = if (checked) selectedDays - dow else selectedDays + dow
+                            },
+                            label = { Text(label, fontWeight = FontWeight.Bold) },
+                            shape = PillShape
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = startTime,
+                        onValueChange = { if (it.length <= 5) startTime = it },
+                        label = { Text("Начало") },
+                        placeholder = { Text("16:50") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = endTime,
+                        onValueChange = { if (it.length <= 5) endTime = it },
+                        label = { Text("Конец") },
+                        placeholder = { Text("18:20") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = room,
+                    onValueChange = { room = it },
+                    label = { Text("Кабинет / место (необяз.)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        ru.mesh.expressive.data.model.CustomClubItem(
+                            id = existingClub?.id ?: java.util.UUID.randomUUID().toString(),
+                            title = title.trim(),
+                            daysOfWeek = selectedDays,
+                            startTime = startTime.trim().ifBlank { "16:50" },
+                            endTime = endTime.trim(),
+                            room = room.trim(),
+                            isEnabled = existingClub?.isEnabled ?: true
+                        )
+                    )
+                },
+                enabled = title.isNotBlank() && selectedDays.isNotEmpty(),
+                shape = PillShape
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shape = PillShape) {
                 Text("Отмена")
             }
         },

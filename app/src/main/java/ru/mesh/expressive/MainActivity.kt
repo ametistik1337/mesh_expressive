@@ -76,8 +76,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDeepLink(intent: android.content.Intent?) {
-        val uri = intent?.data ?: return
+        if (intent == null) return
         val vm = viewModelRef ?: return
+        val openTabName = intent.getStringExtra("open_tab")
+        if (!openTabName.isNullOrBlank()) {
+            intent.removeExtra("open_tab")
+            val lessonDate = intent.getStringExtra("open_lesson_date")
+            val lessonSubject = intent.getStringExtra("open_lesson_subject")
+            intent.removeExtra("open_lesson_date")
+            intent.removeExtra("open_lesson_subject")
+            if (openTabName == "SCHEDULE" && (!lessonDate.isNullOrBlank() || !lessonSubject.isNullOrBlank())) {
+                vm.navigateToScheduleLesson(lessonDate, lessonSubject)
+            } else {
+                val targetTab = runCatching { MainTab.valueOf(openTabName) }.getOrNull()
+                if (targetTab != null) {
+                    vm.selectTab(targetTab)
+                }
+            }
+        }
+        val uri = intent.data ?: return
         if (uri.scheme == "dnevnik-mes" || uri.scheme == "dnevnik-myschool" || uri.scheme == "diary-po" || uri.scheme == "gosuslugi-school") {
             intent.data = null
             vm.handleAuthDeepLink(uri)
@@ -122,6 +139,10 @@ class MainActivity : ComponentActivity() {
             viewModelRef = mainViewModel
             LaunchedEffect(Unit) {
                 handleDeepLink(intent)
+            }
+            val weekScheduleForAlarms by mainViewModel.weekSchedule.collectAsState()
+            LaunchedEffect(weekScheduleForAlarms) {
+                mainViewModel.refreshNoteReminders(this@MainActivity)
             }
 
             val themeMode by mainViewModel.themeMode.collectAsState()

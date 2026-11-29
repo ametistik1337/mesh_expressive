@@ -59,12 +59,19 @@ fun DashboardScreen(
     val activeGpa by viewModel.activeGpa.collectAsState()
     val epguSyncError by viewModel.epguSyncError.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
+    val lessonNotes by viewModel.lessonNotes.collectAsState()
+    val customClubs by viewModel.customClubs.collectAsState()
 
-    val filteredToday = remember(scheduleToday, hideExtraActivities) {
-        if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+    val todayIso = remember { java.time.LocalDate.now().toString() }
+    val tomorrowIso = remember { java.time.LocalDate.now().plusDays(1).toString() }
+
+    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso) {
+        val base = if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(base, todayIso, customClubs)
     }
-    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities) {
-        if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso) {
+        val base = if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+        ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(base, tomorrowIso, customClubs)
     }
 
     DashboardContent(
@@ -79,6 +86,7 @@ fun DashboardScreen(
         activeGpa = activeGpa,
         epguSyncError = epguSyncError,
         isCollegeRegion = isCollegeRegion,
+        lessonNotes = lessonNotes,
         isLoggedIn = viewModel.isLoggedIn,
         onRefresh = { viewModel.refreshData() },
         onNavigate = onNavigate,
@@ -105,6 +113,7 @@ fun DashboardContent(
     activeGpa: Double,
     epguSyncError: String? = null,
     isCollegeRegion: Boolean = false,
+    lessonNotes: List<LessonNoteItem> = emptyList(),
     isLoggedIn: Boolean,
     onRefresh: () -> Unit,
     onNavigate: (MainTab) -> Unit,
@@ -556,6 +565,11 @@ fun DashboardContent(
         }
 
         val currentSchedule = if (dashboardDay == DashboardDay.TODAY) scheduleToday else scheduleTomorrow
+        val activeDateIso = if (dashboardDay == DashboardDay.TODAY) {
+            java.time.LocalDate.now().toString()
+        } else {
+            java.time.LocalDate.now().plusDays(1).toString()
+        }
         if (currentSchedule.isEmpty()) {
             item(key = "schedule_empty") {
                 ru.mesh.expressive.ui.components.ExpressiveEmptyState(
@@ -570,9 +584,15 @@ fun DashboardContent(
                 key = { index, it -> "${index}_${it.id.ifBlank { "${dashboardDay.name}_${it.lessonNumber}_${it.startTime}_${it.subject}" }}" },
                 contentType = { _, _ -> "lesson" }
             ) { _, lesson ->
+                val matchingNotes = ru.mesh.expressive.util.CollegeScheduleUtils.notesForLesson(
+                    notes = lessonNotes,
+                    subject = lesson.subject,
+                    dateStr = lesson.date.ifBlank { activeDateIso }
+                )
                 LessonCard(
                     lesson = lesson,
                     isCompact = isCompactSchedule,
+                    notes = matchingNotes,
                     onClick = { onOpenLessonDetails(lesson) }
                 )
             }
@@ -713,8 +733,15 @@ private fun rememberLessonProgress(startTime: String, endTime: String): Float {
 fun LessonCard(
     lesson: LessonScheduleItem,
     isCompact: Boolean = false,
+    notes: List<LessonNoteItem> = emptyList(),
     onClick: (() -> Unit)? = null
 ) {
+    val isCustomClub = lesson.source == ru.mesh.expressive.util.SOURCE_CUSTOM_CLUB
+    val timeText = if (lesson.endTime.isNotBlank()) {
+        if (isCompact) "${lesson.startTime}–${lesson.endTime}" else "${lesson.startTime} – ${lesson.endTime}"
+    } else {
+        lesson.startTime
+    }
     var isOngoing by remember(lesson.id, lesson.date, lesson.startTime, lesson.endTime, lesson.isOngoing, lesson.isCanceled) {
         mutableStateOf(isLessonCurrentlyOngoing(lesson))
     }
@@ -788,21 +815,34 @@ fun LessonCard(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (lesson.isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            color = when {
+                                lesson.isOngoing -> MaterialTheme.colorScheme.primary
+                                isCustomClub -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "${lesson.lessonNumber}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (isCustomClub) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Interests,
+                                        contentDescription = "Кружок",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${lesson.lessonNumber}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${lesson.startTime}–${lesson.endTime}",
+                            text = timeText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -821,8 +861,25 @@ fun LessonCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (isCustomClub) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "Кружок",
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
                     }
 
                     val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
@@ -859,6 +916,10 @@ fun LessonCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (notes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LessonNotesPreviewBanner(notes = notes, compact = true)
                 }
             }
         }
@@ -920,21 +981,34 @@ fun LessonCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = CircleShape,
-                            color = if (lesson.isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            color = when {
+                                lesson.isOngoing -> MaterialTheme.colorScheme.primary
+                                isCustomClub -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
                             modifier = Modifier.size(30.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "${lesson.lessonNumber}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (isCustomClub) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Interests,
+                                        contentDescription = "Кружок",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${lesson.lessonNumber}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         val timeAndRoom = buildString {
-                            append("${lesson.startTime} – ${lesson.endTime}")
+                            append(timeText)
                             if (lesson.room.isNotBlank() && lesson.room != "—") {
                                 append(" • ${lesson.room}")
                             }
@@ -983,8 +1057,24 @@ fun LessonCard(
                         text = lesson.subject,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (isCustomClub) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "Кружок",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
                     if (lesson.isOngoing) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
@@ -1026,6 +1116,10 @@ fun LessonCard(
                             )
                         }
                     }
+                }
+                if (notes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LessonNotesPreviewBanner(notes = notes, compact = false)
                 }
             }
         }

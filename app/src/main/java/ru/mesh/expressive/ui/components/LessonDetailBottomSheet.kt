@@ -51,6 +51,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
     val isUploadingWorkPhoto by viewModel.isUploadingWorkPhoto.collectAsState()
     val uploadedWorkPhotosMap by viewModel.uploadedWorkPhotos.collectAsState()
     val workPhotoUploadError by viewModel.workPhotoUploadError.collectAsState()
+    val lessonNotes by viewModel.lessonNotes.collectAsState()
     val context = LocalContext.current
 
     var pendingCameraUriStr by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -322,6 +323,25 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                // Заметки к уроку (с напоминанием / перманентная / комбинированная)
+                val matchingNotes = remember(lessonNotes, lesson.subject, lesson.date) {
+                    ru.mesh.expressive.util.CollegeScheduleUtils.notesForLesson(
+                        notes = lessonNotes,
+                        subject = lesson.subject,
+                        dateStr = lesson.date
+                    )
+                }
+                LessonNotesSectionCard(
+                    lesson = lesson,
+                    notes = matchingNotes,
+                    onSaveNote = { viewModel.saveLessonNote(context, it) },
+                    onDeleteNote = { viewModel.deleteLessonNote(context, it) }
+                )
+
+                val isCustomClub = lesson.source == ru.mesh.expressive.util.SOURCE_CUSTOM_CLUB
+                if (!isCustomClub) {
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Сегментированная группа: Тема урока + Домашнее задание (M3 Expressive: зазор 2.dp)
                 val hasTopic = !lesson.topic.isNullOrBlank()
@@ -734,6 +754,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                         }
                     }
                 }
+                } // end if (!isCustomClub)
             }
         }
     }

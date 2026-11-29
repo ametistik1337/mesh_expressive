@@ -3,16 +3,14 @@ package ru.mesh.expressive.ui.screens
 import ru.mesh.expressive.ui.components.ExpressiveIconButton
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
@@ -25,8 +23,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -34,23 +32,141 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ru.mesh.expressive.data.model.AttendanceType
+import ru.mesh.expressive.data.model.CustomClubItem
+import ru.mesh.expressive.data.model.LessonNoteItem
+import ru.mesh.expressive.data.model.LessonNoteType
 import ru.mesh.expressive.data.model.LessonScheduleItem
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.expressiveBounceClick
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
+import ru.mesh.expressive.util.CollegeArrivalPair
+import ru.mesh.expressive.util.CollegeDayBadgeInfo
+import ru.mesh.expressive.util.CollegeScheduleUtils
+import ru.mesh.expressive.util.SOURCE_CUSTOM_CLUB
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+enum class CollegeCornerShapeKind {
+    STAR,
+    DIAMOND,
+    TRIANGLE
+}
+
+@Composable
+fun CollegeCornerShapeIcon(
+    kind: CollegeCornerShapeKind,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val outerR = minOf(w, h) / 2f
+        val path = Path()
+        when (kind) {
+            CollegeCornerShapeKind.STAR -> {
+                val innerR = outerR * 0.44f
+                for (i in 0 until 10) {
+                    val angle = -PI / 2.0 + i * (PI / 5.0)
+                    val r = if (i % 2 == 0) outerR else innerR
+                    val x = cx + (r * cos(angle)).toFloat()
+                    val y = cy + (r * sin(angle)).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+            }
+            CollegeCornerShapeKind.DIAMOND -> {
+                path.moveTo(cx, cy - outerR)
+                path.lineTo(cx + outerR * 0.85f, cy)
+                path.lineTo(cx, cy + outerR)
+                path.lineTo(cx - outerR * 0.85f, cy)
+                path.close()
+            }
+            CollegeCornerShapeKind.TRIANGLE -> {
+                path.moveTo(cx, cy - outerR)
+                path.lineTo(cx + outerR * 0.92f, cy + outerR * 0.82f)
+                path.lineTo(cx - outerR * 0.92f, cy + outerR * 0.82f)
+                path.close()
+            }
+        }
+        drawPath(path = path, color = color)
+    }
+}
 
 @Composable
 fun ScheduleScreen(viewModel: MeshMainViewModel) {
-    val haptic = LocalHapticFeedback.current
     val weekSchedule by viewModel.weekSchedule.collectAsState()
     val scheduleToday by viewModel.scheduleToday.collectAsState()
     val scheduleTomorrow by viewModel.scheduleTomorrow.collectAsState()
     val isCompactSchedule by viewModel.isCompactSchedule.collectAsState()
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
+    val hideEmptyScheduleDays by viewModel.hideEmptyScheduleDays.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
+    val isCollegeMode = isCollegeRegion || viewModel.sessionManager.epguIsCollege
+    val lessonNotes by viewModel.lessonNotes.collectAsState()
+    val customClubs by viewModel.customClubs.collectAsState()
+    val pendingScheduleSubjectScroll by viewModel.pendingScheduleSubjectScroll.collectAsState()
+    val pendingScheduleDateScroll by viewModel.pendingScheduleDateScroll.collectAsState()
+
+    ScheduleContent(
+        weekSchedule = weekSchedule,
+        scheduleToday = scheduleToday,
+        scheduleTomorrow = scheduleTomorrow,
+        isCompactSchedule = isCompactSchedule,
+        hideExtraActivities = hideExtraActivities,
+        hideEmptyScheduleDays = hideEmptyScheduleDays,
+        isRefreshing = isRefreshing,
+        isCollegeMode = isCollegeMode,
+        lessonNotes = lessonNotes,
+        customClubs = customClubs,
+        pendingScheduleSubjectScroll = pendingScheduleSubjectScroll,
+        pendingScheduleDateScroll = pendingScheduleDateScroll,
+        computeSmartDefaultDay = { viewModel.computeSmartDefaultDay(it) },
+        onLoadScheduleForDates = { first, last -> viewModel.loadScheduleForDates(first, last) },
+        onClearPendingScroll = {
+            viewModel.clearPendingScheduleSubjectScroll()
+            viewModel.clearPendingScheduleDateScroll()
+        },
+        onRefresh = { viewModel.refreshData() },
+        onOpenLessonDetails = { viewModel.openLessonDetails(it) },
+        vacationsCard = {
+            ru.mesh.expressive.ui.components.VacationsCard(
+                viewModel = viewModel,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ScheduleContent(
+    weekSchedule: Map<String, List<LessonScheduleItem>>,
+    scheduleToday: List<LessonScheduleItem>,
+    scheduleTomorrow: List<LessonScheduleItem>,
+    isCompactSchedule: Boolean,
+    hideExtraActivities: Boolean,
+    hideEmptyScheduleDays: Boolean,
+    isRefreshing: Boolean,
+    isCollegeMode: Boolean,
+    lessonNotes: List<LessonNoteItem> = emptyList(),
+    customClubs: List<CustomClubItem> = emptyList(),
+    pendingScheduleSubjectScroll: String? = null,
+    pendingScheduleDateScroll: String? = null,
+    computeSmartDefaultDay: (List<LessonScheduleItem>) -> ru.mesh.expressive.ui.viewmodel.DashboardDay = { ru.mesh.expressive.ui.viewmodel.DashboardDay.TODAY },
+    onLoadScheduleForDates: (String, String) -> Unit = { _, _ -> },
+    onClearPendingScroll: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onOpenLessonDetails: (LessonScheduleItem) -> Unit = {},
+    vacationsCard: @Composable () -> Unit = {}
+) {
+    val haptic = LocalHapticFeedback.current
 
     data class DaySelectorItem(
         val dayIndex: Int,
@@ -112,7 +228,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         val lastDate = weekDays.lastOrNull()?.dateStr ?: return@LaunchedEffect
         val isAlreadyCached = weekDays.all { weekSchedule.containsKey(it.dateStr) }
         if (!isAlreadyCached) {
-            viewModel.loadScheduleForDates(firstDate, lastDate)
+            onLoadScheduleForDates(firstDate, lastDate)
         }
     }
 
@@ -133,23 +249,6 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         }
     }
 
-    val hideEmptyScheduleDays by viewModel.hideEmptyScheduleDays.collectAsState()
-
-    val displayedWeekDays = remember(weekDays, weekSchedule, hideEmptyScheduleDays, hideExtraActivities) {
-        if (!hideEmptyScheduleDays) weekDays
-        else {
-            weekDays.filter { day ->
-                val dayLessons = weekSchedule[day.dateStr].orEmpty()
-                val visibleLessons = if (hideExtraActivities) dayLessons.filterNot { it.isExtraActivity } else dayLessons
-                day.isToday || visibleLessons.isNotEmpty()
-            }.ifEmpty { weekDays }
-        }
-    }
-
-    val daysDates = remember(weekDays) {
-        weekDays.map { it.dateStr }
-    }
-
     val todayDayOfWeekIndex = remember {
         val cal = java.util.Calendar.getInstance()
         val dow = cal.get(java.util.Calendar.DAY_OF_WEEK)
@@ -164,11 +263,40 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         }
     }
 
+    fun rawLessonsForDay(dateStr: String, dayIndex: Int): List<LessonScheduleItem> {
+        return weekSchedule[dateStr]
+            ?: if (weekOffset == 0 && !isSunday) {
+                when (dayIndex) {
+                    todayDayOfWeekIndex -> scheduleToday
+                    todayDayOfWeekIndex + 1 -> scheduleTomorrow
+                    else -> emptyList()
+                }
+            } else {
+                emptyList()
+            }
+    }
+
+    val displayedWeekDays = remember(weekDays, weekSchedule, scheduleToday, scheduleTomorrow, hideEmptyScheduleDays, hideExtraActivities, customClubs, weekOffset) {
+        if (!hideEmptyScheduleDays) weekDays
+        else {
+            weekDays.filter { day ->
+                val dayLessons = rawLessonsForDay(day.dateStr, day.dayIndex)
+                val baseVisible = if (hideExtraActivities) dayLessons.filterNot { it.isExtraActivity } else dayLessons
+                val withClubs = CollegeScheduleUtils.mergeScheduleWithCustomClubs(baseVisible, day.dateStr, customClubs)
+                day.isToday || withClubs.isNotEmpty()
+            }.ifEmpty { weekDays }
+        }
+    }
+
+    val daysDates = remember(weekDays) {
+        weekDays.map { it.dateStr }
+    }
+
     val defaultSelectedDayIndex = remember(weekOffset, scheduleToday, isSunday) {
         if (isSunday) {
             0 // В воскресенье всегда выбираем понедельник
         } else if (weekOffset == 0) {
-            val isTomorrow = viewModel.computeSmartDefaultDay(scheduleToday) == ru.mesh.expressive.ui.viewmodel.DashboardDay.TOMORROW
+            val isTomorrow = computeSmartDefaultDay(scheduleToday) == ru.mesh.expressive.ui.viewmodel.DashboardDay.TOMORROW
             if (isTomorrow && todayDayOfWeekIndex < 5) {
                 todayDayOfWeekIndex + 1
             } else {
@@ -195,34 +323,59 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
     }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val pendingScheduleSubjectScroll by viewModel.pendingScheduleSubjectScroll.collectAsState()
     var highlightedLessonSubject by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(pendingScheduleSubjectScroll, scheduleToday, scheduleTomorrow, selectedDayIndex) {
-        val targetSubj = pendingScheduleSubjectScroll ?: return@LaunchedEffect
-        val inToday = scheduleToday.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
-        val inTomorrow = scheduleTomorrow.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
-        if (inToday >= 0 && selectedDayIndex != todayDayOfWeekIndex) {
-            userManuallySelectedDay = true
-            weekOffset = 0
-            selectedDayIndex = todayDayOfWeekIndex
-            return@LaunchedEffect
-        } else if (inToday < 0 && inTomorrow >= 0 && selectedDayIndex != (todayDayOfWeekIndex + 1).coerceAtMost(5)) {
-            userManuallySelectedDay = true
-            weekOffset = 0
-            selectedDayIndex = (todayDayOfWeekIndex + 1).coerceAtMost(5)
-            return@LaunchedEffect
+    LaunchedEffect(pendingScheduleSubjectScroll, pendingScheduleDateScroll, scheduleToday, scheduleTomorrow, weekSchedule, selectedDayIndex, weekOffset) {
+        val targetSubj = pendingScheduleSubjectScroll
+        val targetDate = pendingScheduleDateScroll
+        if (targetSubj.isNullOrBlank() && targetDate.isNullOrBlank()) return@LaunchedEffect
+
+        if (!targetDate.isNullOrBlank()) {
+            val targetLocalDate = runCatching { java.time.LocalDate.parse(targetDate) }.getOrNull()
+            if (targetLocalDate != null) {
+                val curMonday = java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                val targetMonday = targetLocalDate.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+                val desiredWeekOffset = java.time.temporal.ChronoUnit.WEEKS.between(curMonday, targetMonday).toInt()
+                val desiredDayIdx = (targetLocalDate.dayOfWeek.value - 1).coerceIn(0, 5)
+                if (weekOffset != desiredWeekOffset || selectedDayIndex != desiredDayIdx) {
+                    userManuallySelectedDay = true
+                    weekOffset = desiredWeekOffset
+                    selectedDayIndex = desiredDayIdx
+                    return@LaunchedEffect
+                }
+            }
         }
-        val idx = when {
-            inToday >= 0 && selectedDayIndex == todayDayOfWeekIndex -> inToday
-            inTomorrow >= 0 -> inTomorrow
-            else -> -1
+
+        val currentDateStr = daysDates.getOrNull(selectedDayIndex) ?: ""
+        val currentDayRaw = rawLessonsForDay(currentDateStr, selectedDayIndex)
+        val currentFiltered = if (hideExtraActivities) currentDayRaw.filterNot { it.isExtraActivity } else currentDayRaw
+        val currentMerged = CollegeScheduleUtils.mergeScheduleWithCustomClubs(currentFiltered, currentDateStr, customClubs)
+
+        if (!targetSubj.isNullOrBlank()) {
+            val idxInSelected = currentMerged.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
+            if (idxInSelected >= 0) {
+                highlightedLessonSubject = targetSubj
+                listState.animateScrollToItem(1 + idxInSelected)
+                onClearPendingScroll()
+                return@LaunchedEffect
+            }
+            if (targetDate.isNullOrBlank()) {
+                val inToday = scheduleToday.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
+                val inTomorrow = scheduleTomorrow.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
+                if (inToday >= 0 && (weekOffset != 0 || selectedDayIndex != todayDayOfWeekIndex)) {
+                    userManuallySelectedDay = true
+                    weekOffset = 0
+                    selectedDayIndex = todayDayOfWeekIndex
+                    return@LaunchedEffect
+                } else if (inToday < 0 && inTomorrow >= 0 && (weekOffset != 0 || selectedDayIndex != (todayDayOfWeekIndex + 1).coerceAtMost(5))) {
+                    userManuallySelectedDay = true
+                    weekOffset = 0
+                    selectedDayIndex = (todayDayOfWeekIndex + 1).coerceAtMost(5)
+                    return@LaunchedEffect
+                }
+            }
         }
-        if (idx >= 0) {
-            highlightedLessonSubject = targetSubj
-            listState.animateScrollToItem(1 + idx)
-        }
-        viewModel.clearPendingScheduleSubjectScroll()
+        onClearPendingScroll()
     }
 
     LaunchedEffect(highlightedLessonSubject) {
@@ -232,9 +385,19 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         }
     }
 
+    val collegeBadgesByDate = remember(displayedWeekDays, weekSchedule, scheduleToday, scheduleTomorrow, isCollegeMode, weekOffset) {
+        if (!isCollegeMode) emptyMap()
+        else {
+            displayedWeekDays.associate { day ->
+                val dayRaw = rawLessonsForDay(day.dateStr, day.dayIndex)
+                day.dateStr to CollegeScheduleUtils.analyzeCollegeDay(day.dateStr, dayRaw)
+            }
+        }
+    }
+
     ExpressivePullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh = { viewModel.refreshData() },
+        onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
@@ -282,7 +445,9 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 )
 
                                 Spacer(modifier = Modifier.width(4.dp))
-                                ExpressiveIconButton(tooltipText = "Предыдущая неделя", onClick = {
+                                ExpressiveIconButton(
+                                    tooltipText = "Предыдущая неделя",
+                                    onClick = {
                                         weekOffset--
                                         userManuallySelectedDay = true
                                         selectedDayIndex = 0
@@ -296,7 +461,9 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                ExpressiveIconButton(tooltipText = "Следующая неделя", onClick = {
+                                ExpressiveIconButton(
+                                    tooltipText = "Следующая неделя",
+                                    onClick = {
                                         weekOffset++
                                         userManuallySelectedDay = true
                                         selectedDayIndex = 0
@@ -351,6 +518,8 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 val isLast = index == displayedWeekDays.size - 1
                                 val isToday = day.isToday
                                 val isDark = isSystemInDarkTheme()
+                                val collegeBadge: CollegeDayBadgeInfo? = collegeBadgesByDate[day.dateStr]
+                                val isCollegeMonday = isCollegeMode && collegeBadge?.isMonday == true
 
                                 val shape: Shape = when {
                                     displayedWeekDays.size == 1 -> RoundedCornerShape(percent = 50)
@@ -371,7 +540,9 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
 
                                 val chipBgColor by animateColorAsState(
                                     targetValue = when {
+                                        isSelected && isCollegeMonday -> MaterialTheme.colorScheme.tertiary
                                         isSelected -> MaterialTheme.colorScheme.primary
+                                        isCollegeMonday -> MaterialTheme.colorScheme.tertiaryContainer
                                         isToday -> if (isDark) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
                                         else -> if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh
                                     },
@@ -381,7 +552,9 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
 
                                 val dayNameColor by animateColorAsState(
                                     targetValue = when {
+                                        isSelected && isCollegeMonday -> MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.88f)
                                         isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                        isCollegeMonday -> MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.88f)
                                         isToday -> if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
@@ -390,17 +563,44 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
 
                                 val dayNumColor by animateColorAsState(
                                     targetValue = when {
+                                        isSelected && isCollegeMonday -> MaterialTheme.colorScheme.onTertiary
                                         isSelected -> MaterialTheme.colorScheme.onPrimary
+                                        isCollegeMonday -> MaterialTheme.colorScheme.onTertiaryContainer
                                         isToday -> if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
                                         else -> MaterialTheme.colorScheme.onSurface
                                     },
                                     label = "dayNumColor"
                                 )
 
+                                val mondayBorder = if (isCollegeMonday && !isSelected) {
+                                    BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
+                                } else null
+
+                                val topLeftShapeKind = when (collegeBadge?.arrivalPair) {
+                                    CollegeArrivalPair.SECOND -> CollegeCornerShapeKind.STAR
+                                    CollegeArrivalPair.THIRD -> CollegeCornerShapeKind.DIAMOND
+                                    CollegeArrivalPair.FOURTH_PLUS -> CollegeCornerShapeKind.TRIANGLE
+                                    else -> null
+                                }
+                                val hasFewerPairsBadge = collegeBadge?.hasFewerPairs == true
+
+                                val topLeftBadgeColor = when {
+                                    isSelected && isCollegeMonday -> MaterialTheme.colorScheme.onTertiary
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    isCollegeMonday -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                                val bottomRightBadgeColor = when {
+                                    isSelected && isCollegeMonday -> MaterialTheme.colorScheme.onTertiary
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    isCollegeMonday -> MaterialTheme.colorScheme.onTertiaryContainer
+                                    else -> MaterialTheme.colorScheme.tertiary
+                                }
+
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(40.dp)
+                                        .height(if (isCollegeMode) 46.dp else 40.dp)
                                         .clip(shape)
                                         .clickable {
                                             if (!isSelected) {
@@ -411,13 +611,31 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                         },
                                     shape = shape,
                                     color = chipBgColor,
-                                    border = null
+                                    border = mondayBorder
                                 ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        if (topLeftShapeKind != null) {
+                                            CollegeCornerShapeIcon(
+                                                kind = topLeftShapeKind,
+                                                color = topLeftBadgeColor,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(start = if (isFirst) 8.dp else 4.dp, top = 3.dp)
+                                                    .size(8.dp)
+                                            )
+                                        }
+                                        if (hasFewerPairsBadge) {
+                                            CollegeCornerShapeIcon(
+                                                kind = CollegeCornerShapeKind.STAR,
+                                                color = bottomRightBadgeColor,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(end = if (isLast) 8.dp else 4.dp, bottom = 3.dp)
+                                                    .size(8.dp)
+                                            )
+                                        }
                                         Row(
+                                            modifier = Modifier.align(Alignment.Center),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.Center
                                         ) {
@@ -426,7 +644,10 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                                     modifier = Modifier
                                                         .size(5.dp)
                                                         .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.primary)
+                                                        .background(
+                                                            if (isCollegeMonday) MaterialTheme.colorScheme.tertiary
+                                                            else MaterialTheme.colorScheme.primary
+                                                        )
                                                 )
                                                 Spacer(modifier = Modifier.width(3.dp))
                                             }
@@ -434,7 +655,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                                 text = day.dayName,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontSize = 11.sp,
-                                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                                fontWeight = if (isSelected || isToday || isCollegeMonday) FontWeight.Bold else FontWeight.Medium,
                                                 color = dayNameColor
                                             )
                                             Spacer(modifier = Modifier.width(3.dp))
@@ -450,23 +671,64 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 }
                             }
                         }
+
+                        if (isCollegeMode) {
+                            Spacer(modifier = Modifier.height(7.dp))
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.tertiary)
+                                    )
+                                    Text(
+                                        text = "Пн к 8:00",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                CollegeLegendChip(
+                                    kind = CollegeCornerShapeKind.STAR,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    label = "к 2-й паре"
+                                )
+                                CollegeLegendChip(
+                                    kind = CollegeCornerShapeKind.DIAMOND,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    label = "к 3-й паре"
+                                )
+                                CollegeLegendChip(
+                                    kind = CollegeCornerShapeKind.TRIANGLE,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    label = "к 4+ паре"
+                                )
+                                CollegeLegendChip(
+                                    kind = CollegeCornerShapeKind.STAR,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    label = "справа: ≤2 пар"
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             // Lessons List for Selected Day
             val selectedDateStr = daysDates.getOrNull(selectedDayIndex) ?: ""
-            val rawLessons = weekSchedule[selectedDateStr]
-                ?: if (weekOffset == 0 && !isSunday) {
-                    when (selectedDayIndex) {
-                        todayDayOfWeekIndex -> scheduleToday
-                        todayDayOfWeekIndex + 1 -> scheduleTomorrow
-                        else -> emptyList()
-                    }
-                } else {
-                    emptyList()
-                }
-            val lessons = if (hideExtraActivities) rawLessons.filterNot { it.isExtraActivity } else rawLessons
+            val rawLessons = rawLessonsForDay(selectedDateStr, selectedDayIndex)
+            val baseLessons = if (hideExtraActivities) rawLessons.filterNot { it.isExtraActivity } else rawLessons
+            val lessons = CollegeScheduleUtils.mergeScheduleWithCustomClubs(baseLessons, selectedDateStr, customClubs)
 
             if (lessons.isEmpty()) {
                 item(key = "schedule_empty_$selectedDayIndex") {
@@ -482,11 +744,17 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                     key = { index, it -> "${index}_${it.id.ifBlank { "${selectedDayIndex}_${it.lessonNumber}_${it.startTime}_${it.subject}" }}" },
                     contentType = { _, _ -> "lesson" }
                 ) { _, lesson ->
+                    val matchingNotes = CollegeScheduleUtils.notesForLesson(
+                        notes = lessonNotes,
+                        subject = lesson.subject,
+                        dateStr = lesson.date.ifBlank { selectedDateStr }
+                    )
                     DetailedLessonCard(
                         lesson = lesson,
                         isCompact = isCompactSchedule,
                         isHighlighted = highlightedLessonSubject?.equals(lesson.subject, ignoreCase = true) == true,
-                        onClick = { viewModel.openLessonDetails(lesson) }
+                        notes = matchingNotes,
+                        onClick = { onOpenLessonDetails(lesson) }
                     )
                 }
             }
@@ -494,12 +762,33 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
             // Каникулы и график периодов внизу расписания
             item(key = "vacations_card") {
                 Spacer(modifier = Modifier.height(6.dp))
-                ru.mesh.expressive.ui.components.VacationsCard(
-                    viewModel = viewModel,
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
+                vacationsCard()
             }
         }
+    }
+}
+
+@Composable
+private fun CollegeLegendChip(
+    kind: CollegeCornerShapeKind,
+    color: Color,
+    label: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        CollegeCornerShapeIcon(
+            kind = kind,
+            color = color,
+            modifier = Modifier.size(8.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -508,16 +797,20 @@ fun DetailedLessonCard(
     lesson: LessonScheduleItem,
     isCompact: Boolean = false,
     isHighlighted: Boolean = false,
+    notes: List<LessonNoteItem> = emptyList(),
     onClick: (() -> Unit)? = null
 ) {
+    val isCustomClub = lesson.source == SOURCE_CUSTOM_CLUB
     val isControlWork = lesson.isControlWork ||
         lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
+    val timeText = if (lesson.endTime.isNotBlank()) {
+        if (isCompact) "${lesson.startTime}–${lesson.endTime}" else "${lesson.startTime} – ${lesson.endTime}"
+    } else {
+        lesson.startTime
+    }
+
     if (isCompact) {
         val compactShape = RoundedCornerShape(14.dp)
-        val compactColor = if (lesson.isOngoing)
-            MaterialTheme.colorScheme.primaryContainer
-        else
-            MaterialTheme.colorScheme.surfaceContainerLow
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -526,10 +819,11 @@ fun DetailedLessonCard(
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             shape = compactShape,
             colors = CardDefaults.cardColors(
-                containerColor = if (lesson.isOngoing)
-                    MaterialTheme.colorScheme.primaryContainer
-                else
-                    MaterialTheme.colorScheme.surfaceContainerLow
+                containerColor = when {
+                    lesson.isOngoing -> MaterialTheme.colorScheme.primaryContainer
+                    isCustomClub -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                    else -> MaterialTheme.colorScheme.surfaceContainerLow
+                }
             )
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -544,21 +838,34 @@ fun DetailedLessonCard(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (lesson.isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            color = when {
+                                lesson.isOngoing -> MaterialTheme.colorScheme.primary
+                                isCustomClub -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "${lesson.lessonNumber}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (isCustomClub) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Interests,
+                                        contentDescription = "Кружок",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${lesson.lessonNumber}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${lesson.startTime}–${lesson.endTime}",
+                            text = timeText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -580,7 +887,22 @@ fun DetailedLessonCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (isControlWork) {
+                        if (isCustomClub) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "Кружок",
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        } else if (isControlWork) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -602,7 +924,7 @@ fun DetailedLessonCard(
                     if (hasMark) {
                         val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
                         val markText = when {
-                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark
                             isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
                             lesson.mark != null -> "${lesson.mark}"
                             else -> "•"
@@ -633,6 +955,11 @@ fun DetailedLessonCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                if (notes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LessonNotesPreviewBanner(notes = notes, compact = true)
+                }
             }
         }
     } else {
@@ -645,10 +972,11 @@ fun DetailedLessonCard(
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             shape = ExpressiveCardShape,
             colors = CardDefaults.cardColors(
-                containerColor = if (lesson.isOngoing)
-                    MaterialTheme.colorScheme.primaryContainer
-                else
-                    MaterialTheme.colorScheme.surfaceContainerLow
+                containerColor = when {
+                    lesson.isOngoing -> MaterialTheme.colorScheme.primaryContainer
+                    isCustomClub -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                    else -> MaterialTheme.colorScheme.surfaceContainerLow
+                }
             )
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -660,21 +988,34 @@ fun DetailedLessonCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = CircleShape,
-                            color = if (lesson.isOngoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            color = when {
+                                lesson.isOngoing -> MaterialTheme.colorScheme.primary
+                                isCustomClub -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
                             modifier = Modifier.size(32.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "${lesson.lessonNumber}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (isCustomClub) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Interests,
+                                        contentDescription = "Кружок",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${lesson.lessonNumber}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (lesson.isOngoing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         val timeAndRoom = buildString {
-                            append("${lesson.startTime} – ${lesson.endTime}")
+                            append(timeText)
                             if (lesson.room.isNotBlank() && lesson.room != "—") {
                                 append(" • ${lesson.room}")
                             }
@@ -691,7 +1032,7 @@ fun DetailedLessonCard(
                     if (hasDetailedMark) {
                         val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
                         val markText = when {
-                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark
                             isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
                             lesson.mark != null -> "${lesson.mark}"
                             else -> "•"
@@ -724,7 +1065,21 @@ fun DetailedLessonCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (isControlWork) {
+                    if (isCustomClub) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "Кружок",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    } else if (isControlWork) {
                         val badgeText = lesson.lessonFormName?.takeIf { it.isNotBlank() } ?: "КР"
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
@@ -784,7 +1139,61 @@ fun DetailedLessonCard(
                         }
                     }
                 }
+
+                if (notes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LessonNotesPreviewBanner(notes = notes, compact = false)
+                }
             }
+        }
+    }
+}
+
+@Composable
+fun LessonNotesPreviewBanner(
+    notes: List<LessonNoteItem>,
+    compact: Boolean = false
+) {
+    if (notes.isEmpty()) return
+    val first = notes.first()
+    val icon = when (first.type) {
+        LessonNoteType.REMINDER -> Icons.Rounded.NotificationsActive
+        LessonNoteType.PERMANENT -> Icons.Rounded.PushPin
+        LessonNoteType.COMBINED -> Icons.Rounded.EventRepeat
+    }
+    val typeLabel = when (first.type) {
+        LessonNoteType.REMINDER -> "Напоминание"
+        LessonNoteType.PERMANENT -> "Постоянная"
+        LessonNoteType.COMBINED -> "Пост. + напом."
+    }
+
+    Surface(
+        shape = RoundedCornerShape(if (compact) 8.dp else 12.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 5.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(if (compact) 14.dp else 16.dp)
+            )
+            Text(
+                text = buildString {
+                    append("$typeLabel: ${first.text}")
+                    if (notes.size > 1) append(" (+${notes.size - 1})")
+                },
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
