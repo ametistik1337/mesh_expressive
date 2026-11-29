@@ -104,9 +104,11 @@ object MeshFileDownloader {
 
             val requestBuilder = Request.Builder().url(fullUrl)
 
-            val parsedHost = Uri.parse(fullUrl).host ?: ""
+            val parsedUri = Uri.parse(fullUrl)
+            val parsedHost = parsedUri.host.orEmpty()
+            val isHttps = parsedUri.scheme.equals("https", ignoreCase = true)
             // Если запрос к экосистеме МЭШ / Моя школа, подставим авторизационные токены
-            if (ru.mesh.expressive.data.remote.RegionRegistry.isKnownSchoolHost(parsedHost) && sessionManager != null) {
+            if (isHttps && ru.mesh.expressive.data.remote.RegionRegistry.isKnownSchoolHost(parsedHost) && sessionManager != null) {
                 val token = sessionManager.authToken
                 if (!token.isNullOrBlank()) {
                     val bearer = if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token"

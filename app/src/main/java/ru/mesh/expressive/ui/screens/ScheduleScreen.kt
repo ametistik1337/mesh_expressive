@@ -30,6 +30,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.CustomClubItem
@@ -920,27 +921,29 @@ fun DetailedLessonCard(
                         }
                     }
 
-                    val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                    if (hasMark) {
-                        val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                        val markText = when {
-                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark
-                            isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                            lesson.mark != null -> "${lesson.mark}"
-                            else -> "•"
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = markText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LessonAttendanceBadge(status = lesson.attendanceStatus, compact = true)
+                        val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                        if (hasMark) {
+                            val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                            val markText = when {
+                                !lesson.rawMark.isNullOrBlank() -> lesson.rawMark
+                                isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                lesson.mark != null -> "${lesson.mark}"
+                                else -> "•"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = markText,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
                         }
                     }
                 }
@@ -985,7 +988,10 @@ fun DetailedLessonCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Surface(
                             shape = CircleShape,
                             color = when {
@@ -1028,27 +1034,30 @@ fun DetailedLessonCard(
                         )
                     }
 
-                    val hasDetailedMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                    if (hasDetailedMark) {
-                        val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                        val markText = when {
-                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark
-                            isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                            lesson.mark != null -> "${lesson.mark}"
-                            else -> "•"
-                        }
-                        val prefix = if (isPt) "Точка: " else "Оценка: "
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = "$prefix$markText${if (lesson.markWeight > 1.0) " (вес ${lesson.markWeight.toInt()})" else ""}",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LessonAttendanceBadge(status = lesson.attendanceStatus, compact = false)
+                        val hasDetailedMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                        if (hasDetailedMark) {
+                            val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                            val markText = when {
+                                !lesson.rawMark.isNullOrBlank() -> lesson.rawMark
+                                isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                lesson.mark != null -> "${lesson.mark}"
+                                else -> "•"
+                            }
+                            val prefix = if (isPt) "Точка: " else "Оценка: "
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "$prefix$markText${if (lesson.markWeight > 1.0) " (вес ${lesson.markWeight.toInt()})" else ""}",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
                         }
                     }
                 }
@@ -1195,5 +1204,109 @@ fun LessonNotesPreviewBanner(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+fun LessonAttendanceBadge(
+    status: ru.mesh.expressive.data.model.AttendanceType,
+    compact: Boolean = false
+) {
+    if (status == ru.mesh.expressive.data.model.AttendanceType.PRESENT) return
+    val (label, bg, fg) = when (status) {
+        ru.mesh.expressive.data.model.AttendanceType.ABSENT_UNEXCUSED -> Triple(
+            "Н",
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer
+        )
+        ru.mesh.expressive.data.model.AttendanceType.ABSENT_ILLNESS,
+        ru.mesh.expressive.data.model.AttendanceType.ABSENT_EXCUSED -> Triple(
+            "Н",
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer
+        )
+        ru.mesh.expressive.data.model.AttendanceType.LATE -> Triple(
+            if (compact) "Оп." else "Опоздание",
+            ScoreOrangeContainer,
+            ScoreOrange
+        )
+        ru.mesh.expressive.data.model.AttendanceType.PRESENT -> return
+    }
+    Surface(
+        shape = RoundedCornerShape(if (compact) 8.dp else 10.dp),
+        color = bg
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 9.dp,
+                vertical = if (compact) 2.dp else 4.dp
+            ),
+            style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = fg
+        )
+    }
+}
+
+@Composable
+private fun ScheduleAbsencePreviewContent() {
+    val lessons = listOf(
+        LessonScheduleItem(
+            id = "l1",
+            subject = "Алгебра",
+            lessonNumber = 1,
+            startTime = "08:30",
+            endTime = "09:15",
+            room = "Каб. 305",
+            attendanceStatus = ru.mesh.expressive.data.model.AttendanceType.ABSENT_UNEXCUSED,
+            homework = "Параграф 12, № 12.1–12.5"
+        ),
+        LessonScheduleItem(
+            id = "l2",
+            subject = "Физика",
+            lessonNumber = 2,
+            startTime = "09:25",
+            endTime = "10:10",
+            room = "Каб. 402",
+            attendanceStatus = ru.mesh.expressive.data.model.AttendanceType.ABSENT_ILLNESS,
+            mark = 5
+        ),
+        LessonScheduleItem(
+            id = "l3",
+            subject = "История",
+            lessonNumber = 3,
+            startTime = "10:25",
+            endTime = "11:10",
+            room = "Каб. 210",
+            attendanceStatus = ru.mesh.expressive.data.model.AttendanceType.LATE
+        )
+    )
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DetailedLessonCard(lesson = lessons[0], isCompact = false, onClick = {})
+            DetailedLessonCard(lesson = lessons[1], isCompact = false, onClick = {})
+            DetailedLessonCard(lesson = lessons[2], isCompact = true, onClick = {})
+            DetailedLessonCard(lesson = lessons[0], isCompact = true, onClick = {})
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_NO)
+@Composable
+fun ScheduleAbsenceLightPreview() {
+    MeshExpressiveTheme(darkTheme = false, accentId = "MONOCHROME") {
+        ScheduleAbsencePreviewContent()
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+fun ScheduleAbsenceDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        ScheduleAbsencePreviewContent()
     }
 }

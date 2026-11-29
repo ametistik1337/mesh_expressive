@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -33,7 +34,7 @@ import ru.mesh.expressive.data.model.WorkExecutionStatus
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
-import ru.mesh.expressive.ui.theme.M3Cookie7Shape
+import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -55,6 +56,9 @@ enum class FeedFilterMode(val label: String) {
 fun GiftsScreen(viewModel: MeshMainViewModel) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
+    val isDark = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
+    val scoreGreenColor = if (isDark) ScoreGreenDark else ScoreGreenLight
+    val scoreGreenContainerColor = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
 
     val gamification by viewModel.gamificationProfile.collectAsState()
     val rewards by viewModel.rewards.collectAsState()
@@ -168,7 +172,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = ExpressiveHeroShape,
+                    shape = RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
                     )
@@ -213,8 +217,8 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                 enabled = gamification.dailyGiftAvailable,
                                 shape = PillShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (gamification.dailyGiftAvailable) StarGold else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (gamification.dailyGiftAvailable) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    containerColor = if (gamification.dailyGiftAvailable) StarGold else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = if (gamification.dailyGiftAvailable) Color(0xFF1D1B20) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             ) {
                                 Icon(
@@ -250,7 +254,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                         M3WavyProgressIndicator(
                             progress = (gamification.currentXp.toFloat() / gamification.nextLevelXp.toFloat()).coerceIn(0f, 1f),
                             color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                         )
                     }
                 }
@@ -258,32 +262,20 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
 
             // 2. Tab Selector
             item {
-                PrimaryTabRow(
-                    selectedTabIndex = activeTab.ordinal,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    GiftsTabMode.entries.forEach { tab ->
-                        val isSelected = activeTab == tab
-                        Tab(
-                            selected = isSelected,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                activeTab = tab
-                            },
-                            text = { Text(tab.label, fontWeight = FontWeight.SemiBold) },
-                            icon = {
-                                Icon(
-                                    imageVector = when (tab) {
-                                        GiftsTabMode.SHOWCASE -> Icons.Rounded.CardGiftcard
-                                        GiftsTabMode.FEED -> Icons.Rounded.CardGiftcard
-                                        GiftsTabMode.LEADERBOARD -> Icons.Rounded.EmojiEvents
-                                    },
-                                    contentDescription = null
-                                )
-                            }
-                        )
-                    }
-                }
+                M3ConnectedButtonGroup(
+                    items = GiftsTabMode.entries,
+                    selectedItem = activeTab,
+                    onItemSelected = { tab -> activeTab = tab },
+                    label = { it.label },
+                    icon = { tab ->
+                        when (tab) {
+                            GiftsTabMode.SHOWCASE -> Icons.Rounded.CardGiftcard
+                            GiftsTabMode.FEED -> Icons.Rounded.DynamicFeed
+                            GiftsTabMode.LEADERBOARD -> Icons.Rounded.EmojiEvents
+                        }
+                    },
+                    scrollable = false
+                )
             }
 
             when (activeTab) {
@@ -292,7 +284,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = ExpressiveCardShape,
+                            shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer
                             )
@@ -311,7 +303,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                     Box(
                                         modifier = Modifier
                                             .size(50.dp)
-                                            .clip(M3Cookie7Shape(8))
+                                            .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.secondary),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -499,13 +491,13 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                 }
                             }
                             Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(ExpressiveCardShape)
-                                    .clickable(enabled = workStatus != WorkExecutionStatus.COMPLETED && !isBusy, onClick = onWorkClick),
-                                shape = ExpressiveCardShape,
+                                onClick = onWorkClick,
+                                enabled = workStatus != WorkExecutionStatus.COMPLETED && !isBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                             ) {
                                 Row(
@@ -554,7 +546,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                             WorkExecutionStatus.COMPLETED -> {
                                                 Surface(
                                                     shape = PillShape,
-                                                    color = ScoreGreenContainer
+                                                    color = scoreGreenContainerColor
                                                 ) {
                                                     Row(
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -563,7 +555,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.Check,
                                                             contentDescription = null,
-                                                            tint = ScoreGreen,
+                                                            tint = scoreGreenColor,
                                                             modifier = Modifier.size(14.dp)
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
@@ -571,7 +563,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                             text = "Сдано",
                                                             style = MaterialTheme.typography.labelSmall,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = ScoreGreen
+                                                            color = scoreGreenColor
                                                         )
                                                     }
                                                 }
@@ -579,7 +571,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                             WorkExecutionStatus.PENDING -> {
                                                 Surface(
                                                     shape = PillShape,
-                                                    color = ScoreGreenContainer
+                                                    color = scoreGreenContainerColor
                                                 ) {
                                                     Row(
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -596,7 +588,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                             text = "Забрать +${work.rewardStars}",
                                                             style = MaterialTheme.typography.labelMedium,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = ScoreGreen
+                                                            color = scoreGreenColor
                                                         )
                                                     }
                                                 }
@@ -604,7 +596,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                             WorkExecutionStatus.INCOMPLETE -> {
                                                 Surface(
                                                     shape = PillShape,
-                                                    color = StarGold.copy(alpha = 0.2f)
+                                                    color = MaterialTheme.colorScheme.secondaryContainer
                                                 ) {
                                                     Row(
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -613,7 +605,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.PlayArrow,
                                                             contentDescription = null,
-                                                            tint = StarGold,
+                                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                             modifier = Modifier.size(14.dp)
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
@@ -621,7 +613,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                             text = "Начать +${work.rewardStars}",
                                                             style = MaterialTheme.typography.labelMedium,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.onSurface
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer
                                                         )
                                                     }
                                                 }
@@ -716,7 +708,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                         item {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = ExpressiveCardShape,
+                                shape = RoundedCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 )
@@ -771,6 +763,9 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                             customPidText = if (mate.profileId > 0) mate.profileId.toString() else mate.firstName
                                                         }
                                                     },
+                                                    leadingIcon = if (isPicked) {
+                                                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                                    } else null,
                                                     label = {
                                                         Text("${mate.firstName} ${mate.lastName.take(1)}.")
                                                     },
@@ -806,7 +801,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                             }
                                         },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(12.dp)
+                                        shape = PillShape
                                     )
                                 }
                             }
@@ -821,10 +816,9 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                     .padding(48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(36.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 3.dp
+                                M3CircularWavyLoader(
+                                    size = 44.dp,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -845,7 +839,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                         items(filteredFeed) { gift ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = ExpressiveCardShape,
+                                shape = RoundedCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 )
@@ -860,7 +854,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                     Box(
                                         modifier = Modifier
                                             .size(54.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(RoundedCornerShape(8.dp))
                                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -910,7 +904,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Surface(
                                                     shape = PillShape,
-                                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHighest
                                                 ) {
                                                     Text(
                                                         text = "Анонимно",
@@ -1003,7 +997,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                         items(starLeaders) { leader ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = ExpressiveCardShape,
+                                shape = RoundedCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (leader.isCurrentUser)
                                         MaterialTheme.colorScheme.primaryContainer
@@ -1028,7 +1022,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                 1 -> StarGold
                                                 2 -> Color(0xFFC0C0C0)
                                                 3 -> Color(0xFFCD7F32)
-                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                                else -> MaterialTheme.colorScheme.surfaceContainerHighest
                                             },
                                             modifier = Modifier.size(32.dp)
                                         ) {
@@ -1036,7 +1030,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                 Text(
                                                     text = "${leader.rank}",
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (leader.rank <= 3) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = if (leader.rank <= 3) Color(0xFF1D1B20) else MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
@@ -1109,7 +1103,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
     if (autoResultDialogText != null) {
         AlertDialog(
             onDismissRequest = { autoResultDialogText = null },
-            icon = { Icon(Icons.Rounded.DoneAll, contentDescription = null, tint = ScoreGreen, modifier = Modifier.size(36.dp)) },
+            icon = { Icon(Icons.Rounded.DoneAll, contentDescription = null, tint = scoreGreenColor, modifier = Modifier.size(36.dp)) },
             title = { Text("Авто-сдача заданий", fontWeight = FontWeight.Bold) },
             text = { Text(autoResultDialogText!!) },
             confirmButton = {
@@ -1149,11 +1143,10 @@ fun ShowcaseGiftCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onSendClick() },
-        shape = ExpressiveCardShape,
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        )
     ) {
         Column(
             modifier = Modifier
@@ -1164,7 +1157,7 @@ fun ShowcaseGiftCard(
             Box(
                 modifier = Modifier
                     .size(92.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {

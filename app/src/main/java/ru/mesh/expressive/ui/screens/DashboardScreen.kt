@@ -882,27 +882,29 @@ fun LessonCard(
                         }
                     }
 
-                    val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                    if (hasMark) {
-                        val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                        val markText = when {
-                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                            isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                            lesson.mark != null -> "${lesson.mark}"
-                            else -> "•"
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = markText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LessonAttendanceBadge(status = lesson.attendanceStatus, compact = true)
+                        val hasMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                        if (hasMark) {
+                            val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                            val markText = when {
+                                !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                                isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                lesson.mark != null -> "${lesson.mark}"
+                                else -> "•"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = markText,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
                         }
                     }
                 }
@@ -978,7 +980,10 @@ fun LessonCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Surface(
                             shape = CircleShape,
                             color = when {
@@ -1021,30 +1026,33 @@ fun LessonCard(
                         )
                     }
 
-                    val hasDetailedMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
-                    if (hasDetailedMark) {
-                        val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
-                        val markText = when {
-                            !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
-                            isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
-                            lesson.mark != null -> "${lesson.mark}"
-                            else -> "•"
-                        }
-                        val prefix = if (isPt) "Точка: " else "Оценка: "
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LessonAttendanceBadge(status = lesson.attendanceStatus, compact = false)
+                        val hasDetailedMark = lesson.mark != null || lesson.isPoint || !lesson.rawMark.isNullOrBlank()
+                        if (hasDetailedMark) {
+                            val isPt = lesson.isPoint || lesson.rawMark?.endsWith(".") == true || lesson.rawMark == "."
+                            val markText = when {
+                                !lesson.rawMark.isNullOrBlank() -> lesson.rawMark!!
+                                isPt -> if (lesson.mark != null) "${lesson.mark}." else "•"
+                                lesson.mark != null -> "${lesson.mark}"
+                                else -> "•"
+                            }
+                            val prefix = if (isPt) "Точка: " else "Оценка: "
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isPt) ScoreOrangeContainer else MaterialTheme.colorScheme.secondaryContainer
                             ) {
-                                Text(
-                                    text = "$prefix$markText${if (lesson.markWeight > 1.0) " (вес ${lesson.markWeight.toInt()})" else ""}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$prefix$markText${if (lesson.markWeight > 1.0) " (вес ${lesson.markWeight.toInt()})" else ""}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPt) ScoreOrange else MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
                             }
                         }
                     }

@@ -388,9 +388,13 @@ object RegionRegistry {
     }
 
     fun isKnownSchoolHost(host: String): Boolean {
-        if (host.contains("school.mos.ru") || host.contains("mos.ru")) return true
-        if (host == currentRegion.apiHost || host == currentRegion.portalHost) return true
-        return PRESET_REGIONS.any { host == it.apiHost || host == it.portalHost }
+        val h = host.trim().lowercase()
+        if (h.isEmpty()) return false
+        if (h == "mos.ru" || h.endsWith(".mos.ru")) return true
+        if (h == currentRegion.apiHost.lowercase() || h == currentRegion.portalHost.lowercase()) return true
+        return PRESET_REGIONS.any {
+            h == it.apiHost.lowercase() || h == it.portalHost.lowercase()
+        }
     }
 
     fun searchRegions(query: String): List<RegionConfig> {

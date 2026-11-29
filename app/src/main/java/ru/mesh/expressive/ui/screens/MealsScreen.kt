@@ -371,10 +371,14 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                         }
 
                         Text(
-                            text = if (tx.isDebit) String.format(java.util.Locale.getDefault(), "-%.2f ₽", tx.amountRub) else String.format(java.util.Locale.getDefault(), "+%.2f ₽", tx.amountRub),
+                            text = when {
+                                tx.amountRub <= 0.0 -> "Льгота"
+                                tx.isDebit -> String.format(java.util.Locale.getDefault(), "-%.2f ₽", tx.amountRub)
+                                else -> String.format(java.util.Locale.getDefault(), "+%.2f ₽", tx.amountRub)
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (tx.isDebit) MaterialTheme.colorScheme.onSurface else ScoreGreen
+                            color = if (tx.amountRub <= 0.0 || !tx.isDebit) ScoreGreen else MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }

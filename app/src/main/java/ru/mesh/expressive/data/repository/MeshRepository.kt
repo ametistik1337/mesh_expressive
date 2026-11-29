@@ -1663,7 +1663,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             room = roomFormatted,
                             teacherName = if (teacherFormatted.isNotBlank()) teacherFormatted else "Учитель",
                             isOngoing = false,
-                            isCanceled = ev.cancelled == true || ev.isMissedLesson == true,
+                            isCanceled = ev.cancelled == true,
+                            attendanceStatus = if (ev.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                             mark = markVal,
                             rawMark = rawMarkStr,
                             isPoint = isPt,
@@ -2441,7 +2442,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         MealTransaction(
                             id = order.orderId?.toString() ?: "",
                             title = firstItemName,
-                            amountRub = if (priceRub > 0) priceRub else 156.76,
+                            amountRub = priceRub.coerceAtLeast(0.0),
                             timestamp = dateFormatted,
                             isDebit = true
                         )
@@ -2905,7 +2906,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 room = roomFormatted,
                 teacherName = if (teacherFormatted.isNotBlank()) teacherFormatted else "Учитель",
                 isOngoing = false,
-                isCanceled = dto.isMissedLesson == true,
+                isCanceled = false,
+                attendanceStatus = if (dto.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                 mark = markVal,
                 markWeight = markW,
                 homework = hwText
@@ -5337,7 +5339,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         room = roomFormatted,
                         teacherName = if (teacherFormatted.isNotBlank()) teacherFormatted else "Учитель",
                         isOngoing = false,
-                        isCanceled = ev.cancelled == true || ev.isMissedLesson == true,
+                        isCanceled = ev.cancelled == true,
+                        attendanceStatus = if (ev.isMissedLesson == true) AttendanceType.ABSENT_UNEXCUSED else AttendanceType.PRESENT,
                         mark = markVal,
                         rawMark = rawMarkStr,
                         isPoint = isPt,
@@ -5646,6 +5649,67 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         _attendance.value = updated
         sessionManager.cachedAttendance = updated
+
+        // Проставляем статусы отсутствия ("Н") на соответствующие уроки в расписании
+        if (attByDate.isNotEmpty() && _weekSchedule.value.isNotEmpty()) {
+            fun resolveAbsenceType(reasonId: Int?, healthStatus: String?, notified: Boolean?): AttendanceType {
+                if (healthStatus == "SICK" || healthStatus == "SICK_WITH_INFECTION" || reasonId == 1 || reasonId == 5) {
+                    return AttendanceType.ABSENT_ILLNESS
+                }
+                if (isAttendanceExcused(reasonId, healthStatus, notified)) {
+                    return AttendanceType.ABSENT_EXCUSED
+                }
+                return AttendanceType.ABSENT_UNEXCUSED
+            }
+
+            var scheduleChanged = false
+            val updatedWeek = _weekSchedule.value.mapValues { (dStr, dayLessons) ->
+                val attDay = attByDate[dStr]
+                if (attDay == null || dayLessons.isEmpty()) {
+                    dayLessons
+                } else {
+                    val missedList = attDay.lessons
+                    dayLessons.map { lesson ->
+                        val matched = if (missedList.isNotEmpty()) {
+                            missedList.find { l ->
+                                val sid = l.scheduleItemId
+                                (sid != null && sid > 0 && (lesson.id == sid.toString() || lesson.id.endsWith("_$sid"))) ||
+                                    (!l.subjectName.isNullOrBlank() && lesson.subject.equals(l.subjectName, ignoreCase = true) &&
+                                        (l.beginTime.isNullOrBlank() || lesson.startTime == l.beginTime))
+                            } ?: missedList.find { l ->
+                                !l.subjectName.isNullOrBlank() && lesson.subject.equals(l.subjectName, ignoreCase = true)
+                            }
+                        } else null
+
+                        val newStatus = when {
+                            matched != null -> resolveAbsenceType(
+                                matched.reasonId ?: attDay.reasonId,
+                                matched.healthStatus,
+                                matched.notified ?: attDay.notified
+                            )
+                            missedList.isEmpty() && (attDay.reasonId != null || attDay.notified == true) ->
+                                resolveAbsenceType(attDay.reasonId, null, attDay.notified)
+                            else -> lesson.attendanceStatus
+                        }
+                        if (newStatus != lesson.attendanceStatus) {
+                            scheduleChanged = true
+                            lesson.copy(attendanceStatus = newStatus)
+                        } else {
+                            lesson
+                        }
+                    }
+                }
+            }
+            if (scheduleChanged) {
+                val tomorrowStr = java.time.LocalDate.now().plusDays(1).toString()
+                _weekSchedule.value = updatedWeek
+                sessionManager.cachedWeekSchedule = updatedWeek
+                _scheduleToday.value = updatedWeek[todayStr].orEmpty()
+                _scheduleTomorrow.value = updatedWeek[tomorrowStr].orEmpty()
+                sessionManager.cachedScheduleToday = _scheduleToday.value
+                sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+            }
+        }
     }
 
     private fun findLessonInSchedule(date: String, scheduleItemId: Long?, subjectName: String?, bellId: Long?): LessonScheduleItem? {
