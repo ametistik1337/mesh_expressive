@@ -28,10 +28,6 @@
             android:theme="@style/Theme.MeshExpressive"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -54,6 +50,48 @@
                 <data android:scheme="gosuslugi-school" android:host="delegatedauth" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".MainActivityAliasDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="Дневник МЭШ"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityAliasMesh"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mesh"
+            android:roundIcon="@mipmap/ic_launcher_mesh_round"
+            android:label="Дневник МЭШ"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityAliasCollege"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_college"
+            android:roundIcon="@mipmap/ic_launcher_college_round"
+            android:label="Дневник МЭШ"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

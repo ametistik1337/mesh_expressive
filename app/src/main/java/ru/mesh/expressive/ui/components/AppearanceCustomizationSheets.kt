@@ -43,6 +43,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import ru.mesh.expressive.util.AppIconManager
+import ru.mesh.expressive.util.AppIconOption
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -692,9 +702,7 @@ fun DockStylePickerCard(
     onSelectRightAction: (String) -> Unit,
     modifier: Modifier = Modifier,
     searchPlacement: String = "DOCK",
-    onSelectSearchPlacement: (String) -> Unit = {},
-    eventsFeedPlacement: String = "HEADER_PROFILE_LEFT",
-    onSelectEventsFeedPlacement: (String) -> Unit = {}
+    onSelectSearchPlacement: (String) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -784,31 +792,6 @@ fun DockStylePickerCard(
                 items = searchOptions,
                 selectedItem = selectedSearch,
                 onItemSelected = { onSelectSearchPlacement(it.first) },
-                label = { it.second },
-                showCheckmark = true,
-                scrollable = true
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Лента событий (расположение)",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            val eventsOptions = remember {
-                listOf(
-                    "HEADER_PROFILE_LEFT" to "Слева от профиля",
-                    "HEADER_LEFT" to "Слева в шапке",
-                    "DRAWER" to "В меню",
-                    "HIDDEN" to "Скрыть"
-                )
-            }
-            val selectedEvents = eventsOptions.find { it.first == eventsFeedPlacement } ?: eventsOptions.first()
-            M3ConnectedButtonGroup(
-                items = eventsOptions,
-                selectedItem = selectedEvents,
-                onItemSelected = { onSelectEventsFeedPlacement(it.first) },
                 label = { it.second },
                 showCheckmark = true,
                 scrollable = true
@@ -1497,6 +1480,139 @@ private fun DockStylePickerCardPreview() {
                 onSelectRightAction = {},
                 modifier = Modifier.padding(16.dp)
             )
+        }
+    }
+}
+
+@Composable
+fun AppIconPickerCard(
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    var activeIcon by remember { mutableStateOf(AppIconManager.getActiveIcon(context)) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AppearanceCardHeader(
+            icon = Icons.Rounded.Apps,
+            title = "Иконка приложения",
+            subtitle = "Выберите значок для рабочего стола",
+            accentIcon = true
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppIconOption.entries.forEach { option ->
+                val isSelected = activeIcon == option
+                val corner by animateDpAsState(
+                    targetValue = if (isSelected) 20.dp else 16.dp,
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
+                    label = "icon_card_corner_${option.id}"
+                )
+                val containerColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+                    },
+                    label = "icon_card_bg_${option.id}"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    label = "icon_card_border_${option.id}"
+                )
+
+                val previewBitmap = remember(option.iconRes) {
+                    ContextCompat.getDrawable(context, option.iconRes)
+                        ?.toBitmap(width = 160, height = 160)
+                        ?.asImageBitmap()
+                }
+
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val changed = AppIconManager.setAppIcon(context, option)
+                        activeIcon = option
+                        if (changed) {
+                            Toast.makeText(
+                                context,
+                                "Иконка изменена на «${option.title}». Лаунчер обновит её через пару секунд",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(corner),
+                    color = containerColor,
+                    border = if (isSelected) BorderStroke(2.dp, borderColor) else null
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(56.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (previewBitmap != null) {
+                                Image(
+                                    bitmap = previewBitmap,
+                                    contentDescription = option.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                )
+                            }
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = option.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = option.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

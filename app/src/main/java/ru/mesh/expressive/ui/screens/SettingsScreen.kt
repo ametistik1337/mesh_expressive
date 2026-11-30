@@ -101,7 +101,6 @@ fun SettingsScreen(
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
-    val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val accentPresetId by viewModel.accentPresetId.collectAsState()
     val customAccentArgb by viewModel.customAccentArgb.collectAsState()
     val wallpaperAccentArgb by viewModel.wallpaperAccentArgb.collectAsState()
@@ -415,7 +414,7 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Внешний вид и интерфейс")
-                ExpressiveSegmentedCard(index = 0, count = 7) {
+                ExpressiveSegmentedCard(index = 0, count = 8) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SettingsIconBadge(icon = Icons.Rounded.DarkMode)
                         Spacer(modifier = Modifier.width(14.dp))
@@ -437,7 +436,7 @@ fun SettingsScreen(
                         scrollable = false
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 7) {
+                ExpressiveSegmentedCard(index = 1, count = 8) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Contrast,
                         title = "AMOLED чёрный",
@@ -446,7 +445,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleAmoledDark(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 7, highlighted = highlightedSettingKey == "cfg_theme") {
+                ExpressiveSegmentedCard(index = 2, count = 8, highlighted = highlightedSettingKey == "cfg_theme") {
                     val accentPresets = remember {
                         PRESET_ACCENTS.map { Triple(it.id, it.name, it.seedColor) }
                     }
@@ -461,7 +460,7 @@ fun SettingsScreen(
                         }
                     )
                 }
-                ExpressiveSegmentedCard(index = 3, count = 7, highlighted = highlightedSettingKey == "cfg_wallpaper") {
+                ExpressiveSegmentedCard(index = 3, count = 8, highlighted = highlightedSettingKey == "cfg_wallpaper") {
                     WallpaperSettingsCard(
                         hasWallpaper = !wallpaperPath.isNullOrBlank(),
                         dim = wallpaperDim,
@@ -482,7 +481,10 @@ fun SettingsScreen(
                         onCardOpacityChange = { viewModel.setCardOpacity(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 4, count = 7) {
+                ExpressiveSegmentedCard(index = 4, count = 8) {
+                    AppIconPickerCard()
+                }
+                ExpressiveSegmentedCard(index = 5, count = 8) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.TouchApp,
                         title = "Пружинная физика анимаций",
@@ -491,7 +493,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleEnableSpringPhysics(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 5, count = 7) {
+                ExpressiveSegmentedCard(index = 6, count = 8) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Vibration,
                         title = "Тактильный отклик (Вибрация)",
@@ -502,8 +504,8 @@ fun SettingsScreen(
                 }
                 SnowSettingsCard(
                     viewModel = viewModel,
-                    index = 6,
-                    count = 7
+                    index = 7,
+                    count = 8
                 )
             }
         }
@@ -519,9 +521,7 @@ fun SettingsScreen(
                         onSelectDockStyle = { viewModel.setDockStyle(it) },
                         onSelectRightAction = { viewModel.setDockRightAction(it) },
                         searchPlacement = searchPlacement,
-                        onSelectSearchPlacement = { viewModel.setSearchPlacement(it) },
-                        eventsFeedPlacement = eventsFeedPlacement,
-                        onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) }
+                        onSelectSearchPlacement = { viewModel.setSearchPlacement(it) }
                     )
                 }
                 ExpressiveSegmentedCard(index = 1, count = 4) {
@@ -1208,7 +1208,6 @@ fun SettingsScreen(
                 add(MainTab.MEALS)
                 add(MainTab.ATTENDANCE)
                 add(MainTab.CLASSMATES)
-                if (!isGosuslugiProvider) add(MainTab.CIRCLES)
                 if (!isGosuslugiProvider) add(MainTab.SOFT_SKILLS)
                 add(MainTab.PORTFOLIO)
                 add(MainTab.GIFTS)
