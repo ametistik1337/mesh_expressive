@@ -142,6 +142,7 @@ class MeshMainViewModel(
     val pendingAuthQrLogin: StateFlow<Boolean> = _pendingAuthQrLogin.asStateFlow()
 
     fun openQrAuth() {
+        if (!RegionRegistry.currentRegion.supportsQrLogin) return
         _pendingAuthQrLogin.value = true
         selectTab(MainTab.AUTH)
     }

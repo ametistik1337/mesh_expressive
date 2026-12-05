@@ -44,6 +44,7 @@ import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.ui.viewmodel.RatingPeriodMode
+import ru.mesh.expressive.util.ProfileNameFormatter
 import java.util.Locale
 
 internal data class GroupedRankEntry(
@@ -112,11 +113,11 @@ internal fun buildDisplayRanks(
         }
         val title = if (isMe) {
             val rawName = item.displayName.trim()
+            val profileName = ProfileNameFormatter.fullName(profile.lastName, profile.firstName)
             when {
                 rawName.isNotBlank() && !isPlaceholderRankName(rawName) ->
                     if (rawName.contains("(Вы)", ignoreCase = true) || rawName.equals("Вы", ignoreCase = true)) rawName else "$rawName (Вы)"
-                profile.lastName.isNotBlank() || profile.firstName.isNotBlank() ->
-                    "${profile.lastName} ${profile.firstName}".trim() + " (Вы)"
+                profileName.isNotBlank() -> "$profileName (Вы)"
                 else -> "Вы"
             }
         } else {

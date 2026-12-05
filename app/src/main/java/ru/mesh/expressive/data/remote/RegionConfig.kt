@@ -41,6 +41,14 @@ data class RegionConfig(
     val supportsMoscowExclusiveFeatures: Boolean
         get() = isMoscowRegion && !isCollege
 
+    /**
+     * QR-вход через login.mos.ru выдаёт токен только для московского школьного
+     * контура (client_id=dnevnik.mos.ru). В регионах и колледже кнопку нельзя
+     * показывать: попытка всё равно закончится ошибкой.
+     */
+    val supportsQrLogin: Boolean
+        get() = supportsMoscowExclusiveFeatures
+
     val ejApiPrefix: String
         get() = if (isCollege) "api/profeducation" else "api/ej"
 

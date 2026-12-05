@@ -1889,6 +1889,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         _collegeStudentCardError.value = null
         _collegeAttestations.value = emptyMap()
         _collegeAttestationError.value = null
+        // Не оставляем демо/прошлогодние «Учебные навыки» после входа:
+        // иначе первый экран показывает 2025-2026 и не запрашивает новый год.
+        _softSkillsState.value = SoftSkillsUiState()
     }
 
     private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -7994,13 +7997,15 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
 
-            var selectedAyId = requestedAcademicYearId
-                ?: prev.selectedAcademicYearId?.takeIf { id -> academicYears.any { it.id == id } }
-                ?: academicYears.firstOrNull { it.isCurrent }?.id
-                ?: academicYears.firstOrNull()?.id
+            val today = LocalDate.now()
+            val selectedAyId = SoftSkillsPeriods.selectAcademicYearId(
+                years = academicYears,
+                requestedId = requestedAcademicYearId,
+                previousId = prev.selectedAcademicYearId,
+                today = today
+            )
 
             // 2. Периоды SoftSkills: кэш обновляем только при смене периода
-            val today = LocalDate.now()
             val cachedPeriods = sessionManager.cachedSoftSkillsPeriods
                 ?.takeIf { it.studentPersonId == personGuid }
                 ?.takeIf { selectedAyId == null || it.academicYearId == null || it.academicYearId == selectedAyId }

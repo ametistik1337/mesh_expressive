@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.mesh.expressive.data.model.SoftSkillsAcademicYear
 import ru.mesh.expressive.data.model.SoftSkillsPeriod
 import java.time.LocalDate
 
@@ -70,6 +71,83 @@ class SoftSkillsPeriodsTest {
         val selected = SoftSkillsPeriods.defaultPeriodId(withFutureAnswers, LocalDate.of(2026, 12, 3))
 
         assertEquals(1L, selected)
+    }
+
+    @Test
+    fun `first load prefers current academic year over stale demo selection`() {
+        val years = listOf(
+            SoftSkillsAcademicYear(
+                id = 13L,
+                name = "2025-2026",
+                beginDate = "2025-09-01",
+                endDate = "2026-08-31",
+                isCurrent = false
+            ),
+            SoftSkillsAcademicYear(
+                id = 14L,
+                name = "2026-2027",
+                beginDate = "2026-09-01",
+                endDate = "2027-08-31",
+                isCurrent = true
+            )
+        )
+
+        val selected = SoftSkillsPeriods.selectAcademicYearId(
+            years = years,
+            requestedId = null,
+            previousId = 13L,
+            today = LocalDate.of(2026, 12, 5)
+        )
+
+        assertEquals(14L, selected)
+    }
+
+    @Test
+    fun `explicit academic year selection wins`() {
+        val years = listOf(
+            SoftSkillsAcademicYear(13L, "2025-2026", "2025-09-01", "2026-08-31", false),
+            SoftSkillsAcademicYear(14L, "2026-2027", "2026-09-01", "2027-08-31", true)
+        )
+
+        val selected = SoftSkillsPeriods.selectAcademicYearId(
+            years = years,
+            requestedId = 13L,
+            previousId = 14L,
+            today = LocalDate.of(2026, 12, 5)
+        )
+
+        assertEquals(13L, selected)
+    }
+
+    @Test
+    fun `stale current flag does not hide the new academic year`() {
+        val years = listOf(
+            SoftSkillsAcademicYear(13L, "2025-2026", "2025-09-01", "2026-08-31", true),
+            SoftSkillsAcademicYear(14L, "2026-2027", "2026-09-01", "2027-08-31", false)
+        )
+
+        val selected = SoftSkillsPeriods.selectAcademicYearId(
+            years = years,
+            previousId = 13L,
+            today = LocalDate.of(2026, 12, 5)
+        )
+
+        assertEquals(14L, selected)
+    }
+
+    @Test
+    fun `current academic year is derived from dates when server flag is missing`() {
+        val years = listOf(
+            SoftSkillsAcademicYear(13L, "2025-2026", "2025-09-01", "2026-08-31", false),
+            SoftSkillsAcademicYear(14L, "2026-2027", "2026-09-01", "2027-08-31", false)
+        )
+
+        val selected = SoftSkillsPeriods.selectAcademicYearId(
+            years = years,
+            today = LocalDate.of(2026, 12, 5)
+        )
+
+        assertEquals(14L, selected)
     }
 
     @Test

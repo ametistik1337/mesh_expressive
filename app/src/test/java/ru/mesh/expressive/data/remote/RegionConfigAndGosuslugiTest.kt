@@ -56,6 +56,15 @@ class RegionConfigAndGosuslugiTest {
     }
 
     @Test
+    fun `qr login is available only in moscow school region`() {
+        assertTrue(RegionRegistry.MOSCOW.supportsQrLogin)
+        assertFalse(RegionRegistry.MOSCOW_COLLEGE.supportsQrLogin)
+        assertFalse(RegionRegistry.findById(50).supportsQrLogin)
+        assertFalse(RegionRegistry.findById(RegionRegistry.REGION_GOSUSLUGI_RF).supportsQrLogin)
+        assertFalse(RegionRegistry.findById(RegionRegistry.REGION_CUSTOM, "https://example.org").supportsQrLogin)
+    }
+
+    @Test
     fun `college and moscow regions expose correct subsystems and rewriteUrl targets`() {
         val college = RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW_COLLEGE)
         assertTrue(college.isCollege)

@@ -83,9 +83,11 @@ fun AuthScreen(
     var showRegionPicker by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(pendingAuthQrLogin) {
+    LaunchedEffect(pendingAuthQrLogin, selectedRegion.supportsQrLogin) {
         if (pendingAuthQrLogin) {
-            screenState = AuthScreenState.QR_LOGIN
+            if (selectedRegion.supportsQrLogin) {
+                screenState = AuthScreenState.QR_LOGIN
+            }
             viewModel.consumePendingAuthQrLogin()
         }
     }
@@ -709,26 +711,28 @@ private fun WelcomeLandingView(
                 }
             }
 
-            TextButton(
-                onClick = onQrLoginClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp),
-                shape = PillShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.QrCode2,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Войти по QR-ссылке",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                )
+            if (selectedRegion.supportsQrLogin) {
+                TextButton(
+                    onClick = onQrLoginClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.QrCode2,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Войти по QR-ссылке",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                }
             }
 
             TextButton(

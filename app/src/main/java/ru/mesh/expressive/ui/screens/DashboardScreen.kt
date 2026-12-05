@@ -62,6 +62,7 @@ import ru.mesh.expressive.ui.components.formatRussianTasksRemaining
 import ru.mesh.expressive.ui.components.formatWeightSuperscript
 import ru.mesh.expressive.ui.components.matchesNextSchoolDay
 import ru.mesh.expressive.ui.theme.*
+import ru.mesh.expressive.util.ProfileNameFormatter
 import ru.mesh.expressive.ui.viewmodel.DashboardDay
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -840,7 +841,7 @@ private fun DashboardBlockItemContent(
                         .padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(64.dp)
@@ -848,22 +849,40 @@ private fun DashboardBlockItemContent(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = initials,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp
-                        )
+                        when {
+                            display.initials.isNotBlank() -> Text(
+                                text = display.initials,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 22.sp
+                            )
+                            display.isError -> Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = display.name,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            else -> CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(16.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
+                        val firstName = ProfileNameFormatter.cleanPart(profile.firstName)
                         Text(
-                            text = if (profile.firstName.isNotBlank()) "Привет, ${profile.firstName}!" else "Дневник МЭШ",
+                            text = when {
+                                firstName.isNotBlank() -> "Привет, $firstName!"
+                                display.isError || display.isLoading -> display.name
+                                else -> "Дневник МЭШ"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         if (profile.className.isNotBlank() || profile.schoolName.isNotBlank()) {

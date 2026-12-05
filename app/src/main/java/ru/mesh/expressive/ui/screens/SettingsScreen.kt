@@ -64,6 +64,7 @@ import ru.mesh.expressive.ui.components.*
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MainTab
+import ru.mesh.expressive.util.ProfileNameFormatter
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import kotlin.math.roundToInt
 
@@ -258,6 +259,7 @@ fun SettingsScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val display = ProfileNameFormatter.resolve(profile)
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
@@ -279,13 +281,25 @@ fun SettingsScreen(
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
-                                    val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                                    Text(
-                                        text = initials,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    when {
+                                        display.initials.isNotBlank() -> Text(
+                                            text = display.initials,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        display.isError -> Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = display.name,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        else -> CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
 
@@ -312,13 +326,18 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(14.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            val displayName = if (viewModel.isLoggedIn) display.name else "Демо-режим"
                             Text(
-                                text = if (viewModel.isLoggedIn) "${profile.firstName} ${profile.lastName}" else "Демо-режим",
+                                text = displayName,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = if (viewModel.isLoggedIn && display.isError) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                             Text(
                                 text = if (viewModel.isLoggedIn) "${profile.className} • ${profile.schoolName}" else "Локальные демо-данные",
@@ -1459,6 +1478,7 @@ fun SettingsScreen(
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(110.dp)
@@ -1474,13 +1494,25 @@ fun SettingsScreen(
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                            Text(
-                                text = initials,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            when {
+                                display.initials.isNotBlank() -> Text(
+                                    text = display.initials,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                display.isError -> Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = display.name,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                else -> CircularProgressIndicator(
+                                    modifier = Modifier.size(40.dp),
+                                    strokeWidth = 3.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
 
                         if (isAvatarLoading) {
@@ -1502,12 +1534,19 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = if (profile.firstName.isNotBlank()) "${profile.firstName} ${profile.lastName}" else "Ученик МЭШ",
+                        text = display.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (profile.className.isNotBlank()) "${profile.className} класс" else "Московская электронная школа",
+                        text = if (profile.className.isNotBlank()) {
+                            "${profile.className} класс"
+                        } else if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
+                            "Московская электронная школа"
+                        } else {
+                            ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

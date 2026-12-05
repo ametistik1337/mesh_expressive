@@ -1,5 +1,6 @@
 package ru.mesh.expressive.core
 
+import ru.mesh.expressive.data.model.SoftSkillsAcademicYear
 import ru.mesh.expressive.data.model.SoftSkillsPeriod
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
@@ -13,6 +14,57 @@ import java.time.format.DateTimeParseException
  * текущий период.
  */
 object SoftSkillsPeriods {
+
+    /**
+     * Выбирает учебный год для первого открытия раздела.
+     *
+     * Явный выбор пользователя ([requestedId]) всегда главнее. Если его нет,
+     * сначала берём серверный `current_year`, затем год, в который попадает
+     * текущая дата. Старый `previousId` нужен только как последний fallback:
+     * иначе состояние демо-режима/прошлого года навсегда перекрывает новый
+     * учебный год, даже когда API уже отдал актуальный.
+     */
+    fun selectAcademicYearId(
+        years: List<SoftSkillsAcademicYear>,
+        requestedId: Long? = null,
+        previousId: Long? = null,
+        today: LocalDate = LocalDate.now()
+    ): Long? {
+        if (years.isEmpty()) return requestedId ?: previousId
+
+        requestedId?.takeIf { id -> years.any { it.id == id } }?.let { return it }
+        currentAcademicYearId(years, today)?.let { return it }
+        previousId?.takeIf { id -> years.any { it.id == id } }?.let { return it }
+        return years.firstOrNull()?.id
+    }
+
+    fun currentAcademicYearId(
+        years: List<SoftSkillsAcademicYear>,
+        today: LocalDate = LocalDate.now()
+    ): Long? {
+        val flagged = years.firstOrNull { it.isCurrent }
+        if (flagged != null) {
+            val begin = parseDate(flagged.beginDate)
+            val end = parseDate(flagged.endDate)
+            val flagFitsToday = begin == null || (!today.isBefore(begin) && (end == null || !today.isAfter(end)))
+            if (flagFitsToday) return flagged.id
+        }
+
+        val byDate = years.filter { year ->
+            val begin = parseDate(year.beginDate) ?: return@filter false
+            val end = parseDate(year.endDate)
+            !today.isBefore(begin) && (end == null || !today.isAfter(end))
+        }.maxByOrNull { it.beginDate }
+        if (byDate != null) return byDate.id
+
+        return years
+            .filter { year ->
+                val begin = parseDate(year.beginDate) ?: return@filter false
+                !today.isBefore(begin)
+            }
+            .maxByOrNull { it.beginDate }
+            ?.id
+    }
 
     fun defaultPeriodId(
         periods: List<SoftSkillsPeriod>,

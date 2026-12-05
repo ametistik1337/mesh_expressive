@@ -31,8 +31,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -76,6 +78,7 @@ import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.model.StudentProfile
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.viewmodel.MainTab
+import ru.mesh.expressive.util.ProfileNameFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -679,30 +682,50 @@ private fun TopMenuProfileHeader(
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                    Text(
-                        text = initials,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    val display = ProfileNameFormatter.resolve(profile)
+                    when {
+                        display.initials.isNotBlank() -> Text(
+                            text = display.initials,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        display.isError -> Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = display.name,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        else -> CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
+                val display = ProfileNameFormatter.resolve(profile)
+                val regionLabel = if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
+                    "МЭШ"
+                } else {
+                    ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
+                }
                 Text(
-                    text = "${profile.firstName} ${profile.lastName}".trim().ifBlank { "Профиль" },
+                    text = display.name,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (profile.className.isNotBlank()) "${profile.className} • МЭШ" else "МЭШ",
+                        text = if (profile.className.isNotBlank()) "${profile.className} • $regionLabel" else regionLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

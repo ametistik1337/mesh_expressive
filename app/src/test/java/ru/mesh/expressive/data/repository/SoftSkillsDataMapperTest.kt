@@ -13,6 +13,7 @@ import ru.mesh.expressive.data.model.SoftSkillsResultItemDTO
 import ru.mesh.expressive.data.model.SoftSkillsStudentSurveyResponseDTO
 import ru.mesh.expressive.data.model.SoftSkillsTeacherInfo
 import ru.mesh.expressive.data.model.SoftSkillsUiState
+import java.time.LocalDate
 
 class SoftSkillsDataMapperTest {
 
@@ -168,5 +169,20 @@ class SoftSkillsDataMapperTest {
 
         assertEquals(95.0, group.averageTeacherWeight(null) ?: -1.0, 0.001)
         assertEquals(95.0, SoftSkillsUiState(groups = groups).overallTeacherAverage ?: -1.0, 0.001)
+    }
+
+    @Test
+    fun `demo state starts from the current academic year`() {
+        val today = LocalDate.now()
+        val startYear = if (today.monthValue >= 9) today.year else today.year - 1
+        val expectedName = "$startYear-${startYear + 1}"
+
+        val state = SoftSkillsDataMapper.buildDemoState()
+        val selected = state.academicYears.first { it.id == state.selectedAcademicYearId }
+
+        assertEquals(expectedName, state.academicYearName)
+        assertEquals(expectedName, selected.name)
+        assertTrue(selected.isCurrent)
+        assertEquals(state.selectedPeriodId, state.periods.first { it.isCurrent }.periodId)
     }
 }

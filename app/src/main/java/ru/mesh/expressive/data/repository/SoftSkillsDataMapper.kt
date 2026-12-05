@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
 import ru.mesh.expressive.data.model.*
+import java.time.LocalDate
 
 internal object SoftSkillsDataMapper {
 
@@ -229,6 +230,17 @@ internal object SoftSkillsDataMapper {
     }
 
     fun buildDemoState(): SoftSkillsUiState {
+        val today = LocalDate.now()
+        val academicStartYear = if (today.monthValue >= 9) today.year else today.year - 1
+        val academicEndYear = academicStartYear + 1
+        val academicYearName = "$academicStartYear-$academicEndYear"
+        val previousYearName = "${academicStartYear - 1}-$academicStartYear"
+        val academicYearId = (academicStartYear - 2012).toLong()
+        val previousYearId = academicYearId - 1
+        val currentCalendarId = academicYearId + 40
+        val previousCalendarId = previousYearId + 40
+        val currentPeriodId = 1382211L
+
         val answerOptions = listOf(
             SoftSkillsAnswerOptionDTO(1L, "Мне сложно так делать", 25),
             SoftSkillsAnswerOptionDTO(2L, "Я стараюсь так делать, но у меня редко получается", 50),
@@ -339,10 +351,10 @@ internal object SoftSkillsDataMapper {
         )
 
         val studentSurvey = SoftSkillsStudentSurveyResponseDTO(
-            academicYearId = 13L,
-            academicYearName = "2025-2026",
-            periodId = 1382212L,
-            periodName = "2 полугодие",
+            academicYearId = academicYearId,
+            academicYearName = academicYearName,
+            periodId = currentPeriodId,
+            periodName = "2 четверть",
             organizationId = 79L,
             surveyId = 19L,
             studentResults = studentResults
@@ -360,17 +372,31 @@ internal object SoftSkillsDataMapper {
             organizationId = 79L,
             parallel = 8,
             academicYears = listOf(
-                SoftSkillsAcademicYear(13L, "2025-2026", "2025-09-01", "2026-08-31", true, 100L),
-                SoftSkillsAcademicYear(12L, "2024-2025", "2024-09-01", "2025-08-31", false, 99L)
+                SoftSkillsAcademicYear(
+                    academicYearId,
+                    academicYearName,
+                    "$academicStartYear-09-01",
+                    "$academicEndYear-08-31",
+                    true,
+                    currentCalendarId
+                ),
+                SoftSkillsAcademicYear(
+                    previousYearId,
+                    previousYearName,
+                    "${academicStartYear - 1}-09-01",
+                    "$academicStartYear-08-31",
+                    false,
+                    previousCalendarId
+                )
             ),
-            selectedAcademicYearId = 13L,
-            academicYearName = "2025-2026",
+            selectedAcademicYearId = academicYearId,
+            academicYearName = academicYearName,
             periods = listOf(
-                SoftSkillsPeriod(1381715L, "1 четверть", false, true, false, "2025-09-01", "2025-10-31"),
-                SoftSkillsPeriod(1382211L, "2 четверть", true, true, false, "2025-11-01", "2025-12-31"),
-                SoftSkillsPeriod(1382212L, "3 четверть", true, true, true, "2026-01-10", "2026-03-31")
+                SoftSkillsPeriod(1381715L, "1 четверть", false, true, false, "$academicStartYear-09-01", "$academicStartYear-10-31"),
+                SoftSkillsPeriod(currentPeriodId, "2 четверть", true, true, true, "$academicStartYear-11-01", "$academicStartYear-12-31"),
+                SoftSkillsPeriod(1382212L, "3 четверть", true, true, false, "$academicEndYear-01-10", "$academicEndYear-03-31")
             ),
-            selectedPeriodId = 1382212L,
+            selectedPeriodId = currentPeriodId,
             teachers = teachers,
             selectedStaffId = null,
             studentSurveyId = 19L,

@@ -76,6 +76,7 @@ import ru.mesh.expressive.ui.screens.*
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
+import ru.mesh.expressive.util.ProfileNameFormatter
 
 class MainActivity : ComponentActivity() {
     private var viewModelRef: MeshMainViewModel? = null
@@ -760,24 +761,44 @@ fun MeshMainApp(
                                                 contentScale = ContentScale.Crop
                                             )
                                         } else {
-                                            val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                                            Text(
-                                                text = initials,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                            val display = ProfileNameFormatter.resolve(profile)
+                                            when {
+                                                display.initials.isNotBlank() -> Text(
+                                                    text = display.initials,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                display.isError -> Icon(
+                                                    imageVector = Icons.Rounded.ErrorOutline,
+                                                    contentDescription = display.name,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(28.dp)
+                                                )
+                                                else -> CircularProgressIndicator(
+                                                    modifier = Modifier.size(22.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(modifier = Modifier.width(14.dp))
                                     Column(modifier = Modifier.weight(1f)) {
+                                        val display = ProfileNameFormatter.resolve(profile)
+                                        val regionLabel = if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
+                                            "МЭШ"
+                                        } else {
+                                            ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
+                                        }
                                         Text(
-                                            text = "${profile.firstName} ${profile.lastName}",
+                                            text = display.name,
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = if (profile.className.isNotBlank()) "${profile.className} • МЭШ" else "МЭШ",
+                                            text = if (profile.className.isNotBlank()) "${profile.className} • $regionLabel" else regionLabel,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1182,21 +1203,27 @@ fun MeshMainApp(
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentScale = ContentScale.Crop
                                             )
-                                        } else if (profile.firstName.isNotBlank() && profile.lastName.isNotBlank()) {
-                                            val initials = "${profile.firstName.first()}${profile.lastName.first()}"
-                                            Text(
-                                                text = initials,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
                                         } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AccountCircle,
-                                                contentDescription = "Профиль",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(26.dp)
-                                            )
+                                            val display = ProfileNameFormatter.resolve(profile)
+                                            when {
+                                                display.initials.isNotBlank() -> Text(
+                                                    text = display.initials,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                display.isError -> Icon(
+                                                    imageVector = Icons.Rounded.ErrorOutline,
+                                                    contentDescription = display.name,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                                else -> CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
                                     }
                                 }
