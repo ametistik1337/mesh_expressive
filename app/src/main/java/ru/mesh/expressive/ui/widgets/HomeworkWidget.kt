@@ -92,31 +92,37 @@ private fun HomeworkCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette)
                     .background(ColorProvider(if (hasTasks) palette.active.tertiaryContainer else palette.active.primaryContainer)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                WidgetFontText(
                     text = if (hasTasks) "$count" else "✓",
-                    style = TextStyle(
-                        color = ColorProvider(if (hasTasks) palette.active.onTertiaryContainer else palette.active.onPrimaryContainer),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    color = if (hasTasks) palette.active.onTertiaryContainer else palette.active.onPrimaryContainer,
+                    fontSizeSp = 15f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 30f
                 )
             }
             Spacer(GlanceModifier.width(8.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
+                WidgetFontText(
                     text = if (hasTasks) "ДЗ ${snapshot.tomorrowDayTitle}" else "Всё выполнено",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onSurface,
+                    fontSizeSp = 12f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 150f
                 )
                 val sub = when {
                     snapshot.tomorrowAllHomeworks.isEmpty() -> "Заданий ${snapshot.tomorrowDayTitle} нет"
                     snapshot.digitalTestCount > 0 -> "ЦДЗ: ${snapshot.digitalTestCount} · Выполнено: ${snapshot.tomorrowDoneCount}/${snapshot.tomorrowAllHomeworks.size}"
                     else -> "Выполнено: ${snapshot.tomorrowDoneCount}/${snapshot.tomorrowAllHomeworks.size}"
                 }
-                Text(
+                WidgetFontText(
                     text = sub,
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    maxWidthDp = 150f
                 )
             }
         }
@@ -142,9 +148,23 @@ private fun HomeworkWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                 onClick = openAppTabAction(MainTab.HOMEWORK),
                 modifier = GlanceModifier.width(102.dp).fillMaxHeight()
             ) {
-                Text("ДЗ ${snapshot.tomorrowDayTitle}", style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer.copy(alpha = 0.8f)), fontSize = 9.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText(
+                    text = "ДЗ ${snapshot.tomorrowDayTitle}",
+                    color = palette.active.onTertiaryContainer.copy(alpha = 0.8f),
+                    fontSizeSp = 9f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 86f
+                )
                 Spacer(GlanceModifier.defaultWeight())
-                Text("${snapshot.tomorrowPendingCount}", style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer), fontSize = 20.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText(
+                    text = "${snapshot.tomorrowPendingCount}",
+                    color = palette.active.onTertiaryContainer,
+                    fontSizeSp = 20f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 86f
+                )
             }
             Spacer(GlanceModifier.width(8.dp))
             if (list.isEmpty()) {
@@ -152,9 +172,12 @@ private fun HomeworkWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.HOMEWORK)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    WidgetFontText(
                         text = if (snapshot.tomorrowAllHomeworks.isEmpty()) "На завтра ДЗ нет" else "На завтра всё выполнено",
-                        style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        color = palette.active.primary,
+                        fontSizeSp = 11f,
+                        fontWeight = FontWeight.Bold,
+                        maxWidthDp = 160f
                     )
                 }
             } else {
@@ -170,14 +193,28 @@ private fun HomeworkWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = hw.subject,
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
+                                Box(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    WidgetFontText(
+                                        text = hw.subject,
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        maxWidthDp = 150f
+                                    )
+                                }
                                 if (hw.hasDigitalTest) {
-                                    Text("ЦДЗ", style = TextStyle(color = ColorProvider(palette.active.tertiary), fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                                    WidgetFontText(
+                                        text = "ЦДЗ",
+                                        color = palette.active.tertiary,
+                                        fontSizeSp = 10f,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        maxWidthDp = 36f
+                                    )
                                 }
                             }
                         }
@@ -200,21 +237,29 @@ private fun HomeworkWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                 onClick = openAppTabAction(MainTab.HOMEWORK),
                 modifier = GlanceModifier.width(104.dp).fillMaxHeight()
             ) {
-                Text(
+                WidgetFontText(
                     text = "ДЗ ${snapshot.tomorrowDayTitle}",
-                    style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onTertiaryContainer,
+                    fontSizeSp = 11f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 88f
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                Text(
+                WidgetFontText(
                     text = "${snapshot.tomorrowPendingCount}",
-                    style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    color = palette.active.onTertiaryContainer,
+                    fontSizeSp = 26f,
+                    fontWeight = FontWeight.Bold,
+                    maxWidthDp = 88f
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                Text(
+                WidgetFontText(
                     text = "ЦДЗ: ${snapshot.digitalTestCount} · Готово: ${snapshot.tomorrowDoneCount}/${snapshot.tomorrowAllHomeworks.size}",
-                    style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer.copy(alpha = 0.85f)), fontSize = 9.5.sp),
-                    maxLines = 2
+                    color = palette.active.onTertiaryContainer.copy(alpha = 0.85f),
+                    fontSizeSp = 9.5f,
+                    maxLines = 2,
+                    maxWidthDp = 88f
                 )
             }
             Spacer(GlanceModifier.width(10.dp))
@@ -223,9 +268,12 @@ private fun HomeworkWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.HOMEWORK)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    WidgetFontText(
                         text = if (snapshot.tomorrowAllHomeworks.isEmpty()) "Заданий ${snapshot.tomorrowDayTitle} нет" else "Всё выполнено",
-                        style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        color = palette.active.primary,
+                        fontSizeSp = 12f,
+                        fontWeight = FontWeight.Bold,
+                        maxWidthDp = 160f
                     )
                 }
             } else {
@@ -241,20 +289,25 @@ private fun HomeworkWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                                 onClick = openAppTabAction(MainTab.HOMEWORK)
                             ) {
                                 Column(modifier = GlanceModifier.defaultWeight()) {
-                                    Text(
+                                    WidgetFontText(
                                         text = hw.subject,
-                                        style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                        maxLines = 1
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        maxWidthDp = 140f
                                     )
-                                    Text(
+                                    WidgetFontText(
                                         text = hw.description.ifBlank { "Без описания" },
-                                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                                        maxLines = 1
+                                        color = palette.active.onSurfaceVariant,
+                                        fontSizeSp = 10f,
+                                        maxLines = 1,
+                                        maxWidthDp = 140f
                                     )
                                 }
                                 if (hw.hasDigitalTest) {
                                     Spacer(GlanceModifier.width(4.dp))
-                                    Text("ЦДЗ", style = TextStyle(color = ColorProvider(palette.active.tertiary), fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                                    WidgetFontText("ЦДЗ", color = palette.active.tertiary, fontSizeSp = 10f, fontWeight = FontWeight.Bold, maxWidthDp = 36f)
                                 }
                             }
                         }
@@ -288,9 +341,12 @@ private fun HomeworkTomorrowList(snapshot: WidgetSnapshot, palette: WidgetPalett
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(openAppTabAction(MainTab.HOMEWORK)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                WidgetFontText(
                     text = if (snapshot.tomorrowAllHomeworks.isEmpty()) "Заданий ${snapshot.tomorrowDayTitle} нет" else "Всё на завтра выполнено",
-                    style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    color = palette.active.primary,
+                    fontSizeSp = 12f,
+                    fontWeight = FontWeight.Bold,
+                    maxWidthDp = 180f
                 )
             }
         } else {
@@ -317,31 +373,46 @@ private fun HomeworkTomorrowList(snapshot: WidgetSnapshot, palette: WidgetPalett
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
+                                WidgetFontText(
                                     text = if (hw.isDone) "✓" else "",
-                                    style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    color = palette.active.primary,
+                                    fontSizeSp = 11f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxWidthDp = 18f
                                 )
                             }
                             Spacer(GlanceModifier.width(8.dp))
                             Column(modifier = GlanceModifier.defaultWeight()) {
                                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = hw.subject,
-                                        style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = if (compact) 11.sp else 12.sp, fontWeight = FontWeight.Bold),
-                                        maxLines = 1,
-                                        modifier = GlanceModifier.defaultWeight()
-                                    )
+                                    Box(
+                                        modifier = GlanceModifier.defaultWeight(),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        WidgetFontText(
+                                            text = hw.subject,
+                                            color = palette.active.onSurface,
+                                            fontSizeSp = if (compact) 11f else 12f,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            maxWidthDp = 150f
+                                        )
+                                    }
                                     if (hw.hasDigitalTest) {
-                                        Text(
+                                        WidgetFontText(
                                             text = "ЦДЗ",
-                                            style = TextStyle(color = ColorProvider(palette.active.tertiary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            color = palette.active.tertiary,
+                                            fontSizeSp = 10f,
+                                            fontWeight = FontWeight.Bold,
+                                            maxWidthDp = 36f
                                         )
                                     }
                                 }
-                                Text(
+                                WidgetFontText(
                                     text = hw.description.ifBlank { "Задание в карточке" },
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                                    maxLines = if (compact) 1 else 2
+                                    color = palette.active.onSurfaceVariant,
+                                    fontSizeSp = 10f,
+                                    maxLines = if (compact) 1 else 2,
+                                    maxWidthDp = 180f
                                 )
                             }
                         }

@@ -113,15 +113,20 @@ private fun CountdownCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette
                 Spacer(GlanceModifier.width(8.dp))
             }
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
+                WidgetFontText(
                     text = headline,
-                    style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.primary,
+                    fontSizeSp = 16f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 150f
                 )
-                Text(
+                WidgetFontText(
                     text = sub,
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    maxLines = 1,
+                    maxWidthDp = 150f
                 )
             }
         }
@@ -147,22 +152,32 @@ private fun CountdownWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette)
             )
             Box(modifier = GlanceModifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Image(provider = ImageProvider(ringBmp), contentDescription = null, modifier = GlanceModifier.fillMaxSize())
-                Text(
-                    text = if (st.minutesLeft > 0) "${st.minutesLeft}м" else "—",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                WidgetFontText(
+                    text = WidgetStateReader.formatMinutesCompact(st.minutesLeft),
+                    color = palette.active.onSurface,
+                    fontSizeSp = 11f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 36f
                 )
             }
             Spacer(GlanceModifier.width(10.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
+                WidgetFontText(
                     text = st.currentLesson?.subject ?: st.nextLesson?.subject ?: "Уроки окончены",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onSurface,
+                    fontSizeSp = 13f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 170f
                 )
-                Text(
+                WidgetFontText(
                     text = st.phaseLabel,
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    maxWidthDp = 170f
                 )
             }
             if (vac != null) {
@@ -173,10 +188,13 @@ private fun CountdownWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette)
                         .background(ColorProvider(palette.active.secondaryContainer))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text(
+                    WidgetFontText(
                         text = if (vac.isCurrent) "Каникулы" else "${vac.daysUntilStart ?: 0} дн. до кан.",
-                        style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        color = palette.active.onSecondaryContainer,
+                        fontSizeSp = 10f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 95f
                     )
                 }
             }
@@ -201,22 +219,32 @@ private fun CountdownCompactCard(snapshot: WidgetSnapshot, palette: WidgetPalett
             )
             Box(modifier = GlanceModifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Image(provider = ImageProvider(ringBmp), contentDescription = null, modifier = GlanceModifier.fillMaxSize())
-                Text(
-                    text = if (st.minutesLeft > 0) "${st.minutesLeft}м" else "—",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                WidgetFontText(
+                    text = WidgetStateReader.formatMinutesCompact(st.minutesLeft),
+                    color = palette.active.onSurface,
+                    fontSizeSp = 11f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 36f
                 )
             }
             Spacer(GlanceModifier.width(8.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
+                WidgetFontText(
                     text = st.currentLesson?.subject ?: st.nextLesson?.subject ?: "Свободно",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onSurface,
+                    fontSizeSp = 12f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
-                Text(
+                WidgetFontText(
                     text = st.phaseLabel,
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
             }
         }
@@ -233,10 +261,13 @@ private fun CountdownCompactCard(snapshot: WidgetSnapshot, palette: WidgetPalett
                 vac.isCurrent -> "${vac.title} · сейчас"
                 else -> "${vac.title} · ${vac.daysUntilStart ?: 0} дн."
             }
-            Text(
+            WidgetFontText(
                 text = vacText,
-                style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer), fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                maxLines = 1
+                color = palette.active.onSecondaryContainer,
+                fontSizeSp = 9.5f,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                maxWidthDp = 180f
             )
         }
         if (st.lessonsList.isNotEmpty()) {
@@ -254,15 +285,24 @@ private fun CountdownCompactCard(snapshot: WidgetSnapshot, palette: WidgetPalett
                             verticalPadding = 4.dp,
                             onClick = openAppTabAction(MainTab.SCHEDULE)
                         ) {
-                            Text(
-                                text = "${lesson.lessonNumber}. ${lesson.subject}",
-                                style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 10.sp, fontWeight = FontWeight.Medium),
-                                maxLines = 1,
-                                modifier = GlanceModifier.defaultWeight()
-                            )
-                            Text(
+                            Box(
+                                modifier = GlanceModifier.defaultWeight(),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                WidgetFontText(
+                                    text = "${lesson.lessonNumber}. ${lesson.subject}",
+                                    color = palette.active.onSurface,
+                                    fontSizeSp = 10f,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    maxWidthDp = 120f
+                                )
+                            }
+                            WidgetFontText(
                                 text = "${lesson.startTime}–${lesson.endTime}",
-                                style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 9.5.sp)
+                                color = palette.active.onSurfaceVariant,
+                                fontSizeSp = 9.5f,
+                                maxWidthDp = 70f
                             )
                         }
                     }
@@ -284,15 +324,21 @@ private fun CountdownWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette)
                 containerColor = palette.active.primaryContainer,
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight()
             ) {
-                Text(
+                WidgetFontText(
                     text = if (st.currentLesson != null) "До звонка" else "Следующий звонок",
-                    style = TextStyle(color = ColorProvider(palette.active.onPrimaryContainer), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    color = palette.active.onPrimaryContainer,
+                    fontSizeSp = 11f,
+                    fontWeight = FontWeight.Bold,
+                    maxWidthDp = 130f
                 )
                 Spacer(GlanceModifier.height(4.dp))
-                Text(
+                WidgetFontText(
                     text = if (st.minutesLeft > 0) "${st.minutesLeft} мин" else "Окончены",
-                    style = TextStyle(color = ColorProvider(palette.active.onPrimaryContainer), fontSize = 22.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onPrimaryContainer,
+                    fontSizeSp = 22f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 130f
                 )
                 Spacer(GlanceModifier.height(6.dp))
                 val waveBmp = WidgetBackgroundRenderer.renderWavyProgressBitmap(
@@ -317,19 +363,24 @@ private fun CountdownWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette)
                     padding = 8.dp,
                     modifier = GlanceModifier.fillMaxWidth()
                 ) {
-                    Text(
+                    WidgetFontText(
                         text = vac?.title ?: "Каникулы",
-                        style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        color = palette.active.onSecondaryContainer,
+                        fontSizeSp = 11f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 130f
                     )
-                    Text(
+                    WidgetFontText(
                         text = when {
                             vac == null -> "Нет расписания"
                             vac.isCurrent -> "Идут сейчас (${vac.daysTotal} дн.)"
                             else -> "Через ${vac.daysUntilStart ?: 0} дн."
                         },
-                        style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer.copy(alpha = 0.85f)), fontSize = 10.sp),
-                        maxLines = 1
+                        color = palette.active.onSecondaryContainer.copy(alpha = 0.85f),
+                        fontSizeSp = 10f,
+                        maxLines = 1,
+                        maxWidthDp = 130f
                     )
                 }
                 Spacer(GlanceModifier.height(6.dp))
@@ -339,15 +390,20 @@ private fun CountdownWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette)
                     onClick = openAppTabAction(MainTab.EXAMS),
                     modifier = GlanceModifier.fillMaxWidth()
                 ) {
-                    Text(
+                    WidgetFontText(
                         text = exam?.name ?: "Экзамены",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        color = palette.active.onSurface,
+                        fontSizeSp = 11f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 130f
                     )
-                    Text(
+                    WidgetFontText(
                         text = exam?.date?.takeIf { it.isNotBlank() } ?: "Нет назначенных дат",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                        maxLines = 1
+                        color = palette.active.onSurfaceVariant,
+                        fontSizeSp = 10f,
+                        maxLines = 1,
+                        maxWidthDp = 130f
                     )
                 }
             }
@@ -382,32 +438,33 @@ private fun CountdownExpanded(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                         verticalPadding = 7.dp,
                         onClick = openAppTabAction(MainTab.SCHEDULE)
                     ) {
-                        Text(
+                        WidgetFontText(
                             text = "${lesson.lessonNumber}.",
-                            style = TextStyle(
-                                color = ColorProvider(if (isCurrent) palette.active.onPrimaryContainer else palette.active.primary),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            color = if (isCurrent) palette.active.onPrimaryContainer else palette.active.primary,
+                            fontSizeSp = 12f,
+                            fontWeight = FontWeight.Bold,
+                            maxWidthDp = 24f
                         )
                         Spacer(GlanceModifier.width(6.dp))
-                        Text(
-                            text = lesson.subject,
-                            style = TextStyle(
-                                color = ColorProvider(if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurface),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1,
-                            modifier = GlanceModifier.defaultWeight()
-                        )
-                        Text(
-                            text = "${lesson.startTime}–${lesson.endTime}",
-                            style = TextStyle(
-                                color = ColorProvider(if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurfaceVariant),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                        Box(
+                            modifier = GlanceModifier.defaultWeight(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            WidgetFontText(
+                                text = lesson.subject,
+                                color = if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurface,
+                                fontSizeSp = 12f,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                maxWidthDp = 150f
                             )
+                        }
+                        WidgetFontText(
+                            text = "${lesson.startTime}–${lesson.endTime}",
+                            color = if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurfaceVariant,
+                            fontSizeSp = 11f,
+                            fontWeight = FontWeight.Bold,
+                            maxWidthDp = 76f
                         )
                     }
                 }

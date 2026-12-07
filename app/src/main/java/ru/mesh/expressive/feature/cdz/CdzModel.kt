@@ -1295,6 +1295,15 @@ fun selectedOptionIds(answer: JSONObject): Set<String> {
 
 /** Значение текстового ответа (string/number/free). */
 fun textAnswer(answer: JSONObject): String {
+    answer.optJSONArray("answers")?.let { answers ->
+        val parts = (0 until answers.length()).mapNotNull { i ->
+            val strings = answers.optJSONObject(i)?.optJSONArray("strings") ?: return@mapNotNull null
+            (0 until strings.length()).firstNotNullOfOrNull { j ->
+                strings.optString(j).takeIf { it.isNotBlank() }
+            }
+        }
+        if (parts.isNotEmpty()) return parts.joinToString("; ")
+    }
     answer.optJSONArray("string")?.let { array ->
         if (array.length() > 0) return array.optString(0)
     }
@@ -1328,6 +1337,15 @@ fun hasAnswer(answer: JSONObject): Boolean {
     answer.optJSONArray("ids")?.let { return it.length() > 0 }
     answer.optJSONArray("ids_order")?.let { return it.length() > 0 }
     answer.optJSONArray("grouped_options")?.let { return it.length() > 0 }
+    answer.optJSONArray("answers")?.let { answers ->
+        for (i in 0 until answers.length()) {
+            val strings = answers.optJSONObject(i)?.optJSONArray("strings") ?: continue
+            for (j in 0 until strings.length()) {
+                if (strings.optString(j).isNotBlank()) return true
+            }
+        }
+        return false
+    }
     answer.optJSONArray("text_position_answer")?.let { return it.length() > 0 }
     answer.optJSONArray("text_input_answer")?.let { inputs ->
         for (i in 0 until inputs.length()) {
@@ -1401,6 +1419,15 @@ fun hasVisibleAnswer(answer: JSONObject?): Boolean {
     answer.optJSONArray("groups")?.let { return hasAnswer(answer) }
     answer.optJSONArray("ids_order")?.let { return it.length() > 0 }
     answer.optJSONArray("grouped_options")?.let { return it.length() > 0 }
+    answer.optJSONArray("answers")?.let { answers ->
+        for (i in 0 until answers.length()) {
+            val strings = answers.optJSONObject(i)?.optJSONArray("strings") ?: continue
+            for (j in 0 until strings.length()) {
+                if (strings.optString(j).isNotBlank()) return true
+            }
+        }
+        return false
+    }
     answer.optJSONArray("text_position_answer")?.let { return it.length() > 0 }
     answer.optJSONArray("text_input_answer")?.let { return hasAnswer(answer) }
     answer.optJSONArray("answers")?.let { answers ->

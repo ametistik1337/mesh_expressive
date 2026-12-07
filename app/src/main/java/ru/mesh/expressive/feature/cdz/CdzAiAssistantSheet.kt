@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -107,7 +108,10 @@ internal fun CdzAiAssistantSheet(
     onPasteScript: () -> Unit,
     onClearScript: () -> Unit,
     applyingScript: Boolean,
+    streaming: Boolean = false,
+    delayedSendStatus: String? = null,
     onApplyScript: () -> Unit,
+    onApplyScriptDelayed: () -> Unit = {},
     report: CdzAiBatchSaveReport?,
     onDismiss: () -> Unit,
 ) {
@@ -233,7 +237,10 @@ internal fun CdzAiAssistantSheet(
                         onPasteScript = onPasteScript,
                         onClearScript = onClearScript,
                         applyingScript = applyingScript,
+                        streaming = streaming,
+                        delayedSendStatus = delayedSendStatus,
                         onApplyScript = onApplyScript,
+                        onApplyScriptDelayed = onApplyScriptDelayed,
                         report = report,
                     )
                 }
@@ -260,7 +267,10 @@ internal fun CdzAiAssistantSheetContent(
     onPasteScript: () -> Unit,
     onClearScript: () -> Unit,
     applyingScript: Boolean,
+    streaming: Boolean = false,
+    delayedSendStatus: String? = null,
     onApplyScript: () -> Unit,
+    onApplyScriptDelayed: () -> Unit = {},
     report: CdzAiBatchSaveReport?,
     modifier: Modifier = Modifier,
 ) {
@@ -497,7 +507,7 @@ internal fun CdzAiAssistantSheetContent(
                 if (scriptText.isNotBlank()) {
                     TextButton(
                         onClick = onClearScript,
-                        enabled = !applyingScript,
+                        enabled = !applyingScript && !streaming,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Icon(
@@ -511,7 +521,7 @@ internal fun CdzAiAssistantSheetContent(
                 }
                 FilledTonalButton(
                     onClick = onPasteScript,
-                    enabled = !applyingScript,
+                    enabled = !applyingScript && !streaming,
                     shape = PillShape,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
@@ -526,10 +536,43 @@ internal fun CdzAiAssistantSheetContent(
             }
         }
 
+        AnimatedVisibility(visible = streaming) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 1f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    M3CircularWavyLoader(
+                        size = 20.dp,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ИИ пишет ответ…",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = "Скрипт появляется по мере генерации",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f),
+                        )
+                    }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = scriptText,
             onValueChange = onScriptTextChange,
             enabled = !applyingScript,
+            readOnly = streaming,
             minLines = 4,
             maxLines = 8,
             shape = RoundedCornerShape(16.dp),
@@ -553,20 +596,20 @@ internal fun CdzAiAssistantSheetContent(
 
         Button(
             onClick = onApplyScript,
-            enabled = scriptText.isNotBlank() && !applyingScript,
+            enabled = scriptText.isNotBlank() && !applyingScript && !streaming,
             shape = PillShape,
             contentPadding = PaddingValues(vertical = 14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
         ) {
-            if (applyingScript) {
+            if ((applyingScript && delayedSendStatus == null) || streaming) {
                 M3CircularWavyLoader(
                     size = 20.dp,
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Отправка ответов...")
+                Text(if (streaming) "ИИ пишет ответ..." else "Отправка ответов...")
             } else {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
@@ -576,6 +619,40 @@ internal fun CdzAiAssistantSheetContent(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Заполнить и сохранить",
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        FilledTonalButton(
+            onClick = onApplyScriptDelayed,
+            enabled = scriptText.isNotBlank() && !applyingScript && !streaming,
+            shape = PillShape,
+            contentPadding = PaddingValues(vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+        ) {
+            if (applyingScript && delayedSendStatus != null) {
+                M3CircularWavyLoader(
+                    size = 18.dp,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = delayedSendStatus,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Timer,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Отправить с задержкой (~15с/задание)",
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -681,8 +758,8 @@ private fun AiSheetSegmentItem(
 
 @Composable
 private fun AiScriptReportCard(report: CdzAiBatchSaveReport) {
-    val isFatal = report.fatalError != null
-    val hasWarnings = report.warnings.isNotEmpty()
+    val isFatal = report.fatalError != null || report.totalAttempted == 0
+    val hasWarnings = report.warnings.isNotEmpty() || report.savedCount < report.totalAttempted
     val containerColor = when {
         isFatal -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 1f)
         hasWarnings -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 1f)
@@ -720,7 +797,11 @@ private fun AiScriptReportCard(report: CdzAiBatchSaveReport) {
                 )
                 Text(
                     text = report.fatalError
-                        ?: "Сохранено ${report.savedCount} из ${report.totalAttempted}",
+                        ?: if (report.totalAttempted == 0) {
+                            "Не найдено ответов для сохранения"
+                        } else {
+                            "Сохранено ${report.savedCount} из ${report.totalAttempted}"
+                        },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = contentColor,
@@ -728,7 +809,11 @@ private fun AiScriptReportCard(report: CdzAiBatchSaveReport) {
             }
             if (report.fatalError == null) {
                 Text(
-                    text = "Ответы отмечены в заданиях и отправлены на сервер. Само ЦДЗ не завершено.",
+                    text = if (report.totalAttempted == 0) {
+                        "Проверьте формат ответа от ИИ или настройки API в разделе Настройки > ИИ."
+                    } else {
+                        "Ответы отмечены в заданиях и отправлены на сервер. Само ЦДЗ не завершено."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = contentColor.copy(alpha = 0.88f),
                 )

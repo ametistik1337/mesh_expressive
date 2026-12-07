@@ -31,6 +31,24 @@ data class StudentProfile(
 )
 
 /**
+ * Краткие данные ребёнка для переключения профилей в родительском аккаунте
+ */
+data class ChildProfileSummary(
+    val id: String,
+    val firstName: String = "",
+    val lastName: String = "",
+    val middleName: String = "",
+    val className: String = "",
+    val schoolName: String = ""
+) {
+    val fullName: String
+        get() = listOf(lastName, firstName, middleName)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { "Ребёнок #$id" }
+}
+
+/**
  * Элемент расписания уроков
  */
 data class LessonScheduleItem(

@@ -77,6 +77,9 @@ fun MeshExpressiveTheme(
     translucentCards: Boolean = false,
     cardAlpha: Float = 0.75f,
     hasWallpaper: Boolean = false,
+    fontId: String = APP_FONT_SYSTEM,
+    fontScale: Float = 1.0f,
+    fontWeightDelta: Int = 0,
     content: @Composable () -> Unit
 ) {
     val baseColorScheme = when {
@@ -172,6 +175,10 @@ fun MeshExpressiveTheme(
         }
     }
 
+    val typography = androidx.compose.runtime.remember(fontId, fontScale, fontWeightDelta) {
+        buildAppTypography(fontFamilyForId(fontId, fontWeightDelta), fontScale, fontWeightDelta)
+    }
+
     @Suppress("DEPRECATION")
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material.ripple.LocalRippleTheme provides customRippleTheme,
@@ -179,6 +186,7 @@ fun MeshExpressiveTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = typography,
             content = content
         )
     }

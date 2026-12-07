@@ -195,6 +195,9 @@ class MainActivity : ComponentActivity() {
             val wallpaperBlur by mainViewModel.wallpaperBlur.collectAsState()
             val isTranslucentCards by mainViewModel.isTranslucentCards.collectAsState()
             val cardOpacity by mainViewModel.cardOpacity.collectAsState()
+            val appFontId by mainViewModel.appFontId.collectAsState()
+            val appFontScale by mainViewModel.appFontScale.collectAsState()
+            val appFontWeightDelta by mainViewModel.appFontWeightDelta.collectAsState()
             var rootBoxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
             val blurredWallpaperState = ru.mesh.expressive.ui.components.rememberBlurredWallpaperState(
                 wallpaperPath = wallpaperPath,
@@ -216,7 +219,10 @@ class MainActivity : ComponentActivity() {
                     wallpaperAccentArgb = wallpaperAccentArgb,
                     translucentCards = isTranslucentCards,
                     cardAlpha = cardOpacity,
-                    hasWallpaper = !wallpaperPath.isNullOrBlank()
+                    hasWallpaper = !wallpaperPath.isNullOrBlank(),
+                    fontId = appFontId,
+                    fontScale = appFontScale,
+                    fontWeightDelta = appFontWeightDelta
                 ) {
                     CompositionLocalProvider(
                         ru.mesh.expressive.ui.components.LocalSpringPhysicsEnabled provides enableSpringPhysics,

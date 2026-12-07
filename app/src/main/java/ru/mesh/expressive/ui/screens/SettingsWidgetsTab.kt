@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -62,6 +63,7 @@ import ru.mesh.expressive.ui.widgets.HomeworkWidgetReceiver
 import ru.mesh.expressive.ui.widgets.MarksWidgetReceiver
 import ru.mesh.expressive.ui.widgets.ScheduleWidgetReceiver
 import ru.mesh.expressive.ui.widgets.WidgetTickReceiver
+import kotlin.math.roundToInt
 import ru.mesh.expressive.ui.widgets.WidgetUpdateManager
 
 private data class WidgetCatalogEntry(
@@ -211,10 +213,14 @@ fun LazyListScope.widgetsSettingsItems(
         var hideBalance by remember { mutableStateOf(sessionManager.widgetHideBalance) }
         var autoTomorrow by remember { mutableStateOf(sessionManager.widgetAutoTomorrow) }
         var useAppTheme by remember { mutableStateOf(sessionManager.widgetUseAppTheme) }
+        var widgetFontId by remember { mutableStateOf(sessionManager.widgetFontId) }
+        var widgetFontScale by remember { mutableStateOf(sessionManager.widgetFontScale) }
+        var widgetFontWeightDelta by remember { mutableIntStateOf(sessionManager.widgetFontWeightDelta) }
+        var showWidgetFontDialog by remember { mutableStateOf(false) }
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SettingsSectionHeader("Оформление и приватность виджетов")
-            ExpressiveSegmentedCard(index = 0, count = 6) {
+            ExpressiveSegmentedCard(index = 0, count = 7) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.Schedule,
                     title = "Живой фон-прогрессбар урока",
@@ -228,7 +234,7 @@ fun LazyListScope.widgetsSettingsItems(
                     }
                 )
             }
-            ExpressiveSegmentedCard(index = 1, count = 6) {
+            ExpressiveSegmentedCard(index = 1, count = 7) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.Waves,
                     title = "Волнистый край и трек M3",
@@ -241,7 +247,7 @@ fun LazyListScope.widgetsSettingsItems(
                     }
                 )
             }
-            ExpressiveSegmentedCard(index = 2, count = 6) {
+            ExpressiveSegmentedCard(index = 2, count = 7) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.MeetingRoom,
                     title = "Показывать номер кабинета",
@@ -254,7 +260,7 @@ fun LazyListScope.widgetsSettingsItems(
                     }
                 )
             }
-            ExpressiveSegmentedCard(index = 3, count = 6) {
+            ExpressiveSegmentedCard(index = 3, count = 7) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.VisibilityOff,
                     title = "Скрывать баланс Москвёнка",
@@ -267,7 +273,7 @@ fun LazyListScope.widgetsSettingsItems(
                     }
                 )
             }
-            ExpressiveSegmentedCard(index = 4, count = 6) {
+            ExpressiveSegmentedCard(index = 4, count = 7) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.CalendarToday,
                     title = "Автопереход на завтра",
@@ -280,7 +286,7 @@ fun LazyListScope.widgetsSettingsItems(
                     }
                 )
             }
-            ExpressiveSegmentedCard(index = 5, count = 6) {
+            ExpressiveSegmentedCard(index = 5, count = 7) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.Palette,
                     title = "Палитра из темы приложения",
@@ -293,6 +299,113 @@ fun LazyListScope.widgetsSettingsItems(
                     }
                 )
             }
+            ExpressiveSegmentedCard(index = 6, count = 7) {
+                val currentFont = remember(widgetFontId) {
+                    ru.mesh.expressive.ui.theme.findFontOption(widgetFontId)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.TextFields,
+                        title = "Шрифт виджетов",
+                        subtitle = "${currentFont.displayName} · ${currentFont.subtitle}",
+                        onClick = { showWidgetFontDialog = true }
+                    )
+                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Размер шрифта виджетов",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${(widgetFontScale * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        ru.mesh.expressive.ui.components.M3ExpressiveSlider(
+                            value = widgetFontScale.coerceIn(0.85f, 1.25f),
+                            onValueChange = { raw ->
+                                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
+                                widgetFontScale = snapped
+                                sessionManager.widgetFontScale = snapped
+                            },
+                            onValueChangeFinished = {
+                                WidgetUpdateManager.triggerAsyncUpdate(context)
+                            },
+                            valueRange = 0.85f..1.25f,
+                            steps = 7,
+                            valueLabel = { "${(it * 100f).roundToInt()}%" }
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val weightLabel = when {
+                            widgetFontWeightDelta <= -50 -> "Тонкий (-100)"
+                            widgetFontWeightDelta < 50 -> "Обычный (0)"
+                            widgetFontWeightDelta < 150 -> "Средний (+100)"
+                            else -> "Жирный (+200)"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Жирность шрифта виджетов",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = weightLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        ru.mesh.expressive.ui.components.M3ExpressiveSlider(
+                            value = widgetFontWeightDelta.toFloat().coerceIn(-100f, 200f),
+                            onValueChange = { raw ->
+                                val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(-100, 200)
+                                widgetFontWeightDelta = snapped
+                                sessionManager.widgetFontWeightDelta = snapped
+                            },
+                            onValueChangeFinished = {
+                                WidgetUpdateManager.triggerAsyncUpdate(context)
+                            },
+                            valueRange = -100f..200f,
+                            steps = 2,
+                            valueLabel = { v ->
+                                when {
+                                    v <= -50f -> "Тонкий"
+                                    v < 50f -> "Обычный"
+                                    v < 150f -> "Средний"
+                                    else -> "Жирный"
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        if (showWidgetFontDialog) {
+            ru.mesh.expressive.ui.components.FontPickerDialog(
+                title = "Шрифт виджетов",
+                selectedFontId = widgetFontId,
+                fontScale = widgetFontScale,
+                fontWeightDelta = widgetFontWeightDelta,
+                onSelect = { id ->
+                    widgetFontId = id
+                    sessionManager.widgetFontId = id
+                    WidgetUpdateManager.triggerAsyncUpdate(context)
+                },
+                onDismiss = { showWidgetFontDialog = false }
+            )
         }
     }
 

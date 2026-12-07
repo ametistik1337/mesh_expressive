@@ -327,6 +327,18 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("oauth_client_is_college", getActiveRegion().isCollege)
         set(value) = prefs.edit().putBoolean("oauth_client_is_college", value).apply()
 
+    var selectedChildId: String?
+        get() = prefs.getString("selected_child_id", null)
+        set(value) = prefs.edit().putString("selected_child_id", value).apply()
+
+    var isParentAccount: Boolean
+        get() = prefs.getBoolean("is_parent_account", false)
+        set(value) = prefs.edit().putBoolean("is_parent_account", value).apply()
+
+    var cachedChildrenList: List<ru.mesh.expressive.data.model.ChildProfileSummary>?
+        get() = getJson("cached_children_list")
+        set(value) = saveJson("cached_children_list", value)
+
     fun clearSessionIdentity(clearProfileId: Boolean = true) {
         prefs.edit().apply {
             if (clearProfileId) remove("profile_id")
@@ -336,6 +348,9 @@ class SessionManager(context: Context) {
             remove("class_unit_id")
             remove("college_role_id")
             remove("mos_id_session")
+            remove("selected_child_id")
+            remove("is_parent_account")
+            remove("cached_children_list")
         }.apply()
         RegionRegistry.setCollegeRoleId("32")
     }
@@ -455,6 +470,30 @@ class SessionManager(context: Context) {
     var isAmoledDark: Boolean
         get() = prefs.getBoolean("is_amoled_dark", false)
         set(value) = prefs.edit().putBoolean("is_amoled_dark", value).apply()
+
+    var appFontId: String
+        get() = prefs.getString("app_font_id", "SYSTEM") ?: "SYSTEM"
+        set(value) = prefs.edit().putString("app_font_id", value).apply()
+
+    var appFontScale: Float
+        get() = prefs.getFloat("app_font_scale", 1.0f).coerceIn(0.8f, 1.3f)
+        set(value) = prefs.edit().putFloat("app_font_scale", value.coerceIn(0.8f, 1.3f)).apply()
+
+    var appFontWeightDelta: Int
+        get() = prefs.getInt("app_font_weight_delta", 0).coerceIn(-100, 200)
+        set(value) = prefs.edit().putInt("app_font_weight_delta", value.coerceIn(-100, 200)).apply()
+
+    var widgetFontId: String
+        get() = prefs.getString("widget_font_id", "SYSTEM") ?: "SYSTEM"
+        set(value) = prefs.edit().putString("widget_font_id", value).apply()
+
+    var widgetFontScale: Float
+        get() = prefs.getFloat("widget_font_scale", 1.0f).coerceIn(0.8f, 1.3f)
+        set(value) = prefs.edit().putFloat("widget_font_scale", value.coerceIn(0.8f, 1.3f)).apply()
+
+    var widgetFontWeightDelta: Int
+        get() = prefs.getInt("widget_font_weight_delta", 0).coerceIn(-100, 200)
+        set(value) = prefs.edit().putInt("widget_font_weight_delta", value.coerceIn(-100, 200)).apply()
 
     var carouselWidgetIndex: Int
         get() = prefs.getInt("carousel_widget_index", 0)
@@ -948,6 +987,9 @@ class SessionManager(context: Context) {
             .remove("epgu_role")
             .remove("epgu_mdm_id")
             .remove("epgu_is_college")
+            .remove("selected_child_id")
+            .remove("is_parent_account")
+            .remove("cached_children_list")
             .apply()
         RegionRegistry.setCollegeRoleId("32")
         clearCache()

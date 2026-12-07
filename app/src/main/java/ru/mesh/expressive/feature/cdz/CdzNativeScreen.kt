@@ -49,7 +49,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Web
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,6 +95,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.repository.AiRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
@@ -126,6 +132,7 @@ fun CdzNativeScreen(
     var confirmFinish by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmStart by remember { mutableStateOf(false) }
+    var timerDialogVisible by remember { mutableStateOf(false) }
     var aiSheetVisible by remember { mutableStateOf(false) }
     var aiPreparedAssets by remember(viewModel.attemptId) { mutableStateOf<CdzAiPreparedState?>(null) }
     var aiPreparingImages by remember { mutableStateOf(false) }
@@ -164,6 +171,7 @@ fun CdzNativeScreen(
     val aiEndpoint = remember { viewModel.aiEndpoints.activeReadyEndpoint() }
     val aiRepository = remember { AiRepository() }
     var aiSolving by remember { mutableStateOf(false) }
+    var aiStreaming by remember { mutableStateOf(false) }
 
     fun resultUrl(attemptId: Long) =
         "${CdzSolveClient.BASE}/exam/challenge/${viewModel.challengeCode}/attempt/$attemptId"
@@ -172,6 +180,11 @@ fun CdzNativeScreen(
         val endpoint = aiEndpoint ?: return
         if (aiSolving || viewModel.busy || viewModel.tasks.isEmpty()) return
         aiSolving = true
+        aiStreaming = true
+        aiSheetVisible = true
+        aiScriptText = ""
+        aiReport = null
+        aiExportFeedback = null
         coroutineScope.launch {
             try {
                 val tasks = activeAiTasks
@@ -184,21 +197,44 @@ fun CdzNativeScreen(
                     failedImageLinks = emptyList(),
                     imageTagsByTask = extracted.imageTagsByTask,
                 )
-                val aiResult = aiRepository.complete(endpoint, prompt)
+                val aiResult = aiRepository.completeStreaming(endpoint, prompt) { delta ->
+                    aiScriptText += delta
+                }
+                aiStreaming = false
                 if (aiResult.isFailure) {
                     val failure = aiResult.exceptionOrNull()
-                    snackbar.showSnackbar("ИИ: ${failure?.message ?: "ошибка запроса"}")
+                    val text = "ИИ: ${failure?.message ?: "ошибка запроса"}"
+                    aiReport = CdzAiBatchSaveReport(
+                        savedCount = 0,
+                        totalAttempted = 0,
+                        warnings = emptyList(),
+                        fatalError = text,
+                    )
+                    snackbar.showSnackbar(text)
                     return@launch
                 }
                 val answer = aiResult.getOrThrow()
                 aiScriptText = answer
+                aiApplyingScript = true
                 val report = viewModel.applyAndSaveAiScriptAnswers(answer, tasks)
                 aiReport = report
-                aiSheetVisible = true
                 val message = report.fatalError
                     ?: "ИИ сохранил ${report.savedCount} из ${report.totalAttempted}"
                 snackbar.showSnackbar(message)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val text = "ИИ: ${failure.message ?: "ошибка запроса"}"
+                aiReport = CdzAiBatchSaveReport(
+                    savedCount = 0,
+                    totalAttempted = 0,
+                    warnings = emptyList(),
+                    fatalError = text,
+                )
+                snackbar.showSnackbar(text)
             } finally {
+                aiStreaming = false
+                aiApplyingScript = false
                 aiSolving = false
             }
         }
@@ -298,6 +334,7 @@ fun CdzNativeScreen(
                         CdzPhase.Game -> GamePanel(
                             viewModel = viewModel,
                             onFinish = { confirmFinish = true },
+                            onTimerClick = { timerDialogVisible = true },
                         )
                     }
                 }
@@ -506,8 +543,12 @@ fun CdzNativeScreen(
                     aiReport = null
                 },
                 applyingScript = aiApplyingScript,
+                streaming = aiStreaming,
+                delayedSendStatus = viewModel.delayedSendStatus,
                 onApplyScript = {
-                    if (aiApplyingScript || aiScriptText.isBlank()) return@CdzAiAssistantSheet
+                    if (aiApplyingScript || aiStreaming || aiScriptText.isBlank()) {
+                        return@CdzAiAssistantSheet
+                    }
                     aiApplyingScript = true
                     aiReport = null
                     coroutineScope.launch {
@@ -526,8 +567,54 @@ fun CdzNativeScreen(
                         }
                     }
                 },
+                onApplyScriptDelayed = {
+                    if (aiApplyingScript || aiStreaming || aiScriptText.isBlank()) {
+                        return@CdzAiAssistantSheet
+                    }
+                    aiApplyingScript = true
+                    aiReport = null
+                    coroutineScope.launch {
+                        try {
+                            val res = viewModel.applyAndSaveAiScriptAnswers(
+                                rawScript = aiScriptText,
+                                targetTasks = activeAiTasks,
+                                delayPerTaskSec = 15,
+                            )
+                            aiReport = res
+                            if (res.fatalError == null && res.savedCount > 0) {
+                                Toast.makeText(
+                                    context,
+                                    "Сохранено ответов: ${res.savedCount} из ${res.totalAttempted}",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        } finally {
+                            aiApplyingScript = false
+                        }
+                    }
+                },
             report = aiReport,
             onDismiss = { aiSheetVisible = false },
+        )
+    }
+
+    if (timerDialogVisible) {
+        CdzAutoFinishTimerDialog(
+            isActive = viewModel.autoFinishActive,
+            remainingSec = viewModel.autoFinishRemainingSec,
+            onStartInterval = { h, m, s ->
+                viewModel.startAutoFinishIn(h, m, s)
+                timerDialogVisible = false
+            },
+            onStartAtTime = { h, m, s ->
+                viewModel.startAutoFinishAtTime(h, m, s)
+                timerDialogVisible = false
+            },
+            onCancelTimer = {
+                viewModel.cancelAutoFinish()
+                timerDialogVisible = false
+            },
+            onDismiss = { timerDialogVisible = false },
         )
     }
     }
@@ -1075,6 +1162,7 @@ internal fun CdzChoicePanelContent(
 private fun GamePanel(
     viewModel: CdzSolveViewModel,
     onFinish: () -> Unit,
+    onTimerClick: () -> Unit,
 ) {
     val listState = rememberLazyListState()
     val scrollState = rememberScrollState()
@@ -1113,6 +1201,9 @@ private fun GamePanel(
             isDone = { index -> viewModel.tasks.getOrNull(index)?.let { viewModel.isDone(it.id) } == true },
             isAnswered = { index -> viewModel.tasks.getOrNull(index)?.let { viewModel.isAnswered(it.id) } == true },
             onSelectTask = viewModel::selectTask,
+            autoFinishActive = viewModel.autoFinishActive,
+            autoFinishRemainingSec = viewModel.autoFinishRemainingSec,
+            onTimerClick = onTimerClick,
             onFinish = onFinish,
         )
         Column(
@@ -1272,6 +1363,9 @@ internal fun CdzGameTopStrip(
     isDone: (Int) -> Boolean,
     isAnswered: (Int) -> Boolean,
     onSelectTask: (Int) -> Unit,
+    autoFinishActive: Boolean = false,
+    autoFinishRemainingSec: Long = 0L,
+    onTimerClick: () -> Unit = {},
     onFinish: () -> Unit,
 ) {
     Row(
@@ -1293,6 +1387,38 @@ internal fun CdzGameTopStrip(
                     done = isDone(index),
                     answered = isAnswered(index),
                     onClick = { onSelectTask(index) },
+                )
+            }
+        }
+        FilledTonalButton(
+            onClick = onTimerClick,
+            shape = PillShape,
+            contentPadding = PaddingValues(horizontal = if (autoFinishActive) 12.dp else 10.dp, vertical = 0.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = if (autoFinishActive) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                contentColor = if (autoFinishActive) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            ),
+            modifier = Modifier.height(38.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Timer,
+                contentDescription = "Таймер завершения",
+                modifier = Modifier.size(16.dp),
+            )
+            if (autoFinishActive) {
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = formatCdzTimer(autoFinishRemainingSec),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -1319,6 +1445,147 @@ internal fun CdzGameTopStrip(
             )
         }
     }
+}
+
+private fun formatCdzTimer(totalSec: Long): String {
+    val safe = totalSec.coerceAtLeast(0L)
+    val h = safe / 3600L
+    val m = (safe % 3600L) / 60L
+    val s = safe % 60L
+    return if (h > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", m, s)
+    }
+}
+
+@Composable
+internal fun CdzAutoFinishTimerDialog(
+    isActive: Boolean,
+    remainingSec: Long,
+    onStartInterval: (Int, Int, Int) -> Unit,
+    onStartAtTime: (Int, Int, Int) -> Unit,
+    onCancelTimer: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var mode by remember { mutableStateOf("INTERVAL") }
+    val nowCal = remember { java.util.Calendar.getInstance() }
+    var hoursText by remember(mode) {
+        mutableStateOf(
+            if (mode == "INTERVAL") "0" else nowCal.get(java.util.Calendar.HOUR_OF_DAY).toString()
+        )
+    }
+    var minutesText by remember(mode) {
+        mutableStateOf(
+            if (mode == "INTERVAL") "5" else ((nowCal.get(java.util.Calendar.MINUTE) + 5) % 60).toString().padStart(2, '0')
+        )
+    }
+    var secondsText by remember(mode) { mutableStateOf("00") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = ExpressiveHeroShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Timer,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = { Text("Автозавершение ЦДЗ") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (isActive) {
+                    Text(
+                        text = "Сейчас активен таймер: осталось ${formatCdzTimer(remainingSec)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                M3ConnectedButtonGroup(
+                    items = listOf("INTERVAL", "EXACT_TIME"),
+                    selectedItem = mode,
+                    onItemSelected = { mode = it },
+                    label = { if (it == "INTERVAL") "Через время" else "В точное время" },
+                    scrollable = false,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = hoursText,
+                        onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) hoursText = it },
+                        label = { Text("Часы") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = minutesText,
+                        onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) minutesText = it },
+                        label = { Text("Мин") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = secondsText,
+                        onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) secondsText = it },
+                        label = { Text("Сек") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text(
+                    text = if (mode == "INTERVAL") {
+                        "Попытка завершится автоматически по истечении указанного интервала."
+                    } else {
+                        "Попытка завершится в указанное время суток (ЧЧ:ММ:СС)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val h = hoursText.toIntOrNull() ?: 0
+                    val m = minutesText.toIntOrNull() ?: 0
+                    val s = secondsText.toIntOrNull() ?: 0
+                    if (mode == "INTERVAL") {
+                        onStartInterval(h, m, s)
+                    } else {
+                        onStartAtTime(h, m, s)
+                    }
+                },
+                shape = PillShape,
+            ) {
+                Text("Запустить")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isActive) {
+                    TextButton(
+                        onClick = onCancelTimer,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) {
+                        Text("Отменить таймер")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Закрыть")
+                }
+            }
+        },
+    )
 }
 
 @Composable

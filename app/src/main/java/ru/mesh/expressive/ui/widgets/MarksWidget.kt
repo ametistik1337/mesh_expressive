@@ -91,22 +91,32 @@ private fun MarksCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                WidgetFontText(
                     text = gpaStr,
-                    style = TextStyle(color = ColorProvider(gpaFg), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    color = gpaFg,
+                    fontSizeSp = 18f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 64f
                 )
             }
             Spacer(GlanceModifier.width(8.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
+                WidgetFontText(
                     text = "Средний балл",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onSurface,
+                    fontSizeSp = 12f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 150f
                 )
-                Text(
+                WidgetFontText(
                     text = "${snapshot.activePeriodTitle} · $ratedCount предм.",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    maxWidthDp = 150f
                 )
             }
         }
@@ -135,9 +145,23 @@ private fun MarksWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                 onClick = openAppTabAction(MainTab.MARKS),
                 modifier = GlanceModifier.width(92.dp).fillMaxHeight()
             ) {
-                Text(text = snapshot.activePeriodTitle, style = TextStyle(color = ColorProvider(gpaFg.copy(alpha = 0.8f)), fontSize = 9.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText(
+                    text = snapshot.activePeriodTitle,
+                    color = gpaFg.copy(alpha = 0.8f),
+                    fontSizeSp = 9f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 76f
+                )
                 Spacer(GlanceModifier.defaultWeight())
-                Text(text = gpaStr, style = TextStyle(color = ColorProvider(gpaFg), fontSize = 20.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText(
+                    text = gpaStr,
+                    color = gpaFg,
+                    fontSizeSp = 20f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 76f
+                )
             }
             Spacer(GlanceModifier.width(8.dp))
             if (subjects.isEmpty()) {
@@ -145,7 +169,7 @@ private fun MarksWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.MARKS)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Нет предметов", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 11.sp))
+                    WidgetFontText("Нет предметов", color = palette.active.onSurfaceVariant, fontSizeSp = 11f, maxWidthDp = 150f)
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
@@ -162,12 +186,19 @@ private fun MarksWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = subj.subject,
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
+                                Box(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    WidgetFontText(
+                                        text = subj.subject,
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        maxWidthDp = 150f
+                                    )
+                                }
                                 Spacer(GlanceModifier.width(6.dp))
                                 Box(
                                     modifier = GlanceModifier
@@ -175,13 +206,13 @@ private fun MarksWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                                         .background(ColorProvider(if (avg > 0.0) sBg else palette.active.surfaceContainerHighest))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text(
+                                    WidgetFontText(
                                         text = if (avg > 0.0) String.format(Locale.US, "%.2f", avg) else "—",
-                                        style = TextStyle(
-                                            color = ColorProvider(if (avg > 0.0) sFg else palette.active.onSurfaceVariant),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        color = if (avg > 0.0) sFg else palette.active.onSurfaceVariant,
+                                        fontSizeSp = 10f,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        maxWidthDp = 42f
                                     )
                                 }
                             }
@@ -208,23 +239,31 @@ private fun MarksWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                 onClick = openAppTabAction(MainTab.MARKS),
                 modifier = GlanceModifier.width(104.dp).fillMaxHeight()
             ) {
-                Text(
+                WidgetFontText(
                     text = snapshot.activePeriodTitle,
-                    style = TextStyle(color = ColorProvider(gpaFg), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = gpaFg,
+                    fontSizeSp = 11f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 88f
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                Text(
+                WidgetFontText(
                     text = gpaStr,
-                    style = TextStyle(color = ColorProvider(gpaFg), fontSize = 24.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = gpaFg,
+                    fontSizeSp = 24f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 88f
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 val subLabel = if (snapshot.activePointsCount > 0) "Точек: ${snapshot.activePointsCount}" else "${subjects.size} предм."
-                Text(
+                WidgetFontText(
                     text = subLabel,
-                    style = TextStyle(color = ColorProvider(gpaFg.copy(alpha = 0.85f)), fontSize = 10.sp),
-                    maxLines = 1
+                    color = gpaFg.copy(alpha = 0.85f),
+                    fontSizeSp = 10f,
+                    maxLines = 1,
+                    maxWidthDp = 88f
                 )
             }
             Spacer(GlanceModifier.width(10.dp))
@@ -233,7 +272,7 @@ private fun MarksWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.MARKS)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Оценок пока нет", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 12.sp))
+                    WidgetFontText("Оценок пока нет", color = palette.active.onSurfaceVariant, fontSizeSp = 12f, maxWidthDp = 160f)
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
@@ -249,12 +288,19 @@ private fun MarksWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                                 verticalPadding = 5.dp,
                                 onClick = openAppTabAction(MainTab.MARKS)
                             ) {
-                                Text(
-                                    text = subj.subject,
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
+                                Box(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    WidgetFontText(
+                                        text = subj.subject,
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        maxWidthDp = 150f
+                                    )
+                                }
                                 Spacer(GlanceModifier.width(6.dp))
                                 Box(
                                     modifier = GlanceModifier
@@ -262,13 +308,13 @@ private fun MarksWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                                         .background(ColorProvider(if (avg > 0.0) sBg else palette.active.surfaceContainerHighest))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text(
+                                    WidgetFontText(
                                         text = if (avg > 0.0) String.format(Locale.US, "%.2f", avg) else "—",
-                                        style = TextStyle(
-                                            color = ColorProvider(if (avg > 0.0) sFg else palette.active.onSurfaceVariant),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        color = if (avg > 0.0) sFg else palette.active.onSurfaceVariant,
+                                        fontSizeSp = 10f,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        maxWidthDp = 42f
                                     )
                                 }
                             }
@@ -309,7 +355,7 @@ private fun MarksSubjectsList(snapshot: WidgetSnapshot, palette: WidgetPalette, 
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(openAppTabAction(MainTab.MARKS)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Оценок пока нет", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 12.sp))
+                WidgetFontText("Оценок пока нет", color = palette.active.onSurfaceVariant, fontSizeSp = 12f, maxWidthDp = 160f)
             }
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
@@ -326,21 +372,22 @@ private fun MarksSubjectsList(snapshot: WidgetSnapshot, palette: WidgetPalette, 
                             onClick = openAppTabAction(MainTab.MARKS)
                         ) {
                             Column(modifier = GlanceModifier.defaultWeight()) {
-                                Text(
+                                WidgetFontText(
                                     text = subj.subject,
-                                    style = TextStyle(
-                                        color = ColorProvider(palette.active.onSurface),
-                                        fontSize = if (compact) 11.sp else 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    maxLines = 1
+                                    color = palette.active.onSurface,
+                                    fontSizeSp = if (compact) 11f else 12f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    maxWidthDp = 170f
                                 )
                                 val recentStr = subj.marks.take(6).joinToString(" ") { it.rawValue.ifBlank { it.value.toString() } }
                                 if (recentStr.isNotBlank()) {
-                                    Text(
+                                    WidgetFontText(
                                         text = recentStr,
-                                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                                        maxLines = 1
+                                        color = palette.active.onSurfaceVariant,
+                                        fontSizeSp = 10f,
+                                        maxLines = 1,
+                                        maxWidthDp = 170f
                                     )
                                 }
                             }
@@ -351,13 +398,12 @@ private fun MarksSubjectsList(snapshot: WidgetSnapshot, palette: WidgetPalette, 
                                     .background(ColorProvider(if (avg > 0.0) sBg else palette.active.surfaceContainerHighest))
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text(
+                                WidgetFontText(
                                     text = if (avg > 0.0) String.format(Locale.US, "%.2f", avg) else subj.finalMark ?: "—",
-                                    style = TextStyle(
-                                        color = ColorProvider(if (avg > 0.0) sFg else palette.active.onSurfaceVariant),
-                                        fontSize = if (compact) 11.sp else 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    color = if (avg > 0.0) sFg else palette.active.onSurfaceVariant,
+                                    fontSizeSp = if (compact) 11f else 12f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxWidthDp = 48f
                                 )
                             }
                         }

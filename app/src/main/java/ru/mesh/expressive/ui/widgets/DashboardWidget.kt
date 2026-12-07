@@ -87,15 +87,20 @@ private fun DashboardCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette
     ) {
         Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
+                WidgetFontText(
                     text = focus?.subject ?: "Нет уроков",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onSurface,
+                    fontSizeSp = 13f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
-                Text(
+                WidgetFontText(
                     text = "ДЗ: ${snapshot.tomorrowPendingCount} · ${focus?.startTime ?: "Свободно"}",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
             }
             Box(
@@ -104,9 +109,12 @@ private fun DashboardCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette
                     .background(ColorProvider(palette.active.primaryContainer))
                     .padding(horizontal = 8.dp, vertical = 5.dp)
             ) {
-                Text(
+                WidgetFontText(
                     text = gpaStr,
-                    style = TextStyle(color = ColorProvider(palette.active.onPrimaryContainer), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    color = palette.active.onPrimaryContainer,
+                    fontSizeSp = 13f,
+                    fontWeight = FontWeight.Bold,
+                    maxWidthDp = 42f
                 )
             }
         }
@@ -135,8 +143,8 @@ private fun DashboardWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette)
                 onClick = openAppTabAction(MainTab.SCHEDULE),
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight()
             ) {
-                Text("Урок", style = TextStyle(color = ColorProvider(palette.active.onPrimaryContainer.copy(alpha = 0.75f)), fontSize = 9.sp))
-                Text(focus?.subject ?: "Нет", style = TextStyle(color = ColorProvider(palette.active.onPrimaryContainer), fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText("Урок", color = palette.active.onPrimaryContainer.copy(alpha = 0.75f), fontSizeSp = 9f, maxLines = 1, maxWidthDp = 90f)
+                WidgetFontText(focus?.subject ?: "Нет", color = palette.active.onPrimaryContainer, fontSizeSp = 12f, fontWeight = FontWeight.Bold, maxLines = 1, maxWidthDp = 90f)
             }
             Spacer(GlanceModifier.width(4.dp))
             ExpressiveInnerCard(
@@ -147,8 +155,8 @@ private fun DashboardWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette)
                 onClick = openAppTabAction(MainTab.HOMEWORK),
                 modifier = GlanceModifier.width(74.dp).fillMaxHeight()
             ) {
-                Text("ДЗ", style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer.copy(alpha = 0.75f)), fontSize = 9.sp))
-                Text("${snapshot.tomorrowPendingCount}", style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer), fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText("ДЗ", color = palette.active.onTertiaryContainer.copy(alpha = 0.75f), fontSizeSp = 9f, maxLines = 1, maxWidthDp = 58f)
+                WidgetFontText("${snapshot.tomorrowPendingCount}", color = palette.active.onTertiaryContainer, fontSizeSp = 13f, fontWeight = FontWeight.Bold, maxLines = 1, maxWidthDp = 58f)
             }
             Spacer(GlanceModifier.width(4.dp))
             ExpressiveInnerCard(
@@ -158,8 +166,8 @@ private fun DashboardWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette)
                 onClick = openAppTabAction(MainTab.MARKS),
                 modifier = GlanceModifier.width(74.dp).fillMaxHeight()
             ) {
-                Text("GPA", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 9.sp))
-                Text(gpaStr, style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText("GPA", color = palette.active.onSurfaceVariant, fontSizeSp = 9f, maxLines = 1, maxWidthDp = 58f)
+                WidgetFontText(gpaStr, color = palette.active.onSurface, fontSizeSp = 13f, fontWeight = FontWeight.Bold, maxLines = 1, maxWidthDp = 58f)
             }
             Spacer(GlanceModifier.width(4.dp))
             ExpressiveInnerCard(
@@ -169,8 +177,8 @@ private fun DashboardWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette)
                 onClick = openAppTabAction(MainTab.MOSKVENOK),
                 modifier = GlanceModifier.width(74.dp).fillMaxHeight()
             ) {
-                Text("Питание", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 9.sp))
-                Text(bal, style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText("Питание", color = palette.active.onSurfaceVariant, fontSizeSp = 9f, maxLines = 1, maxWidthDp = 58f)
+                WidgetFontText(bal, color = palette.active.onSurface, fontSizeSp = 12f, fontWeight = FontWeight.Bold, maxLines = 1, maxWidthDp = 58f)
             }
         }
     }
@@ -213,15 +221,20 @@ private fun BentoTile(
             modifier = GlanceModifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
+            WidgetFontText(
                 text = label,
-                style = TextStyle(color = ColorProvider(labelColor), fontSize = 9.sp),
-                maxLines = 1
+                color = labelColor,
+                fontSizeSp = 9f,
+                maxLines = 1,
+                maxWidthDp = 120f
             )
-            Text(
+            WidgetFontText(
                 text = value,
-                style = TextStyle(color = ColorProvider(valueColor), fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                maxLines = 1
+                color = valueColor,
+                fontSizeSp = 12f,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                maxWidthDp = 120f
             )
         }
     }
@@ -307,21 +320,29 @@ private fun DashboardWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette)
             Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
                 Image(provider = ImageProvider(bgBmp), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
                 Column(modifier = GlanceModifier.fillMaxSize().padding(10.dp)) {
-                    Text(
+                    WidgetFontText(
                         text = if (st.currentLesson != null) "Сейчас" else if (st.isShowingTomorrow) "Завтра" else "Далее",
-                        style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        color = palette.active.primary,
+                        fontSizeSp = 11f,
+                        fontWeight = FontWeight.Bold,
+                        maxWidthDp = 120f
                     )
                     Spacer(GlanceModifier.defaultWeight())
-                    Text(
+                    WidgetFontText(
                         text = focus?.subject ?: "Уроки окончены",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 2
+                        color = palette.active.onSurface,
+                        fontSizeSp = 14f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        maxWidthDp = 120f
                     )
                     Spacer(GlanceModifier.defaultWeight())
-                    Text(
+                    WidgetFontText(
                         text = st.phaseLabel,
-                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                        maxLines = 1
+                        color = palette.active.onSurfaceVariant,
+                        fontSizeSp = 10f,
+                        maxLines = 1,
+                        maxWidthDp = 120f
                     )
                 }
             }
@@ -334,10 +355,13 @@ private fun DashboardWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette)
                     onClick = openAppTabAction(MainTab.HOMEWORK),
                     modifier = GlanceModifier.fillMaxWidth()
                 ) {
-                    Text(
+                    WidgetFontText(
                         text = "ДЗ ${snapshot.tomorrowDayTitle}: ${snapshot.tomorrowPendingCount}",
-                        style = TextStyle(color = ColorProvider(palette.active.onTertiaryContainer), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        color = palette.active.onTertiaryContainer,
+                        fontSizeSp = 11f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 120f
                     )
                 }
                 Spacer(GlanceModifier.height(6.dp))
@@ -348,11 +372,18 @@ private fun DashboardWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette)
                     modifier = GlanceModifier.fillMaxWidth().defaultWeight()
                 ) {
                     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "GPA $gpaStr",
-                            style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                            modifier = GlanceModifier.defaultWeight()
-                        )
+                        Box(
+                            modifier = GlanceModifier.defaultWeight(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            WidgetFontText(
+                                text = "GPA $gpaStr",
+                                color = palette.active.onSurface,
+                                fontSizeSp = 12f,
+                                fontWeight = FontWeight.Bold,
+                                maxWidthDp = 74f
+                            )
+                        }
                         snapshot.recentMarks.take(3).forEach { m ->
                             Spacer(GlanceModifier.width(3.dp))
                             ExpressiveMarkPill(
@@ -401,22 +432,30 @@ private fun DashboardExpanded(snapshot: WidgetSnapshot, palette: WidgetPalette) 
             Image(provider = ImageProvider(bgBmp), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
             Row(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
+                    WidgetFontText(
                         text = focus?.subject ?: "Уроки окончены",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        color = palette.active.onSurface,
+                        fontSizeSp = 14f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 190f
                     )
-                    Text(
+                    WidgetFontText(
                         text = st.phaseLabel,
-                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 11.sp),
-                        maxLines = 1
+                        color = palette.active.onSurfaceVariant,
+                        fontSizeSp = 11f,
+                        maxLines = 1,
+                        maxWidthDp = 190f
                     )
                 }
                 if (snapshot.showRoom) {
                     focus?.room?.takeIf { it.isNotBlank() }?.let { r ->
-                        Text(
+                        WidgetFontText(
                             text = "к. $r",
-                            style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            color = palette.active.primary,
+                            fontSizeSp = 12f,
+                            fontWeight = FontWeight.Bold,
+                            maxWidthDp = 56f
                         )
                     }
                 }
@@ -431,23 +470,30 @@ private fun DashboardExpanded(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                 onClick = openAppTabAction(MainTab.HOMEWORK),
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight()
             ) {
-                Text(
+                WidgetFontText(
                     text = "ДЗ ${snapshot.tomorrowDayTitle} (${snapshot.tomorrowPendingCount})",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onSurface,
+                    fontSizeSp = 12f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
                 Spacer(GlanceModifier.height(4.dp))
                 snapshot.tomorrowPendingHomeworks.take(3).forEach { hw ->
-                    Text(
+                    WidgetFontText(
                         text = "• ${hw.subject}",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 11.sp),
-                        maxLines = 1
+                        color = palette.active.onSurfaceVariant,
+                        fontSizeSp = 11f,
+                        maxLines = 1,
+                        maxWidthDp = 120f
                     )
                 }
                 if (snapshot.tomorrowPendingHomeworks.isEmpty()) {
-                    Text(
+                    WidgetFontText(
                         text = if (snapshot.tomorrowAllHomeworks.isEmpty()) "Заданий нет" else "Всё готово",
-                        style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 11.sp)
+                        color = palette.active.primary,
+                        fontSizeSp = 11f,
+                        maxWidthDp = 120f
                     )
                 }
             }
@@ -457,24 +503,31 @@ private fun DashboardExpanded(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                 onClick = openAppTabAction(MainTab.MARKS),
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight()
             ) {
-                Text(
+                WidgetFontText(
                     text = "Предметы",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    color = palette.active.onSurface,
+                    fontSizeSp = 12f,
+                    fontWeight = FontWeight.Bold,
+                    maxWidthDp = 120f
                 )
                 Spacer(GlanceModifier.height(4.dp))
                 snapshot.subjects.take(2).forEach { subj ->
                     val avg = subj.getEffectiveAverage(snapshot.showWeightedGpa)
-                    Text(
+                    WidgetFontText(
                         text = "${subj.subject}: ${if (avg > 0.0) String.format(Locale.US, "%.2f", avg) else "—"}",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                        maxLines = 1
+                        color = palette.active.onSurfaceVariant,
+                        fontSizeSp = 10f,
+                        maxLines = 1,
+                        maxWidthDp = 120f
                     )
                 }
                 Spacer(GlanceModifier.defaultWeight())
-                Text(
+                WidgetFontText(
                     text = "Москвёнок: $bal",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
             }
         }

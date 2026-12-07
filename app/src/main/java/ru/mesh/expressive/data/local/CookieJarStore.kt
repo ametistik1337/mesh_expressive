@@ -86,7 +86,11 @@ object CookieJarStore {
         if (bearer.isBlank()) return emptyMap()
         val cookies = LinkedHashMap<String, String>()
         cookies["aupd_token"] = bearer
-        cookies["aupd_current_role"] = if (isCollege) "2:32" else "2:1"
+        cookies["aupd_current_role"] = when {
+            isCollege -> "2:32"
+            ru.mesh.expressive.data.remote.RegionRegistry.collegeRoleId == "2" -> "2:2"
+            else -> "2:1"
+        }
         studentPersonId?.trim()?.takeIf { it.isNotBlank() }?.let {
             cookies["student_person_id"] = it
         }
