@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -90,6 +93,9 @@ import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 internal fun CdzAiAssistantSheet(
     visible: Boolean,
     taskCount: Int,
+    unsolvedCount: Int = taskCount,
+    onlyUnsolved: Boolean = false,
+    onOnlyUnsolvedChange: (Boolean) -> Unit = {},
     imageCount: Int,
     preparedImagesCount: Int,
     preparingImages: Boolean,
@@ -216,6 +222,9 @@ internal fun CdzAiAssistantSheet(
 
                     CdzAiAssistantSheetContent(
                         taskCount = taskCount,
+                        unsolvedCount = unsolvedCount,
+                        onlyUnsolved = onlyUnsolved,
+                        onOnlyUnsolvedChange = onOnlyUnsolvedChange,
                         imageCount = imageCount,
                         preparedImagesCount = preparedImagesCount,
                         preparingImages = preparingImages,
@@ -243,6 +252,9 @@ internal fun CdzAiAssistantSheet(
 @Composable
 internal fun CdzAiAssistantSheetContent(
     taskCount: Int,
+    unsolvedCount: Int = taskCount,
+    onlyUnsolved: Boolean = false,
+    onOnlyUnsolvedChange: (Boolean) -> Unit = {},
     imageCount: Int,
     preparedImagesCount: Int,
     preparingImages: Boolean,
@@ -300,16 +312,44 @@ internal fun CdzAiAssistantSheetContent(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                val hasPartialProgress = unsolvedCount in 1 until taskCount
+                val effectiveCount = if (hasPartialProgress && onlyUnsolved) unsolvedCount else taskCount
                 Text(
                     text = if (hasImages) {
-                        "Заданий: $taskCount • Изображений: $imageCount"
+                        "Заданий: $effectiveCount • Изображений: $imageCount"
                     } else {
-                        "Заданий: $taskCount • Без изображений"
+                        "Заданий: $effectiveCount • Без изображений"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+
+        val hasPartialProgress = unsolvedCount in 1 until taskCount
+        if (hasPartialProgress) {
+            FilterChip(
+                selected = onlyUnsolved,
+                onClick = { onOnlyUnsolvedChange(!onlyUnsolved) },
+                shape = PillShape,
+                label = {
+                    Text(
+                        text = "Только нерешённые ($unsolvedCount из $taskCount)",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                },
+                leadingIcon = if (onlyUnsolved) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(FilterChipDefaults.IconSize),
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
         }
 
         // Верхняя секция: экспорт промпта (ветвление при наличии фото)

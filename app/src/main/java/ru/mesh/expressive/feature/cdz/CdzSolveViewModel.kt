@@ -311,6 +311,7 @@ class CdzSolveViewModel(
      */
     suspend fun applyAndSaveAiScriptAnswers(
         rawScript: String,
+        targetTasks: List<CdzTask> = tasks,
         delayPerTaskSec: Int = 0,
     ): CdzAiBatchSaveReport {
         val api = client
@@ -340,7 +341,7 @@ class CdzSolveViewModel(
             )
         }
 
-        val parsed = parseAiScriptResponse(rawScript, tasks)
+        val parsed = parseAiScriptResponse(rawScript, targetTasks)
         if (parsed.error != null) {
             return CdzAiBatchSaveReport(
                 savedCount = 0,
