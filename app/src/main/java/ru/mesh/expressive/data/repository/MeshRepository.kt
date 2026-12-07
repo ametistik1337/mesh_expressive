@@ -4951,7 +4951,46 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
-    suspend fun uploadAvatar(fileBytes: ByteArray, fileName: String): Boolean = withContext(Dispatchers.IO) {
+    private fun normalizeAvatarToJpeg(fileBytes: ByteArray): ByteArray? {
+        val raw = android.graphics.BitmapFactory.decodeByteArray(fileBytes, 0, fileBytes.size)
+            ?: return null
+        val maxSide = 1024
+        val w = raw.width
+        val h = raw.height
+        val scaled = if (w > maxSide || h > maxSide) {
+            val scale = maxSide.toFloat() / maxOf(w, h).toFloat()
+            android.graphics.Bitmap.createScaledBitmap(
+                raw,
+                (w * scale).toInt().coerceAtLeast(1),
+                (h * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            raw
+        }
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        if (scaled !== raw) scaled.recycle()
+        raw.recycle()
+        return out.toByteArray()
+    }
+
+    private fun extractAvatarApiError(code: Int, rawBody: String?): String {
+        val text = rawBody?.trim().orEmpty()
+        if (text.isNotBlank()) {
+            val parsed = runCatching {
+                val obj = org.json.JSONObject(text)
+                obj.optString("message").takeIf { it.isNotBlank() }
+                    ?: obj.optString("error").takeIf { it.isNotBlank() }
+                    ?: obj.optString("detail").takeIf { it.isNotBlank() }
+            }.getOrNull()
+            if (!parsed.isNullOrBlank()) return parsed
+            if (text.length <= 160 && !text.startsWith("<")) return text
+        }
+        return "Ошибка сервера МЭШ (HTTP $code)"
+    }
+
+    suspend fun uploadAvatar(fileBytes: ByteArray, fileName: String): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
         val activeGuid = _studentProfile.value.contingentGuid
         val token = sessionManager.authToken
         if (token.isNullOrBlank() || activeGuid.isBlank()) {
@@ -4962,15 +5001,19 @@ class MeshRepository(val sessionManager: SessionManager) {
             )
             _studentProfile.value = updated
             sessionManager.cachedProfile = updated
-            return@withContext true
+            return@withContext true to null
         }
+
+        val jpegBytes = normalizeAvatarToJpeg(fileBytes)
+            ?: return@withContext false to "Не удалось прочитать изображение"
 
         val bearerToken = if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token"
         val cleanToken = token.removePrefix("Bearer ").removePrefix("bearer ").trim()
 
         try {
-            val reqBody = fileBytes.toRequestBody("image/*".toMediaTypeOrNull())
-            val part = MultipartBody.Part.createFormData("file", fileName, reqBody)
+            val reqBody = jpegBytes.toRequestBody("image/jpeg".toMediaTypeOrNull())
+            val jpegName = fileName.substringBeforeLast('.').ifBlank { "avatar" } + ".jpg"
+            val part = MultipartBody.Part.createFormData("file", jpegName, reqBody)
             val isDefaultBody = "true".toRequestBody("text/plain".toMediaTypeOrNull())
 
             val resp = MeshNetworkClient.avatarApi.uploadAvatar(
@@ -4984,22 +5027,40 @@ class MeshRepository(val sessionManager: SessionManager) {
             )
             if (resp.isSuccessful && resp.body() != null) {
                 val newAvatar = resp.body()!!
+                if (!newAvatar.isDefault && newAvatar.id > 0L) {
+                    val patchResp = runCatching {
+                        MeshNetworkClient.avatarApi.setDefaultAvatar(
+                            token = bearerToken,
+                            authToken = cleanToken,
+                            subsystem = "familymp",
+                            clientType = "diary-mobile",
+                            userUuid = activeGuid,
+                            avatarId = newAvatar.id,
+                            isDefault = true
+                        )
+                    }.getOrNull()
+                    if (patchResp != null && !patchResp.isSuccessful) {
+                        val err = extractAvatarApiError(patchResp.code(), runCatching { patchResp.errorBody()?.string() }.getOrNull())
+                        return@withContext false to err
+                    }
+                }
                 val updated = _studentProfile.value.copy(
                     avatarUrl = newAvatar.url,
                     avatarId = newAvatar.id
                 )
                 _studentProfile.value = updated
                 sessionManager.cachedProfile = updated
-                true
+                true to null
             } else {
-                false
+                val err = extractAvatarApiError(resp.code(), runCatching { resp.errorBody()?.string() }.getOrNull())
+                false to err
             }
         } catch (e: Exception) {
-            false
+            false to (e.localizedMessage ?: "Ошибка сети при загрузке аватара")
         }
     }
 
-    suspend fun deleteAvatar(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun deleteAvatar(): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
         val activeGuid = _studentProfile.value.contingentGuid
         val currentAvatarId = _studentProfile.value.avatarId
         val token = sessionManager.authToken
@@ -5012,7 +5073,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             )
             _studentProfile.value = updated
             sessionManager.cachedProfile = updated
-            return@withContext true
+            return@withContext true to null
         }
 
         val bearerToken = if (token.startsWith("Bearer ", ignoreCase = true)) token else "Bearer $token"
@@ -5034,12 +5095,13 @@ class MeshRepository(val sessionManager: SessionManager) {
                 )
                 _studentProfile.value = updated
                 sessionManager.cachedProfile = updated
-                true
+                true to null
             } else {
-                false
+                val err = extractAvatarApiError(resp.code(), runCatching { resp.errorBody()?.string() }.getOrNull())
+                false to err
             }
         } catch (e: Exception) {
-            false
+            false to (e.localizedMessage ?: "Ошибка сети при удалении аватара")
         }
     }
 

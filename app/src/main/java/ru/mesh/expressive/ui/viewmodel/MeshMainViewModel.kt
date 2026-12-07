@@ -2369,17 +2369,17 @@ class MeshMainViewModel(
         }
     }
 
-    fun uploadAvatar(bytes: ByteArray, fileName: String, onResult: (Boolean) -> Unit) {
+    fun uploadAvatar(bytes: ByteArray, fileName: String, onResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
-            val success = repository.uploadAvatar(bytes, fileName)
-            onResult(success)
+            val (success, error) = repository.uploadAvatar(bytes, fileName)
+            onResult(success, error)
         }
     }
 
-    fun deleteAvatar(onResult: (Boolean) -> Unit) {
+    fun deleteAvatar(onResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
-            val success = repository.deleteAvatar()
-            onResult(success)
+            val (success, error) = repository.deleteAvatar()
+            onResult(success, error)
         }
     }
 
@@ -3107,7 +3107,7 @@ class MeshMainViewModel(
             val effectiveUrl = resolvedUrl.ifBlank { url }
             val derivedPage = ru.mesh.expressive.data.repository.CdzSolveClient.derivePageUrl(effectiveUrl)
             val inspectionUrl = derivedPage ?: effectiveUrl
-            val isChallenge = inspectionUrl.contains("/exam/challenge/")
+            val isChallenge = ru.mesh.expressive.data.repository.CdzSolveClient.challengeOf(inspectionUrl) != null
             val isFizikon = ru.mesh.expressive.data.repository.CdzFizikonClient.isFizikonUrl(inspectionUrl)
             if (!isChallenge && !isFizikon) {
                 _activeTestExecutionTitle.value = title

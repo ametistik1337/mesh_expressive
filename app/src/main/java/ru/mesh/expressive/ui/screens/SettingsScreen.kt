@@ -172,8 +172,13 @@ fun SettingsScreen(
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 if (bytes != null && bytes.isNotEmpty()) {
                     isAvatarLoading = true
-                    viewModel.uploadAvatar(bytes, "avatar.jpg") {
+                    viewModel.uploadAvatar(bytes, "avatar.jpg") { ok, err ->
                         isAvatarLoading = false
+                        android.widget.Toast.makeText(
+                            context,
+                            if (ok) "Аватар обновлён" else (err ?: "Не удалось обновить аватар"),
+                            if (ok) android.widget.Toast.LENGTH_SHORT else android.widget.Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             } catch (_: Exception) {
@@ -1770,8 +1775,13 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = {
                                 isAvatarLoading = true
-                                viewModel.deleteAvatar {
+                                viewModel.deleteAvatar { ok, err ->
                                     isAvatarLoading = false
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (ok) "Аватар удалён" else (err ?: "Не удалось удалить аватар"),
+                                        if (ok) android.widget.Toast.LENGTH_SHORT else android.widget.Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
