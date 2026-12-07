@@ -227,6 +227,15 @@ class MeshMainViewModel(
     private val _accentPresetId = MutableStateFlow(sessionManager.accentPresetId)
     val accentPresetId: StateFlow<String> = _accentPresetId.asStateFlow()
 
+    private val _appFontId = MutableStateFlow(sessionManager.appFontId)
+    val appFontId: StateFlow<String> = _appFontId.asStateFlow()
+
+    private val _appFontScale = MutableStateFlow(sessionManager.appFontScale)
+    val appFontScale: StateFlow<Float> = _appFontScale.asStateFlow()
+
+    private val _appFontWeightDelta = MutableStateFlow(sessionManager.appFontWeightDelta)
+    val appFontWeightDelta: StateFlow<Int> = _appFontWeightDelta.asStateFlow()
+
     private val _customAccentArgb = MutableStateFlow(sessionManager.customAccentArgb)
     val customAccentArgb: StateFlow<Int> = _customAccentArgb.asStateFlow()
 
@@ -484,6 +493,8 @@ class MeshMainViewModel(
     val semesterAcademicRanks: StateFlow<List<AcademicClassRankItem>> = _semesterAcademicRanks.asStateFlow()
 
     val studentProfile: StateFlow<StudentProfile> = repository.studentProfile
+    val childrenList: StateFlow<List<ChildProfileSummary>> = repository.childrenList
+    val isParentAccount: StateFlow<Boolean> = repository.isParentAccount
     val weekSchedule: StateFlow<Map<String, List<LessonScheduleItem>>> = repository.weekSchedule
     val scheduleToday: StateFlow<List<LessonScheduleItem>> = repository.scheduleToday
     val scheduleTomorrow: StateFlow<List<LessonScheduleItem>> = repository.scheduleTomorrow
@@ -1559,6 +1570,23 @@ class MeshMainViewModel(
         }
     }
 
+    fun setAppFontId(id: String) {
+        sessionManager.appFontId = id
+        _appFontId.value = id
+    }
+
+    fun setAppFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.8f, 1.3f)
+        sessionManager.appFontScale = clamped
+        _appFontScale.value = clamped
+    }
+
+    fun setAppFontWeightDelta(delta: Int) {
+        val clamped = delta.coerceIn(-100, 200)
+        sessionManager.appFontWeightDelta = clamped
+        _appFontWeightDelta.value = clamped
+    }
+
     fun setWallpaper(path: String?) {
         sessionManager.wallpaperPath = path
         _wallpaperPath.value = path
@@ -2304,6 +2332,7 @@ class MeshMainViewModel(
             try {
                 android.webkit.CookieManager.getInstance().removeAllCookies(null)
                 android.webkit.CookieManager.getInstance().flush()
+                android.webkit.WebStorage.getInstance().deleteAllData()
             } catch (_: Exception) {}
             repository.logout()
             sessionManager.clear()
@@ -2312,10 +2341,17 @@ class MeshMainViewModel(
         }
     }
 
+    fun selectChild(childId: String) {
+        viewModelScope.launch {
+            repository.selectChild(childId)
+        }
+    }
+
     fun logout() {
         try {
             android.webkit.CookieManager.getInstance().removeAllCookies(null)
             android.webkit.CookieManager.getInstance().flush()
+            android.webkit.WebStorage.getInstance().deleteAllData()
         } catch (_: Exception) {}
         repository.logout()
         sessionManager.authCookies = null
@@ -2805,7 +2841,15 @@ class MeshMainViewModel(
     private val _busyWorkId = MutableStateFlow<String?>(null)
     val busyWorkId: StateFlow<String?> = _busyWorkId.asStateFlow()
 
-    private var isGamificationWorkWebView = false
+    private var isGamificationWorkActive = false
+
+    private fun refreshGamificationWorksIfNeeded() {
+        if (!isGamificationWorkActive) return
+        isGamificationWorkActive = false
+        viewModelScope.launch {
+            repository.refreshGamificationWorks()
+        }
+    }
 
     fun refreshMealsMenu() {
         viewModelScope.launch {
@@ -3034,6 +3078,7 @@ class MeshMainViewModel(
     fun closeCdzResult() {
         lastResultLaunchArgs = null
         _cdzResultState.value = CdzResultUiState()
+        refreshGamificationWorksIfNeeded()
     }
 
     fun openTestExecution(
@@ -3043,14 +3088,15 @@ class MeshMainViewModel(
         materialUuid: String? = null,
         lessonId: Long? = null,
         typeName: String? = null,
+        fromGamificationWork: Boolean = false,
     ) {
         closeLessonDetails()
         closeHomeworkDetails()
+        isGamificationWorkActive = fromGamificationWork
         if (CdzResultUrl.isResultUrl(url)) {
             openCdzResult(url, title)
             return
         }
-        isGamificationWorkWebView = false
         lastTestRawUrl = url
         lastTestTitle = title
         lastTestHomeworkEntryId = homeworkEntryId
@@ -3059,9 +3105,11 @@ class MeshMainViewModel(
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
             val effectiveUrl = resolvedUrl.ifBlank { url }
-            val isChallenge = effectiveUrl.contains("/exam/challenge/")
-            val isFizikon = ru.mesh.expressive.data.repository.CdzFizikonClient.isFizikonUrl(effectiveUrl)
-            if (effectiveUrl.contains("gosuslugi.ru") && !isChallenge && !isFizikon) {
+            val derivedPage = ru.mesh.expressive.data.repository.CdzSolveClient.derivePageUrl(effectiveUrl)
+            val inspectionUrl = derivedPage ?: effectiveUrl
+            val isChallenge = inspectionUrl.contains("/exam/challenge/")
+            val isFizikon = ru.mesh.expressive.data.repository.CdzFizikonClient.isFizikonUrl(inspectionUrl)
+            if (!isChallenge && !isFizikon) {
                 _activeTestExecutionTitle.value = title
                 _activeTestExecutionUrl.value = effectiveUrl
             } else {
@@ -3093,7 +3141,7 @@ class MeshMainViewModel(
             openCdzResult(url, title)
             return
         }
-        isGamificationWorkWebView = false
+        isGamificationWorkActive = false
         lastTestRawUrl = url
         lastTestTitle = title
         lastTestHomeworkEntryId = homeworkEntryId
@@ -3117,7 +3165,7 @@ class MeshMainViewModel(
             openCdzResult(url, title)
             return
         }
-        isGamificationWorkWebView = false
+        isGamificationWorkActive = false
         lastTestRawUrl = url
         lastTestTitle = title
         lastTestHomeworkEntryId = homeworkEntryId
@@ -3132,11 +3180,12 @@ class MeshMainViewModel(
 
     fun closeCdzSolve() {
         _activeCdzSolve.value = null
+        refreshGamificationWorksIfNeeded()
     }
 
     fun refreshTestExecution(): Boolean {
         val rawUrl = lastTestRawUrl ?: return false
-        if (isGamificationWorkWebView) return false
+        if (isGamificationWorkActive) return false
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(
                 rawUrl = rawUrl,
@@ -3156,9 +3205,11 @@ class MeshMainViewModel(
             val result = repository.launchGamificationWork(work)
             _busyWorkId.value = null
             result.onSuccess { url ->
-                isGamificationWorkWebView = true
-                _activeTestExecutionTitle.value = work.title.ifBlank { "Задание за звезды" }
-                _activeTestExecutionUrl.value = url
+                openTestExecution(
+                    url = url,
+                    title = work.title.ifBlank { "Задание за звезды" },
+                    fromGamificationWork = true,
+                )
             }.onFailure { err ->
                 onError(err.message ?: "Не удалось открыть задание. Попробуй позже")
             }
@@ -3180,15 +3231,9 @@ class MeshMainViewModel(
     }
 
     fun closeTestExecution() {
-        val shouldRefreshWorks = isGamificationWorkWebView
-        isGamificationWorkWebView = false
         _activeTestExecutionUrl.value = null
         _activeTestExecutionTitle.value = null
-        if (shouldRefreshWorks) {
-            viewModelScope.launch {
-                repository.refreshGamificationWorks()
-            }
-        }
+        refreshGamificationWorksIfNeeded()
     }
 
     private val _isDownloadingFile = MutableStateFlow(false)

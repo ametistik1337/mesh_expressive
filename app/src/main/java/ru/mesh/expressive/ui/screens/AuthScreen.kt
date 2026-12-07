@@ -1188,6 +1188,7 @@ private fun InAppAuthWebView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            clearCache(true)
                             settings.apply {
                                 javaScriptEnabled = true
                                 domStorageEnabled = true

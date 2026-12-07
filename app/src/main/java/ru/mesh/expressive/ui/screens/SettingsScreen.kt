@@ -108,6 +108,11 @@ fun SettingsScreen(
     val searchPlacement by viewModel.searchPlacement.collectAsState()
     val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val accentPresetId by viewModel.accentPresetId.collectAsState()
+    val appFontId by viewModel.appFontId.collectAsState()
+    val appFontScale by viewModel.appFontScale.collectAsState()
+    val appFontWeightDelta by viewModel.appFontWeightDelta.collectAsState()
+    val childrenList by viewModel.childrenList.collectAsState()
+    val isParentAccount by viewModel.isParentAccount.collectAsState()
     val customAccentArgb by viewModel.customAccentArgb.collectAsState()
     val wallpaperAccentArgb by viewModel.wallpaperAccentArgb.collectAsState()
     val themeReveal = ru.mesh.expressive.ui.components.LocalThemeReveal.current
@@ -140,6 +145,7 @@ fun SettingsScreen(
     var isAvatarLoading by remember { mutableStateOf(false) }
     var pendingWallpaperUri by remember { mutableStateOf<Uri?>(null) }
     var showDockTabsDialog by remember { mutableStateOf(false) }
+    var showAppFontDialog by remember { mutableStateOf(false) }
     var showDrawerVisibilityDialog by remember { mutableStateOf(false) }
     var showGpaTargetDialog by remember { mutableStateOf(false) }
     var showCustomClubDialog by remember { mutableStateOf(false) }
@@ -354,6 +360,21 @@ fun SettingsScreen(
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (viewModel.isLoggedIn && isParentAccount) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "Родительский аккаунт",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(10.dp))
@@ -448,6 +469,60 @@ fun SettingsScreen(
                                 Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Токен", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (viewModel.isLoggedIn && (isParentAccount || childrenList.size > 1) && childrenList.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsSectionHeader("Дети (${childrenList.size})")
+                    childrenList.forEachIndexed { idx, child ->
+                        val isActive = child.id == profile.id
+                        ExpressiveSegmentedCard(index = idx, count = childrenList.size) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (!isActive) viewModel.selectChild(child.id)
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Rounded.Person,
+                                    accent = isActive
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = child.fullName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val sub = listOf(child.className, child.schoolName)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" • ")
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (isActive) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Выбран",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
@@ -555,8 +630,93 @@ fun SettingsScreen(
                 SnowSettingsCard(
                     viewModel = viewModel,
                     index = 7,
-                    count = 8
+                    count = 9
                 )
+                ExpressiveSegmentedCard(index = 8, count = 9, highlighted = highlightedSettingKey == "cfg_theme") {
+                    val currentFont = remember(appFontId) {
+                        ru.mesh.expressive.ui.theme.findFontOption(appFontId)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingsActionRow(
+                            icon = Icons.Rounded.TextFields,
+                            title = "Шрифт приложения",
+                            subtitle = "${currentFont.displayName} · ${currentFont.subtitle}",
+                            onClick = { showAppFontDialog = true }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Размер шрифта",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${(appFontScale * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            ru.mesh.expressive.ui.components.M3ExpressiveSlider(
+                                value = appFontScale.coerceIn(0.85f, 1.25f),
+                                onValueChange = { raw ->
+                                    val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
+                                    viewModel.setAppFontScale(snapped)
+                                },
+                                valueRange = 0.85f..1.25f,
+                                steps = 7,
+                                valueLabel = { "${(it * 100f).roundToInt()}%" }
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val weightLabel = when {
+                                appFontWeightDelta <= -50 -> "Тонкий (-100)"
+                                appFontWeightDelta < 50 -> "Обычный (0)"
+                                appFontWeightDelta < 150 -> "Средний (+100)"
+                                else -> "Жирный (+200)"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Жирность шрифта",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = weightLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            ru.mesh.expressive.ui.components.M3ExpressiveSlider(
+                                value = appFontWeightDelta.toFloat().coerceIn(-100f, 200f),
+                                onValueChange = { raw ->
+                                    val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(-100, 200)
+                                    viewModel.setAppFontWeightDelta(snapped)
+                                },
+                                valueRange = -100f..200f,
+                                steps = 2,
+                                valueLabel = { v ->
+                                    when {
+                                        v <= -50f -> "Тонкий"
+                                        v < 50f -> "Обычный"
+                                        v < 150f -> "Средний"
+                                        else -> "Жирный"
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -1329,6 +1489,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showAppFontDialog) {
+        ru.mesh.expressive.ui.components.FontPickerDialog(
+            title = "Шрифт приложения",
+            selectedFontId = appFontId,
+            fontScale = appFontScale,
+            fontWeightDelta = appFontWeightDelta,
+            onSelect = { viewModel.setAppFontId(it) },
+            onDismiss = { showAppFontDialog = false }
+        )
+    }
+
     if (showDockTabsDialog) {
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
@@ -1945,7 +2116,7 @@ internal fun SettingsToggleRow(
 }
 
 @Composable
-private fun SettingsActionRow(
+internal fun SettingsActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,

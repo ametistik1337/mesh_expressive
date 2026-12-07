@@ -664,6 +664,12 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val _studentProfile = MutableStateFlow(StudentProfile())
     val studentProfile: StateFlow<StudentProfile> = _studentProfile.asStateFlow()
 
+    private val _childrenList = MutableStateFlow<List<ChildProfileSummary>>(sessionManager.cachedChildrenList.orEmpty())
+    val childrenList: StateFlow<List<ChildProfileSummary>> = _childrenList.asStateFlow()
+
+    private val _isParentAccount = MutableStateFlow(sessionManager.isParentAccount)
+    val isParentAccount: StateFlow<Boolean> = _isParentAccount.asStateFlow()
+
     private val _weekSchedule = MutableStateFlow<Map<String, List<LessonScheduleItem>>>(emptyMap())
     val weekSchedule: StateFlow<Map<String, List<LessonScheduleItem>>> = _weekSchedule.asStateFlow()
 
@@ -1144,6 +1150,12 @@ class MeshRepository(val sessionManager: SessionManager) {
                     buffetItems.forEach { bEl ->
                         val bObj = bEl?.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
                         val dishObj = bObj.getAsJsonObject("dish") ?: bObj
+                        val isDeleted = (bObj.get("isDeleted") ?: dishObj.get("isDeleted"))
+                            ?.takeIf { !it.isJsonNull }?.asBoolean == true
+                        val isAvailable = (bObj.get("isAvailable") ?: bObj.get("available") ?: bObj.get("inStock")
+                            ?: dishObj.get("isAvailable") ?: dishObj.get("available") ?: dishObj.get("inStock"))
+                            ?.takeIf { !it.isJsonNull }?.asBoolean
+                        if (isDeleted || isAvailable == false) return@forEach
                         val dName = (dishObj.get("name") ?: dishObj.get("title"))?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
                         if (dName.isBlank()) return@forEach
                         val dCat = dishObj.get("categoryName")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty().ifBlank { "Буфет" }
@@ -1151,9 +1163,19 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val line = if (dPrice != null && dPrice > 0) "$dName — ${dPrice / 100} ₽" else dName
                         byCategory.getOrPut(dCat) { mutableListOf() }.add(line)
                     }
-                    byCategory.forEach { (catName, dishes) ->
-                        out.add(MealMenuItem(date = dateRaw, category = "Буфет", title = catName, dishes = dishes.distinct(), priceRub = null))
-                    }
+                    byCategory.entries
+                        .sortedBy { it.key.lowercase() }
+                        .forEach { (catName, dishes) ->
+                            out.add(
+                                MealMenuItem(
+                                    date = dateRaw,
+                                    category = "Буфет",
+                                    title = catName,
+                                    dishes = dishes.distinct().sorted(),
+                                    priceRub = null
+                                )
+                            )
+                        }
                 }
             } else if (dayItems != null && dayItems.size() > 0 && obj.get("name") == null && obj.get("title") == null) {
                 dayItems.forEach { cEl ->
@@ -2541,8 +2563,34 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             if (profileResp.isSuccessful && profileResp.body() != null) {
                 val body = profileResp.body()!!
-                val child = body.children.firstOrNull()
                 val prof = body.profile
+                val childrenSummaries = body.children.mapNotNull { c ->
+                    val cid = c.id?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    ChildProfileSummary(
+                        id = cid,
+                        firstName = c.firstName.orEmpty(),
+                        lastName = c.lastName.orEmpty(),
+                        middleName = c.middleName.orEmpty(),
+                        className = c.className.orEmpty(),
+                        schoolName = c.school?.shortName ?: c.school?.name.orEmpty()
+                    )
+                }
+                if (childrenSummaries.isNotEmpty()) {
+                    _childrenList.value = childrenSummaries
+                    sessionManager.cachedChildrenList = childrenSummaries
+                }
+                val isParent = RegionRegistry.collegeRoleId == "2" ||
+                    body.children.size > 1 ||
+                    (prof?.id != null && body.children.isNotEmpty() && prof.id != body.children.first().id)
+                _isParentAccount.value = isParent
+                sessionManager.isParentAccount = isParent
+
+                val savedChildId = sessionManager.selectedChildId?.toLongOrNull()
+                val child = body.children.firstOrNull { it.id == savedChildId }
+                    ?: body.children.firstOrNull()
+                if (child?.id != null) {
+                    sessionManager.selectedChildId = child.id.toString()
+                }
 
                 if (prof?.id != null && (!RegionRegistry.currentRegion.isCollege || dynamicProfileId == 0L)) {
                     dynamicProfileId = prof.id
@@ -4591,17 +4639,61 @@ class MeshRepository(val sessionManager: SessionManager) {
                 ?: _studentProfile.value.id.toLongOrNull()?.takeIf { it > 0L }
                 ?: 0L
             CoroutineScope(Dispatchers.IO).launch {
+                val desiredDone = targetHw!!.isDone
                 try {
-                    val resp = if (targetHw!!.isDone) {
-                        MeshNetworkClient.familyMobileApi.markHomeworkDone(cleanToken, profileId, "familymp", "diary-mobile", hId)
+                    suspend fun sendMark(entryId: Long) = if (desiredDone) {
+                        MeshNetworkClient.familyMobileApi.markHomeworkDone(cleanToken, profileId, "familymp", "diary-mobile", entryId)
                     } else {
-                        MeshNetworkClient.familyMobileApi.markHomeworkUndone(cleanToken, profileId, "familymp", "diary-mobile", hId)
+                        MeshNetworkClient.familyMobileApi.markHomeworkUndone(cleanToken, profileId, "familymp", "diary-mobile", entryId)
                     }
+
+                    var resp = sendMark(hId)
+                    if (!resp.isSuccessful && (resp.code() == 404 || resp.code() == 500)) {
+                        // Если ID в кэше устарел (например, учитель переназначил ДЗ), пробуем получить актуальный homework_entry_student_id
+                        val dateKey = (targetHw!!.rawTargetDate.ifBlank { targetHw!!.rawDueDate })
+                            .substringBefore("T")
+                            .trim()
+                        val studentId = _studentProfile.value.id.toLongOrNull()?.takeIf { it > 0L } ?: profileId
+                        if (dateKey.isNotBlank() && dateKey.length == 10 && studentId > 0L) {
+                            val freshResp = runCatching {
+                                MeshNetworkClient.familyMobileApi.getHomeworksShort(
+                                    token = cleanToken,
+                                    profileId = profileId,
+                                    studentId = studentId,
+                                    from = dateKey,
+                                    to = dateKey
+                                )
+                            }.getOrNull()
+                            val targetDescNorm = targetHw!!.description.trim().lowercase().replace(Regex("\\s+"), " ")
+                            val freshId = freshResp?.body()?.payload.orEmpty().firstOrNull { dto ->
+                                val sameLesson = targetHw!!.lessonId != null && dto.lessonId == targetHw!!.lessonId
+                                val sameSubject = dto.subjectName.equals(targetHw!!.subject, ignoreCase = true)
+                                val dtoDescNorm = dto.description.orEmpty().trim().lowercase().replace(Regex("\\s+"), " ")
+                                val sameDesc = dtoDescNorm == targetDescNorm
+                                (sameLesson && sameSubject) || (sameSubject && sameDesc)
+                            }?.homeworkEntryStudentId
+                            if (freshId != null && freshId > 0L && freshId != hId) {
+                                val patchedList = _homeworkList.value.map {
+                                    if (it.id == id) it.copy(homeworkEntryStudentId = freshId) else it
+                                }
+                                _homeworkList.value = patchedList
+                                sessionManager.cachedHomeworkList = patchedList
+                                resp = sendMark(freshId)
+                            }
+                        }
+                    }
+
                     if (!resp.isSuccessful) {
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "HOMEWORK",
-                            "markHomework(done=${targetHw!!.isDone}, id=$hId, pid=$profileId) -> HTTP ${resp.code()}"
+                            "markHomework(done=$desiredDone, id=$hId, pid=$profileId) -> HTTP ${resp.code()}"
                         )
+                        // Откатываем оптимистичное переключение, чтобы UI соответствовал серверу
+                        val reverted = _homeworkList.value.map {
+                            if (it.id == id) it.copy(isDone = !desiredDone) else it
+                        }
+                        _homeworkList.value = reverted
+                        sessionManager.cachedHomeworkList = reverted
                     }
                 } catch (e: Exception) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log("HOMEWORK", "markHomework error: ${e.message}")
@@ -6301,13 +6393,33 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             sessionManager.epguRole = detectedRole
             val students = studentsResp.body().orEmpty()
-            val savedStudentId = sessionManager.epguStudentId
+            val epguChildren = students.mapNotNull { s ->
+                val sid = s.studentId.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                ChildProfileSummary(
+                    id = sid,
+                    firstName = s.firstName.orEmpty(),
+                    lastName = s.lastName.orEmpty(),
+                    middleName = s.middleName.orEmpty(),
+                    className = if (!s.region.isNullOrBlank()) "Регион ${s.region}" else "",
+                    schoolName = "Госуслуги Моя школа"
+                )
+            }
+            if (epguChildren.isNotEmpty()) {
+                _childrenList.value = epguChildren
+                sessionManager.cachedChildrenList = epguChildren
+            }
+            val isParent = (detectedRole == "PARENT") || (students.size > 1)
+            _isParentAccount.value = isParent
+            sessionManager.isParentAccount = isParent
+
+            val savedStudentId = sessionManager.selectedChildId ?: sessionManager.epguStudentId
             val activeStudent = students.firstOrNull { it.studentId == savedStudentId }
                 ?: students.firstOrNull()
                 ?: run {
                     _epguSyncError.value = "Учётная запись обучающегося не найдена в ЕПГУ"
                     return@withContext
                 }
+            sessionManager.selectedChildId = activeStudent.studentId
 
             val studentId = activeStudent.studentId
             sessionManager.epguStudentId = studentId
@@ -6341,6 +6453,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 ?: ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.rgn.toString()
 
             var mdmId = if (isCollege) activeStudent.mdmUniversalId else activeStudent.mdmId
+            var welcomeNotFound = false
 
             // Welcome вызывается только если mdm_id / mdm_universal_id ещё не привязан, с поллингом HTTP 202
             if (mdmId.isNullOrBlank()) {
@@ -6362,12 +6475,14 @@ class MeshRepository(val sessionManager: SessionManager) {
                         isCollege = true
                         mdmId = collegeWelcome.mdmId
                     } else {
+                        if (collegeWelcome.httpCode == 404) welcomeNotFound = true
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "EPGU_SYNC",
                             "welcome fallback college failed (${collegeWelcome.httpCode}), trying datamart anyway"
                         )
                     }
                 } else if (welcomeResult.httpCode != 200) {
+                    if (welcomeResult.httpCode == 404) welcomeNotFound = true
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "EPGU_SYNC",
                         "welcome returned HTTP ${welcomeResult.httpCode} for region=$regionCode, trying datamart anyway"
@@ -6477,7 +6592,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
             if (dmList.isEmpty() && lastCoreError != null) {
-                _epguSyncError.value = lastCoreError
+                _epguSyncError.value = if (welcomeNotFound) {
+                    "Ученик не найден в витрине Госуслуг (регион $regionCode). Проверьте привязку дневника на gosuslugi.ru"
+                } else {
+                    lastCoreError
+                }
                 return@withContext
             }
 
@@ -6488,10 +6607,6 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "EPGU_SYNC",
                         "fetchDatamart optional failed: HTTP ${dmResp.code()}"
                     )
-                    if (dmResp.code() == 401) {
-                        notifyUnauthorized()
-                        return@withContext
-                    }
                 } else if (dmResp.code() == 202) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "EPGU_SYNC",
@@ -6503,7 +6618,11 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             if (dmList.isEmpty()) {
-                _epguSyncError.value = "Витрина данных ЕПГУ вернула пустой ответ"
+                _epguSyncError.value = if (welcomeNotFound) {
+                    "Ученик не найден в витрине Госуслуг (регион $regionCode). Проверьте привязку дневника на gosuslugi.ru"
+                } else {
+                    "Витрина данных ЕПГУ вернула пустой ответ"
+                }
                 return@withContext
             }
 
@@ -6661,7 +6780,14 @@ class MeshRepository(val sessionManager: SessionManager) {
                 "EPGU_SYNC",
                 "Throwable: ${t.javaClass.simpleName}: ${t.message}"
             )
-            _epguSyncError.value = "Ошибка загрузки ЕПГУ: ${t.message ?: t.javaClass.simpleName}"
+            val isNetError = t is java.net.ConnectException ||
+                t is java.net.SocketTimeoutException ||
+                t is java.net.UnknownHostException
+            _epguSyncError.value = if (isNetError) {
+                "Нет связи с gosuslugi.ru. При включённом VPN добавьте приложение в исключения"
+            } else {
+                "Ошибка загрузки ЕПГУ: ${t.message ?: t.javaClass.simpleName}"
+            }
             _isOffline.value = shouldMarkOffline(t)
         }
     }
@@ -6934,7 +7060,45 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
+    suspend fun selectChild(childId: String) {
+        if (childId.isBlank()) return
+        val currentChildren = _childrenList.value
+        val selected = currentChildren.firstOrNull { it.id == childId }
+        sessionManager.selectedChildId = childId
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) {
+            sessionManager.epguStudentId = childId
+            sessionManager.epguMdmId = null
+        } else {
+            val numericId = childId.toLongOrNull() ?: 0L
+            if (numericId > 0L) {
+                sessionManager.studentId = numericId
+                sessionManager.personId = numericId
+            }
+        }
+        val savedChildren = _childrenList.value
+        val savedParentFlag = _isParentAccount.value
+        sessionManager.clearCache()
+        sessionManager.cachedChildrenList = savedChildren
+        sessionManager.isParentAccount = savedParentFlag
+        if (selected != null) {
+            _studentProfile.value = _studentProfile.value.copy(
+                id = selected.id,
+                firstName = selected.firstName,
+                lastName = selected.lastName,
+                middleName = selected.middleName,
+                className = selected.className,
+                schoolName = selected.schoolName
+            )
+        }
+        _weekSchedule.value = emptyMap()
+        _homeworkList.value = emptyList()
+        _subjectSummaries.value = emptyList()
+        fetchRemoteData()
+    }
+
     fun logout() {
+        _childrenList.value = emptyList()
+        _isParentAccount.value = false
         sessionManager.logout()
         _corePeriods.value = emptyList()
         _epguRegions.value = emptyList()
