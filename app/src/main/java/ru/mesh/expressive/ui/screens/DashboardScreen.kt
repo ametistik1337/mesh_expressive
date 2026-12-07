@@ -101,15 +101,27 @@ fun DashboardScreen(
     val tomorrowIso = remember { java.time.LocalDate.now().plusDays(1).toString() }
 
     val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso, isCollegeMode) {
-        val base = if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+        val base = if (hideExtraActivities) {
+            scheduleToday
+                .filterNot { it.isExtraActivity }
+                .mapIndexed { index, lesson -> lesson.copy(lessonNumber = index + 1) }
+        } else {
+            scheduleToday
+    }
         val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, todayIso, customClubs)
     }
     val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso, isCollegeMode) {
-        val base = if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+        val base = if (hideExtraActivities) {
+            scheduleTomorrow
+                .filterNot { it.isExtraActivity }
+                .mapIndexed { index, lesson -> lesson.copy(lessonNumber = index + 1) }
+        } else {
+            scheduleTomorrow
+        }
         val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, tomorrowIso, customClubs)
-    }
+}
 
     DashboardContent(
         profile = profile,
