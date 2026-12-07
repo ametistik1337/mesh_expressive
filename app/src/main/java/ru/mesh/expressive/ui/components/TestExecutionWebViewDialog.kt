@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -86,7 +87,46 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         var loadErrorText by remember(targetUrl) { mutableStateOf<String?>(null) }
         val coroutineScope = rememberCoroutineScope()
         val pendingNonceRef = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
+        val pendingAiSolveRef = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
         var pendingCdzExport by remember { mutableStateOf<PendingCdzExportData?>(null) }
+        val aiEndpoint = remember(targetUrl) { ru.mesh.expressive.data.ai.AiEndpointStore(viewModel.sessionManager).activeReadyEndpoint() }
+        val aiRepository = remember { ru.mesh.expressive.data.repository.AiRepository() }
+        var aiSheetVisible by remember { mutableStateOf(false) }
+        var aiStreaming by remember { mutableStateOf(false) }
+        var aiResponseText by remember { mutableStateOf("") }
+        var aiErrorText by remember { mutableStateOf<String?>(null) }
+        var aiJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+        fun startWebViewAiSolve(extractedPrompt: String) {
+            val endpoint = aiEndpoint ?: return
+            aiJob?.cancel()
+            aiSheetVisible = true
+            aiStreaming = true
+            aiResponseText = ""
+            aiErrorText = null
+            aiJob = coroutineScope.launch {
+                try {
+                    val result = aiRepository.completeStreaming(
+                        endpoint = endpoint,
+                        userPrompt = extractedPrompt,
+                        systemPrompt = "Ты помогаешь ученику решить задания ЦДЗ. Дай чёткие, структурированные ответы по номерам заданий, чтобы их можно было сразу отметить на странице.",
+                    ) { delta ->
+                        aiResponseText += delta
+                    }
+                    if (result.isFailure) {
+                        aiErrorText = result.exceptionOrNull()?.message ?: "Ошибка запроса к ИИ"
+                    } else {
+                        aiResponseText = result.getOrThrow()
+                    }
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    aiErrorText = e.message ?: "Ошибка запроса к ИИ"
+                } finally {
+                    aiStreaming = false
+                }
+            }
+        }
 
         DisposableEffect(targetUrl, webViewInstanceKey) {
             onDispose {
@@ -137,9 +177,22 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                     contentDescription = if (isCdzDarkTheme) "Светлая тема ЦДЗ" else "Тёмная тема ЦДЗ"
                                 )
                             }
+                            if (aiEndpoint != null) {
+                                ExpressiveIconButton(tooltipText = "Решить с ИИ", onClick = {
+                                    val wv = webViewRef ?: return@ExpressiveIconButton
+                                    val nonce = UUID.randomUUID().toString()
+                                    pendingAiSolveRef.set(true)
+                                    pendingNonceRef.set(nonce)
+                                    val js = buildCdzExtractionJs(nonce)
+                                    wv.evaluateJavascript(js) { _ -> }
+                                }) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = "Решить с ИИ")
+                                }
+                            }
                             ExpressiveIconButton(tooltipText = "Копировать задания для ИИ", onClick = {
                                 val wv = webViewRef ?: return@ExpressiveIconButton
                                 val nonce = UUID.randomUUID().toString()
+                                pendingAiSolveRef.set(false)
                                 pendingNonceRef.set(nonce)
                                 val js = buildCdzExtractionJs(nonce)
                                 wv.evaluateJavascript(js) { _ -> }
@@ -229,12 +282,17 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                             val expected = pendingNonceRef.get()
                                             if (nonce.isNullOrBlank() || nonce != expected) return
                                             pendingNonceRef.compareAndSet(expected, null)
+                                            val isAiSolve = pendingAiSolveRef.getAndSet(false)
                                             coroutineScope.launch {
                                                 handleCdzExtractedPayload(
                                                     context = ctx,
                                                     rawPayloadJson = payloadJson,
                                                     fallbackTitle = activeTitle.orEmpty(),
                                                     fallbackUrl = targetUrl,
+                                                    aiSolveMode = isAiSolve,
+                                                    onAiSolveReady = { promptText ->
+                                                        startWebViewAiSolve(promptText)
+                                                    },
                                                     onShowDestinationSheet = { exportData ->
                                                         pendingCdzExport = exportData
                                                     }
@@ -586,6 +644,25 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                     }
                 )
             }
+
+            if (aiSheetVisible) {
+                WebViewAiSolveBottomSheet(
+                    modelName = aiEndpoint?.model.orEmpty(),
+                    streaming = aiStreaming,
+                    responseText = aiResponseText,
+                    errorText = aiErrorText,
+                    onCopyResponse = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Ответ ИИ", aiResponseText))
+                        Toast.makeText(context, "Ответ ИИ скопирован", Toast.LENGTH_SHORT).show()
+                    },
+                    onDismiss = {
+                        aiJob?.cancel()
+                        aiStreaming = false
+                        aiSheetVisible = false
+                    }
+                )
+            }
         }
     }
 }
@@ -654,6 +731,8 @@ private suspend fun handleCdzExtractedPayload(
     rawPayloadJson: String?,
     fallbackTitle: String,
     fallbackUrl: String,
+    aiSolveMode: Boolean = false,
+    onAiSolveReady: ((String) -> Unit)? = null,
     onShowDestinationSheet: (PendingCdzExportData) -> Unit
 ) {
     if (rawPayloadJson.isNullOrBlank() || rawPayloadJson == "null") {
@@ -701,6 +780,13 @@ private suspend fun handleCdzExtractedPayload(
     )
     val taskCount = tasksArr?.length() ?: 0
     val failedCount = imagePrepResult.failedLinks.size
+
+    if (aiSolveMode && onAiSolveReady != null) {
+        withContext(Dispatchers.Main) {
+            onAiSolveReady(formattedText)
+        }
+        return
+    }
 
     if (preparedImages.isNotEmpty()) {
         withContext(Dispatchers.Main) {
@@ -857,6 +943,156 @@ internal fun CdzImageDestinationSheet(
                     onCopyToClipboardHistory = onCopyToClipboardHistory,
                     onCopyTextOnly = onCopyTextOnly
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebViewAiSolveBottomSheet(
+    modelName: String,
+    streaming: Boolean,
+    responseText: String,
+    errorText: String?,
+    onCopyResponse: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 540.dp)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = ExpressiveBottomSheetShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 32.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ИИ-помощник",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (modelName.isNotBlank()) {
+                            Text(
+                                text = modelName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (streaming) {
+                        M3CircularWavyLoader(
+                            size = 20.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                if (errorText != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 1f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = errorText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(min = 120.dp, max = 300.dp)
+                ) {
+                    val scroll = rememberScrollState()
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            text = responseText.ifBlank {
+                                if (streaming) "ИИ анализирует задания..." else "Ответ пока пуст"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .verticalScroll(scroll)
+                                .padding(14.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Закрыть")
+                    }
+                    Button(
+                        onClick = onCopyResponse,
+                        enabled = responseText.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Скопировать")
+                    }
+                }
             }
         }
     }

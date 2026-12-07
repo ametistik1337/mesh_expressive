@@ -36,6 +36,7 @@ internal object SoftSkillsDataMapper {
             gson.fromJson<List<AcademicYearItemDTO>>(arrayEl, listType)
         }.getOrNull().orEmpty()
 
+        val today = LocalDate.now()
         return parsed
             .filter { it.id > 0L }
             .map { dto ->
@@ -47,6 +48,11 @@ internal object SoftSkillsDataMapper {
                     isCurrent = dto.currentYear == true,
                     calendarId = dto.calendarId
                 )
+            }
+            .filter { ay ->
+                if (ay.isCurrent) return@filter true
+                val begin = runCatching { LocalDate.parse(ay.beginDate.take(10)) }.getOrNull()
+                begin == null || !begin.isAfter(today)
             }
             .sortedWith(
                 compareByDescending<SoftSkillsAcademicYear> { it.isCurrent }
