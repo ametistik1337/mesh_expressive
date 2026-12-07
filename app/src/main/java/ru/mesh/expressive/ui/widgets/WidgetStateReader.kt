@@ -65,7 +65,10 @@ data class WidgetSnapshot(
     val wavyProgress: Boolean = true,
     val liveProgressBg: Boolean = true,
     val showRoom: Boolean = true,
-    val hideBalance: Boolean = false
+    val hideBalance: Boolean = false,
+    val widgetFontId: String = ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM,
+    val widgetFontScale: Float = 1.0f,
+    val widgetFontWeightDelta: Int = 0
 ) {
     // Compatibility helpers for previews
     val pendingHomeworks: List<HomeworkItem> get() = tomorrowPendingHomeworks
@@ -335,7 +338,10 @@ object WidgetStateReader {
             wavyProgress = session.widgetWavyProgress,
             liveProgressBg = session.widgetLiveProgressBg,
             showRoom = session.widgetShowRoom,
-            hideBalance = session.widgetHideBalance
+            hideBalance = session.widgetHideBalance,
+            widgetFontId = session.widgetFontId,
+            widgetFontScale = session.widgetFontScale,
+            widgetFontWeightDelta = session.widgetFontWeightDelta
         )
     }
 
@@ -434,10 +440,11 @@ object WidgetStateReader {
                 } else {
                     0f
                 }
+                val timeText = formatMinutesReadable(left)
                 val label = if (isBreak) {
-                    "Перемена · $left мин"
+                    "Перемена · $timeText"
                 } else {
-                    "Через $left мин · ${lesson.startTime}"
+                    "Через $timeText · ${lesson.startTime}"
                 }
                 return ActiveLessonStatus(
                     currentLesson = null,
@@ -465,6 +472,21 @@ object WidgetStateReader {
             phaseLabel = if (showTomorrow) "Завтра · ${tomorrowList.size} ур." else "Уроки окончены",
             lessonsList = if (showTomorrow) tomorrowList else todayList
         )
+    }
+
+    fun formatMinutesCompact(minutes: Int): String {
+        if (minutes <= 0) return "—"
+        if (minutes < 60) return "${minutes}м"
+        val hours = minutes / 60
+        return "${hours}ч"
+    }
+
+    fun formatMinutesReadable(minutes: Int): String {
+        if (minutes <= 0) return "0 мин"
+        if (minutes < 60) return "$minutes мин"
+        val hours = minutes / 60
+        val rem = minutes % 60
+        return if (rem == 0) "$hours ч" else "$hours ч $rem мин"
     }
 
     private fun parseMinutesOfDay(timeStr: String?): Int? {

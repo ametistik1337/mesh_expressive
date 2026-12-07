@@ -9,6 +9,7 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
@@ -33,6 +34,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import ru.mesh.expressive.R
+import ru.mesh.expressive.data.local.SessionManager
+import ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM
 import ru.mesh.expressive.ui.viewmodel.MainTab
 
 @Composable
@@ -74,24 +77,22 @@ fun ExpressiveWidgetHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = GlanceModifier.defaultWeight()) {
-            Text(
+            WidgetFontText(
                 text = title,
-                style = TextStyle(
-                    color = ColorProvider(palette.active.onSurface),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1
+                color = palette.active.onSurface,
+                fontSizeSp = 14f,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                maxWidthDp = 210f
             )
             if (!subtitle.isNullOrBlank()) {
-                Text(
+                WidgetFontText(
                     text = subtitle,
-                    style = TextStyle(
-                        color = ColorProvider(palette.active.onSurfaceVariant),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 11f,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    maxWidthDp = 210f
                 )
             }
         }
@@ -103,14 +104,13 @@ fun ExpressiveWidgetHeader(
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                WidgetFontText(
                     text = badgeText,
-                    style = TextStyle(
-                        color = ColorProvider(badgeContentColor),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1
+                    color = badgeContentColor,
+                    fontSizeSp = 11f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 110f
                 )
             }
         }
@@ -171,14 +171,13 @@ fun ExpressiveMarkPill(
             .background(ColorProvider(bg)),
         contentAlignment = Alignment.Center
     ) {
-        Text(
+        WidgetFontText(
             text = text,
-            style = TextStyle(
-                color = ColorProvider(fg),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            maxLines = 1
+            color = fg,
+            fontSizeSp = 12f,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            maxWidthDp = 24f
         )
     }
 }
@@ -250,25 +249,79 @@ fun WidgetAuthRequiredContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
+            WidgetFontText(
                 text = title,
-                style = TextStyle(
-                    color = ColorProvider(palette.active.onSurface),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1
+                color = palette.active.onSurface,
+                fontSizeSp = 13f,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                maxWidthDp = 180f
             )
             Spacer(GlanceModifier.height(4.dp))
-            Text(
+            WidgetFontText(
                 text = "Войдите в Дневник МЭШ",
-                style = TextStyle(
-                    color = ColorProvider(palette.active.primary),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                maxLines = 1
+                color = palette.active.primary,
+                fontSizeSp = 11f,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                maxWidthDp = 180f
             )
         }
     }
+}
+
+@Composable
+fun WidgetFontText(
+    text: String,
+    color: Color,
+    fontSizeSp: Float,
+    fontWeight: FontWeight = FontWeight.Normal,
+    maxLines: Int = 1,
+    maxWidthDp: Float = 240f,
+    modifier: GlanceModifier = GlanceModifier
+) {
+    val ctx = LocalContext.current
+    val session = SessionManager(ctx)
+    val fontId = session.widgetFontId
+    val fontScale = session.widgetFontScale
+    val weightDelta = session.widgetFontWeightDelta
+
+    if (fontId == APP_FONT_SYSTEM && kotlin.math.abs(fontScale - 1f) < 0.01f && weightDelta == 0) {
+        Text(
+            text = text,
+            modifier = modifier,
+            style = TextStyle(
+                color = ColorProvider(color),
+                fontSize = fontSizeSp.sp,
+                fontWeight = fontWeight
+            ),
+            maxLines = maxLines
+        )
+        return
+    }
+
+    val baseWeight = when (fontWeight) {
+        FontWeight.Bold -> 700
+        FontWeight.Medium -> 500
+        else -> 400
+    }
+    val rendered = WidgetBackgroundRenderer.renderWidgetTextBitmap(
+        context = ctx,
+        text = text,
+        fontId = fontId,
+        fontScale = fontScale,
+        fontWeightDelta = weightDelta,
+        baseSp = fontSizeSp,
+        baseWeight = baseWeight,
+        color = color,
+        maxWidthDp = maxWidthDp
+    )
+    Image(
+        provider = ImageProvider(rendered.bitmap),
+        contentDescription = text,
+        modifier = modifier
+            .width(rendered.widthDp.dp)
+            .height(rendered.heightDp.dp),
+        contentScale = ContentScale.Fit
+    )
 }

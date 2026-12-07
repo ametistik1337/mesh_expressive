@@ -1,10 +1,15 @@
 package ru.mesh.expressive.ui.widgets
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Build
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.PI
@@ -264,5 +269,61 @@ object WidgetBackgroundRenderer {
         }
         canvas.drawPath(path, paint)
         return bitmap
+    }
+
+    data class RenderedTextBitmap(
+        val bitmap: Bitmap,
+        val widthDp: Float,
+        val heightDp: Float
+    )
+
+    private val widgetTypefaceCache = mutableMapOf<String, Typeface>()
+
+    fun renderWidgetTextBitmap(
+        context: Context,
+        text: String,
+        fontId: String,
+        fontScale: Float,
+        fontWeightDelta: Int,
+        baseSp: Float,
+        baseWeight: Int,
+        color: Color,
+        maxWidthDp: Float = 240f
+    ): RenderedTextBitmap {
+        val densityScale = 2.5f
+        val safeSp = (baseSp * fontScale.coerceIn(0.85f, 1.25f)).coerceIn(8f, 44f)
+        val targetWeight = (baseWeight + fontWeightDelta).coerceIn(100, 900)
+        val baseTf = widgetTypefaceCache.getOrPut(fontId) {
+            ru.mesh.expressive.ui.theme.typefaceForId(context, fontId) ?: Typeface.DEFAULT
+        }
+        val resolvedTf = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(baseTf, targetWeight, false)
+        } else {
+            baseTf
+        }
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color.toArgb()
+            textSize = safeSp * densityScale
+            typeface = resolvedTf
+            isSubpixelText = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && fontId != ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM) {
+                runCatching { fontVariationSettings = "'wght' $targetWeight" }
+            }
+        }
+        val maxPx = (maxWidthDp * densityScale).coerceAtLeast(32f)
+        val safeText = TextUtils.ellipsize(text, paint, maxPx, TextUtils.TruncateAt.END).toString()
+        val measuredW = paint.measureText(safeText).coerceAtLeast(4f)
+        val fm = paint.fontMetrics
+        val textH = (fm.descent - fm.ascent).coerceAtLeast(8f)
+        val wPx = (measuredW + 4f).toInt().coerceIn(8, 1200)
+        val hPx = (textH + 4f).toInt().coerceIn(8, 400)
+        val bitmap = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawText(safeText, 2f, -fm.ascent + 2f, paint)
+        return RenderedTextBitmap(
+            bitmap = bitmap,
+            widthDp = wPx / densityScale,
+            heightDp = hPx / densityScale
+        )
     }
 }

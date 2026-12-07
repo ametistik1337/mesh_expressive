@@ -149,16 +149,22 @@ private fun ScheduleCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
+            WidgetFontText(
                 text = title,
-                style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                maxLines = 1
+                color = palette.active.onSurface,
+                fontSizeSp = 14f,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                maxWidthDp = 210f
             )
             Spacer(GlanceModifier.height(2.dp))
-            Text(
+            WidgetFontText(
                 text = subtitle,
-                style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                maxLines = 1
+                color = palette.active.onSurfaceVariant,
+                fontSizeSp = 11f,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                maxWidthDp = 210f
             )
         }
     }
@@ -204,22 +210,31 @@ private fun ScheduleWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                     modifier = GlanceModifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (st.isShowingTomorrow) "Завтра" else if (st.currentLesson != null) "Сейчас · ${st.minutesLeft}м" else "Расписание",
-                        style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                    WidgetFontText(
+                        text = if (st.isShowingTomorrow) "Завтра" else if (st.currentLesson != null) "Сейчас · ${WidgetStateReader.formatMinutesCompact(st.minutesLeft)}" else "Расписание",
+                        color = palette.active.primary,
+                        fontSizeSp = 10f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 106f
                     )
-                    Text(
+                    WidgetFontText(
                         text = focus?.subject ?: "Нет уроков",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        color = palette.active.onSurface,
+                        fontSizeSp = 12f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 106f
                     )
                     if (focus != null) {
                         val room = if (snapshot.showRoom) focus.room.takeIf { it.isNotBlank() }?.let { " · к.$it" }.orEmpty() else ""
-                        Text(
+                        WidgetFontText(
                             text = "${focus.startTime}$room",
-                            style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                            maxLines = 1
+                            color = palette.active.onSurfaceVariant,
+                            fontSizeSp = 10f,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            maxWidthDp = 106f
                         )
                     }
                 }
@@ -230,7 +245,7 @@ private fun ScheduleWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.SCHEDULE)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Нет уроков", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 11.sp))
+                    WidgetFontText("Нет уроков", color = palette.active.onSurfaceVariant, fontSizeSp = 11f, maxWidthDp = 160f)
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
@@ -246,22 +261,34 @@ private fun ScheduleWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
+                                WidgetFontText(
                                     text = "${item.lessonNumber}.",
-                                    style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    color = palette.active.primary,
+                                    fontSizeSp = 10f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxWidthDp = 24f
                                 )
                                 Spacer(GlanceModifier.width(4.dp))
-                                Text(
-                                    text = item.subject,
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
+                                Box(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    WidgetFontText(
+                                        text = item.subject,
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        maxWidthDp = 120f
+                                    )
+                                }
                                 Spacer(GlanceModifier.width(4.dp))
                                 val room = if (snapshot.showRoom) item.room.takeIf { it.isNotBlank() }?.let { " · к.$it" }.orEmpty() else ""
-                                Text(
+                                WidgetFontText(
                                     text = "${item.startTime}$room",
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp)
+                                    color = palette.active.onSurfaceVariant,
+                                    fontSizeSp = 10f,
+                                    maxWidthDp = 72f
                                 )
                             }
                         }
@@ -303,33 +330,44 @@ private fun ScheduleWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) 
             ) {
                 Image(provider = ImageProvider(bgBmp), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxSize())
                 Column(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 9.dp)) {
-                    Text(
+                    WidgetFontText(
                         text = if (st.currentLesson != null) "Сейчас" else if (st.isShowingTomorrow) "Завтра" else "Далее",
-                        style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        color = palette.active.primary,
+                        fontSizeSp = 10f,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        maxWidthDp = 106f
                     )
                     Spacer(GlanceModifier.defaultWeight())
                     Column {
-                        Text(
+                        WidgetFontText(
                             text = focus?.subject ?: "Уроки окончены",
-                            style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                            maxLines = 2
+                            color = palette.active.onSurface,
+                            fontSizeSp = 13f,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            maxWidthDp = 106f
                         )
                         if (focus != null) {
                             Spacer(GlanceModifier.height(2.dp))
                             val room = if (snapshot.showRoom) focus.room.takeIf { it.isNotBlank() }?.let { " · к. $it" }.orEmpty() else ""
-                            Text(
+                            WidgetFontText(
                                 text = "${focus.startTime}–${focus.endTime}$room",
-                                style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                                maxLines = 1
+                                color = palette.active.onSurfaceVariant,
+                                fontSizeSp = 10f,
+                                maxLines = 1,
+                                maxWidthDp = 106f
                             )
                         }
                     }
                     Spacer(GlanceModifier.defaultWeight())
-                    Text(
+                    WidgetFontText(
                         text = st.phaseLabel,
-                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp, fontWeight = FontWeight.Medium),
-                        maxLines = 1
+                        color = palette.active.onSurfaceVariant,
+                        fontSizeSp = 10f,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        maxWidthDp = 106f
                     )
                 }
             }
@@ -341,7 +379,7 @@ private fun ScheduleWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.SCHEDULE)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Уроков нет", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 12.sp))
+                    WidgetFontText("Уроков нет", color = palette.active.onSurfaceVariant, fontSizeSp = 12f, maxWidthDp = 160f)
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
@@ -357,22 +395,34 @@ private fun ScheduleWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                                 verticalPadding = 5.dp,
                                 onClick = openAppTabAction(MainTab.SCHEDULE)
                             ) {
-                                Text(
+                                WidgetFontText(
                                     text = "${item.lessonNumber}.",
-                                    style = TextStyle(color = ColorProvider(palette.active.primary), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    color = palette.active.primary,
+                                    fontSizeSp = 11f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxWidthDp = 24f
                                 )
                                 Spacer(GlanceModifier.width(5.dp))
-                                Text(
-                                    text = item.subject,
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
+                                Box(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    WidgetFontText(
+                                        text = item.subject,
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        maxWidthDp = 120f
+                                    )
+                                }
                                 Spacer(GlanceModifier.width(4.dp))
                                 val room = if (snapshot.showRoom) item.room.takeIf { it.isNotBlank() }?.let { " · к.$it" }.orEmpty() else ""
-                                Text(
+                                WidgetFontText(
                                     text = "${item.startTime}$room",
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp)
+                                    color = palette.active.onSurfaceVariant,
+                                    fontSizeSp = 10f,
+                                    maxWidthDp = 72f
                                 )
                             }
                         }
@@ -400,7 +450,7 @@ private fun ScheduleScrollList(snapshot: WidgetSnapshot, palette: WidgetPalette,
             title = if (st.isShowingTomorrow) "Завтра" else "Расписание",
             subtitle = if (compact) null else st.phaseLabel,
             palette = palette,
-            badgeText = if (st.currentLesson != null) "${st.minutesLeft}м" else "${list.size} ур.",
+            badgeText = if (st.currentLesson != null) WidgetStateReader.formatMinutesCompact(st.minutesLeft) else "${list.size} ур.",
             showRefresh = !compact,
             onClick = openAppTabAction(MainTab.SCHEDULE)
         )
@@ -411,9 +461,11 @@ private fun ScheduleScrollList(snapshot: WidgetSnapshot, palette: WidgetPalette,
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(openAppTabAction(MainTab.SCHEDULE)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                WidgetFontText(
                     text = "Уроков нет",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 12.sp)
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 12f,
+                    maxWidthDp = 160f
                 )
             }
         } else {
@@ -430,33 +482,30 @@ private fun ScheduleScrollList(snapshot: WidgetSnapshot, palette: WidgetPalette,
                             verticalPadding = if (compact) 6.dp else 8.dp,
                             onClick = openAppTabAction(MainTab.SCHEDULE)
                         ) {
-                            Text(
+                            WidgetFontText(
                                 text = "${item.lessonNumber}",
-                                style = TextStyle(
-                                    color = ColorProvider(if (isCurrent) palette.active.onPrimaryContainer else palette.active.primary),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                color = if (isCurrent) palette.active.onPrimaryContainer else palette.active.primary,
+                                fontSizeSp = 11f,
+                                fontWeight = FontWeight.Bold,
+                                maxWidthDp = 24f
                             )
                             Spacer(GlanceModifier.width(if (compact) 6.dp else 10.dp))
                             Column(modifier = GlanceModifier.defaultWeight()) {
-                                Text(
+                                WidgetFontText(
                                     text = item.subject,
-                                    style = TextStyle(
-                                        color = ColorProvider(if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurface),
-                                        fontSize = if (compact) 11.sp else 13.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    maxLines = 1
+                                    color = if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurface,
+                                    fontSizeSp = if (compact) 11f else 13f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    maxWidthDp = 170f
                                 )
                                 val room = if (snapshot.showRoom) item.room.takeIf { it.isNotBlank() }?.let { " · к. $it" }.orEmpty() else ""
-                                Text(
+                                WidgetFontText(
                                     text = "${item.startTime}–${item.endTime}$room",
-                                    style = TextStyle(
-                                        color = ColorProvider(if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurfaceVariant),
-                                        fontSize = 10.sp
-                                    ),
-                                    maxLines = 1
+                                    color = if (isCurrent) palette.active.onPrimaryContainer else palette.active.onSurfaceVariant,
+                                    fontSizeSp = 10f,
+                                    maxLines = 1,
+                                    maxWidthDp = 170f
                                 )
                             }
                             val markVal = item.mark

@@ -120,15 +120,20 @@ private fun EventsCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette) {
             }
             Spacer(GlanceModifier.width(8.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
+                WidgetFontText(
                     text = "Посещ. $pct%",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 1
+                    color = palette.active.onSurface,
+                    fontSizeSp = 13f,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
-                Text(
+                WidgetFontText(
                     text = if (evCount > 0) "Событий: $evCount" else "Лента пуста",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                    maxLines = 1
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 10f,
+                    maxLines = 1,
+                    maxWidthDp = 120f
                 )
             }
         }
@@ -155,9 +160,9 @@ private fun EventsWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                 onClick = openAppTabAction(MainTab.ATTENDANCE),
                 modifier = GlanceModifier.width(84.dp).fillMaxHeight()
             ) {
-                Text("Посещ.", style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer.copy(alpha = 0.8f)), fontSize = 9.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText("Посещ.", color = palette.active.onSecondaryContainer.copy(alpha = 0.8f), fontSizeSp = 9f, fontWeight = FontWeight.Bold, maxLines = 1, maxWidthDp = 68f)
                 Spacer(GlanceModifier.defaultWeight())
-                Text("$pct%", style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer), fontSize = 17.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                WidgetFontText("$pct%", color = palette.active.onSecondaryContainer, fontSizeSp = 17f, fontWeight = FontWeight.Bold, maxLines = 1, maxWidthDp = 68f)
             }
             Spacer(GlanceModifier.width(8.dp))
             if (events.isEmpty()) {
@@ -165,7 +170,7 @@ private fun EventsWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.EVENTS_FEED)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Событий пока нет", style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 11.sp))
+                    WidgetFontText("Событий пока нет", color = palette.active.onSurfaceVariant, fontSizeSp = 11f, maxWidthDp = 150f)
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
@@ -180,15 +185,22 @@ private fun EventsWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = formatEventHeadline(ev),
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
+                                Box(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    WidgetFontText(
+                                        text = formatEventHeadline(ev),
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        maxWidthDp = 140f
+                                    )
+                                }
                                 if (ev.formattedTime.isNotBlank()) {
                                     Spacer(GlanceModifier.width(4.dp))
-                                    Text(ev.formattedTime, style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp))
+                                    WidgetFontText(ev.formattedTime, color = palette.active.onSurfaceVariant, fontSizeSp = 10f, maxWidthDp = 48f)
                                 }
                             }
                         }
@@ -219,23 +231,31 @@ private fun EventsWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                     )
                     Box(modifier = GlanceModifier.size(28.dp), contentAlignment = Alignment.Center) {
                         Image(provider = ImageProvider(cookieBmp), contentDescription = null, modifier = GlanceModifier.fillMaxSize())
-                        Text(
+                        WidgetFontText(
                             text = if (rank != null && rank.classRank > 0) "#${rank.classRank}" else "$pct%",
-                            style = TextStyle(color = ColorProvider(palette.active.onTertiary), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            color = palette.active.onTertiary,
+                            fontSizeSp = 10f,
+                            fontWeight = FontWeight.Bold,
+                            maxWidthDp = 26f
                         )
                     }
                     Spacer(GlanceModifier.width(6.dp))
-                    Text(
+                    WidgetFontText(
                         text = "$pct%",
-                        style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        color = palette.active.onSecondaryContainer,
+                        fontSizeSp = 16f,
+                        fontWeight = FontWeight.Bold,
+                        maxWidthDp = 56f
                     )
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 val missed = (snapshot.attendance?.unexcusedAbsences ?: 0) + (snapshot.attendance?.excusedAbsences ?: 0)
-                Text(
+                WidgetFontText(
                     text = "Пропусков: $missed\n${rank?.let { "Класс: ${it.classRank}/${it.totalInClass}" } ?: "Посещаемость"}",
-                    style = TextStyle(color = ColorProvider(palette.active.onSecondaryContainer.copy(alpha = 0.85f)), fontSize = 10.sp),
-                    maxLines = 2
+                    color = palette.active.onSecondaryContainer.copy(alpha = 0.85f),
+                    fontSizeSp = 10f,
+                    maxLines = 2,
+                    maxWidthDp = 90f
                 )
             }
             Spacer(GlanceModifier.width(10.dp))
@@ -244,9 +264,11 @@ private fun EventsWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(openAppTabAction(MainTab.EVENTS_FEED)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    WidgetFontText(
                         text = "Лента событий пуста",
-                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 11.sp)
+                        color = palette.active.onSurfaceVariant,
+                        fontSizeSp = 11f,
+                        maxWidthDp = 150f
                     )
                 }
             } else {
@@ -262,25 +284,32 @@ private fun EventsWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                                 onClick = openAppTabAction(MainTab.EVENTS_FEED)
                             ) {
                                 Column(modifier = GlanceModifier.defaultWeight()) {
-                                    Text(
+                                    WidgetFontText(
                                         text = formatEventHeadline(ev),
-                                        style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                        maxLines = 1
+                                        color = palette.active.onSurface,
+                                        fontSizeSp = 11f,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        maxWidthDp = 140f
                                     )
                                     val sub = formatEventSubline(ev)
                                     if (sub.isNotBlank()) {
-                                        Text(
+                                        WidgetFontText(
                                             text = sub,
-                                            style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 9.5.sp),
-                                            maxLines = 1
+                                            color = palette.active.onSurfaceVariant,
+                                            fontSizeSp = 9.5f,
+                                            maxLines = 1,
+                                            maxWidthDp = 140f
                                         )
                                     }
                                 }
                                 if (ev.formattedTime.isNotBlank()) {
                                     Spacer(GlanceModifier.width(4.dp))
-                                    Text(
+                                    WidgetFontText(
                                         text = ev.formattedTime,
-                                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp)
+                                        color = palette.active.onSurfaceVariant,
+                                        fontSizeSp = 10f,
+                                        maxWidthDp = 48f
                                     )
                                 }
                             }
@@ -318,9 +347,11 @@ private fun EventsScrollList(snapshot: WidgetSnapshot, palette: WidgetPalette, c
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(openAppTabAction(MainTab.EVENTS_FEED)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
+                WidgetFontText(
                     text = "Событий пока нет",
-                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 12.sp)
+                    color = palette.active.onSurfaceVariant,
+                    fontSizeSp = 12f,
+                    maxWidthDp = 160f
                 )
             }
         } else {
@@ -336,25 +367,32 @@ private fun EventsScrollList(snapshot: WidgetSnapshot, palette: WidgetPalette, c
                             onClick = openAppTabAction(MainTab.EVENTS_FEED)
                         ) {
                             Column(modifier = GlanceModifier.defaultWeight()) {
-                                Text(
+                                WidgetFontText(
                                     text = formatEventHeadline(ev),
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurface), fontSize = if (compact) 11.sp else 12.sp, fontWeight = FontWeight.Bold),
-                                    maxLines = 1
+                                    color = palette.active.onSurface,
+                                    fontSizeSp = if (compact) 11f else 12f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    maxWidthDp = 180f
                                 )
                                 val sub = formatEventSubline(ev)
                                 if (sub.isNotBlank()) {
-                                    Text(
+                                    WidgetFontText(
                                         text = sub,
-                                        style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp),
-                                        maxLines = 1
+                                        color = palette.active.onSurfaceVariant,
+                                        fontSizeSp = 10f,
+                                        maxLines = 1,
+                                        maxWidthDp = 180f
                                     )
                                 }
                             }
                             if (ev.formattedTime.isNotBlank()) {
                                 Spacer(GlanceModifier.width(6.dp))
-                                Text(
+                                WidgetFontText(
                                     text = ev.formattedTime,
-                                    style = TextStyle(color = ColorProvider(palette.active.onSurfaceVariant), fontSize = 10.sp)
+                                    color = palette.active.onSurfaceVariant,
+                                    fontSizeSp = 10f,
+                                    maxWidthDp = 48f
                                 )
                             }
                         }
