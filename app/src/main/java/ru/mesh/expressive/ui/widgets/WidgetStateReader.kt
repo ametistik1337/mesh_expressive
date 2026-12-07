@@ -346,7 +346,7 @@ object WidgetStateReader {
     }
 
     private fun filterLessons(list: List<LessonScheduleItem>, hideExtra: Boolean): List<LessonScheduleItem> {
-        return list
+        val processed = list
             .filter { !hideExtra || !it.isExtraActivity }
             .map { item ->
                 val cleanRoom = item.room.trim()
@@ -365,6 +365,12 @@ object WidgetStateReader {
                 if (cleanRoom == item.room) item else item.copy(room = cleanRoom)
             }
             .sortedBy { parseMinutesOfDay(it.startTime) ?: (it.lessonNumber * 60) }
+
+        return if (hideExtra) {
+            processed.mapIndexed { index, item -> item.copy(lessonNumber = index + 1) }
+        } else {
+            processed
+        }
     }
 
     private fun computeGpa(

@@ -691,7 +691,13 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                 } else {
                     emptyList()
                 }
-            val baseLessons = if (hideExtraActivities) rawLessons.filterNot { it.isExtraActivity } else rawLessons
+            val baseLessons = if (hideExtraActivities) {
+                rawLessons
+                    .filterNot { it.isExtraActivity }
+                    .mapIndexed { index, lesson -> lesson.copy(lessonNumber = index + 1) }
+            } else {
+                rawLessons
+            }
             val pairedLessons = if (isCollegeMode) {
                 CollegeScheduleUtils.mergeConsecutiveCollegePairs(baseLessons)
             } else {
