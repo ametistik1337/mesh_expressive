@@ -296,7 +296,10 @@ class CdzSolveViewModel(
      * Попытку здесь и вообще в фоновых/AI-потоках завершать нельзя: это
      * отдельное явное действие пользователя в диалоге подтверждения.
      */
-    suspend fun applyAndSaveAiScriptAnswers(rawScript: String): CdzAiBatchSaveReport {
+    suspend fun applyAndSaveAiScriptAnswers(
+        rawScript: String,
+        targetTasks: List<CdzTask> = tasks,
+    ): CdzAiBatchSaveReport {
         val api = client
         val fiz = fizikonClient
         if (api == null && fiz == null) {
@@ -324,7 +327,7 @@ class CdzSolveViewModel(
             )
         }
 
-        val parsed = parseAiScriptResponse(rawScript, tasks)
+        val parsed = parseAiScriptResponse(rawScript, targetTasks)
         if (parsed.error != null) {
             return CdzAiBatchSaveReport(
                 savedCount = 0,

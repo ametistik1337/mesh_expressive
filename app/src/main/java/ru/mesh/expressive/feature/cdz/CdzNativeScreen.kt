@@ -135,6 +135,32 @@ fun CdzNativeScreen(
     var aiApplyingScript by remember { mutableStateOf(false) }
     var aiReport by remember(viewModel.attemptId) { mutableStateOf<CdzAiBatchSaveReport?>(null) }
     var aiExportFeedback by remember { mutableStateOf<String?>(null) }
+    var aiOnlyUnsolved by remember(viewModel.attemptId) { mutableStateOf(true) }
+    val unsolvedTasks = remember(viewModel.tasks, viewModel.saved, viewModel.draft) {
+        viewModel.tasks.filterNot { viewModel.isDone(it.id) }
+    }
+    val hasPartialProgress = unsolvedTasks.isNotEmpty() && unsolvedTasks.size < viewModel.tasks.size
+    val activeAiTasks = if (hasPartialProgress && aiOnlyUnsolved) unsolvedTasks else viewModel.tasks
+
+    fun refreshAiAssetsFor(targetTasks: List<CdzTask>) {
+        val extracted = collectCdzImages(targetTasks)
+        aiImageCount = extracted.imagesArray.length()
+        aiPreparedAssets = null
+        if (aiImageCount > 0 && !aiPreparingImages) {
+            aiPreparingImages = true
+            coroutineScope.launch {
+                try {
+                    aiPreparedAssets = prepareNativeCdzAiAssets(
+                        context = context,
+                        pageUrl = pageUrl,
+                        tasks = targetTasks,
+                    )
+                } finally {
+                    aiPreparingImages = false
+                }
+            }
+        }
+    }
     val aiEndpoint = remember { viewModel.aiEndpoints.activeReadyEndpoint() }
     val aiRepository = remember { AiRepository() }
     var aiSolving by remember { mutableStateOf(false) }
@@ -148,7 +174,7 @@ fun CdzNativeScreen(
         aiSolving = true
         coroutineScope.launch {
             try {
-                val tasks = viewModel.tasks
+                val tasks = activeAiTasks
                 val extracted = collectCdzImages(tasks)
                 val prompt = buildCdzPromptText(
                     title = title,
@@ -166,7 +192,7 @@ fun CdzNativeScreen(
                 }
                 val answer = aiResult.getOrThrow()
                 aiScriptText = answer
-                val report = viewModel.applyAndSaveAiScriptAnswers(answer)
+                val report = viewModel.applyAndSaveAiScriptAnswers(answer, tasks)
                 aiReport = report
                 aiSheetVisible = true
                 val message = report.fatalError
@@ -217,23 +243,8 @@ fun CdzNativeScreen(
                     onClose = ::requestClose,
                     onCopyForAi = {
                         aiExportFeedback = null
-                        val extracted = collectCdzImages(viewModel.tasks)
-                        aiImageCount = extracted.imagesArray.length()
                         aiSheetVisible = true
-                        if (aiImageCount > 0 && aiPreparedAssets == null && !aiPreparingImages) {
-                            aiPreparingImages = true
-                            coroutineScope.launch {
-                                try {
-                                    aiPreparedAssets = prepareNativeCdzAiAssets(
-                                        context = context,
-                                        pageUrl = pageUrl,
-                                        tasks = viewModel.tasks,
-                                    )
-                                } finally {
-                                    aiPreparingImages = false
-                                }
-                            }
-                        }
+                        refreshAiAssetsFor(activeAiTasks)
                     },
                     onHistory = viewModel::showHistory,
                     onRefresh = viewModel::openChallenge,
@@ -442,6 +453,14 @@ fun CdzNativeScreen(
         CdzAiAssistantSheet(
             visible = aiSheetVisible,
             taskCount = viewModel.tasks.size,
+            unsolvedCount = unsolvedTasks.size,
+            onlyUnsolved = aiOnlyUnsolved,
+            onOnlyUnsolvedChange = { enabled ->
+                aiOnlyUnsolved = enabled
+                aiExportFeedback = null
+                val nextTasks = if (hasPartialProgress && enabled) unsolvedTasks else viewModel.tasks
+                refreshAiAssetsFor(nextTasks)
+            },
                 imageCount = aiImageCount,
                 preparedImagesCount = aiPreparedAssets?.preparedImages?.size ?: 0,
                 preparingImages = aiPreparingImages,
@@ -453,7 +472,7 @@ fun CdzNativeScreen(
                         val status = performCdzAiExport(
                             context = context,
                             title = title,
-                            tasks = viewModel.tasks,
+                            tasks = activeAiTasks,
                             mode = mode,
                             assets = aiPreparedAssets,
                             destination = destination,
@@ -493,7 +512,7 @@ fun CdzNativeScreen(
                     aiReport = null
                     coroutineScope.launch {
                         try {
-                            val res = viewModel.applyAndSaveAiScriptAnswers(aiScriptText)
+                            val res = viewModel.applyAndSaveAiScriptAnswers(aiScriptText, activeAiTasks)
                             aiReport = res
                             if (res.fatalError == null && res.savedCount > 0) {
                                 Toast.makeText(
