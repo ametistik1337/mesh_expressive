@@ -20,6 +20,7 @@ import ru.mesh.expressive.data.local.CookieJarStore
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.remote.CdzReadApi
 import ru.mesh.expressive.data.remote.CdzRefreshPayload
+import ru.mesh.expressive.data.remote.RegionRegistry
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
@@ -210,6 +211,9 @@ class CdzSolveClient private constructor(
         val userId = claims.string("usr")
             .ifBlank { claims.string("sub") }
             .ifBlank { jar["obr_id"].orEmpty() }
+            .ifBlank { sessionManager.personId.takeIf { it > 0L }?.toString().orEmpty() }
+            .ifBlank { sessionManager.studentId.takeIf { it > 0L }?.toString().orEmpty() }
+            .ifBlank { sessionManager.profileId.takeIf { it.isNotBlank() }.orEmpty() }
         val profiles = profilesOf(claims)
         val preferredId = profileIdOverride?.takeIf { it.isNotBlank() }
         val profile = if (preferredId != null) {
@@ -280,8 +284,8 @@ class CdzSolveClient private constructor(
             // GET и JSON-POST идут с application/json, как в MESHFOSS 2.7.3.
             // Для multipart тип с boundary выставляет сам RequestBody.
             if (contentType != null) put("Content-Type", contentType)
-            put("User-Id", current.userId)
-            put("Profile-Id", current.profileId)
+            if (current.userId.isNotBlank()) put("User-Id", current.userId)
+            if (current.profileId.isNotBlank()) put("Profile-Id", current.profileId)
             put("Profile", current.profileJson)
             put("Authorization", "Bearer ${current.token}")
             put("X-Mes-Subsystem", "testw")
@@ -293,10 +297,12 @@ class CdzSolveClient private constructor(
 
     private fun param(name: String): String {
         val query = pageUrl.substringAfter('?', "")
-        return query.split('&')
+        val raw = query.split('&')
             .firstOrNull { it.substringBefore('=') == name }
             ?.substringAfter('=', "")
             .orEmpty()
+        if (raw.isEmpty()) return ""
+        return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
     }
 
     /** Повторяет запрос один раз после переустановки сессии при 401/403/500. */
@@ -341,18 +347,25 @@ class CdzSolveClient private constructor(
                 ?: sessionManager.studentId.takeIf { it > 0L }
                 ?: sessionManager.profileId.toLongOrNull()?.takeIf { it > 0L }
                 ?: jar["obr_id"]?.toLongOrNull()
+                ?: auth?.userId?.toLongOrNull()
                 ?: 0L
-            val actor = JsonObject().apply {
+            val regionCode = RegionRegistry.currentRegion.rgn.takeIf { it > 0 } ?: 77
+            val actorFromUrl = runCatching {
+                URLDecoder.decode(param("actor"), "UTF-8")
+            }.getOrNull()?.trim()?.takeIf { it.startsWith("{") }
+            val actorStr = actorFromUrl ?: JsonObject().apply {
                 addProperty("objectType", "Agent")
-                add("account", JsonObject().apply { addProperty("name", "77:$personId") })
-            }
+                add("account", JsonObject().apply { addProperty("name", "$regionCode:$personId") })
+            }.toString()
+            val regParam = param("registration")
+            val activityIdParam = param("activityId").ifBlank { "$BASE/exam/challenge/$challenge" }
+            val contextParam = param("context")
+            val isCorrupted = challenge.isBlank() || actorStr.isBlank() ||
+                regParam.isBlank() || activityIdParam.isBlank() || contextParam.isBlank()
             val body = JsonObject().apply {
-                addProperty("actorParam", actor.toString())
-                addProperty("registrationParam", param("registration"))
-                addProperty(
-                    "activityIdParam",
-                    param("activityId").ifBlank { "$BASE/exam/challenge/$challenge" }
-                )
+                addProperty("actorParam", actorStr)
+                addProperty("registrationParam", regParam)
+                addProperty("activityIdParam", activityIdParam)
                 addProperty(
                     "resultOverviewUrl",
                     "$BASE/exam/challenge/$challenge/attempt/{attemptId}"
@@ -361,8 +374,8 @@ class CdzSolveClient private constructor(
                     "resultManagementUrl",
                     "$BASE/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
                 )
-                addProperty("context", param("context"))
-                addProperty("contextCorrupted", false)
+                addProperty("context", contextParam)
+                addProperty("contextCorrupted", isCorrupted)
             }.toString()
             val response = withSessionRetry {
                 api.startAttempt(
@@ -372,8 +385,13 @@ class CdzSolveClient private constructor(
                 )
             }
             if (!response.isSuccessful) {
+                val errDetail = runCatching { response.errorBody()?.string() }.getOrNull()
+                    ?.take(180)?.takeIf { it.isNotBlank() }
                 response.errorBody()?.close()
-                throw CdzSolveException("Не удалось начать попытку (HTTP ${response.code()}).")
+                throw CdzSolveException(
+                    "Не удалось начать попытку (HTTP ${response.code()})." +
+                        (errDetail?.let { " $it" } ?: "")
+                )
             }
             JsonParser.parseString(response.body()?.string().orEmpty()).asJsonObject
         }
@@ -399,8 +417,13 @@ class CdzSolveClient private constructor(
                 )
             }
             if (!response.isSuccessful) {
+                val errDetail = runCatching { response.errorBody()?.string() }.getOrNull()
+                    ?.take(180)?.takeIf { it.isNotBlank() }
                 response.errorBody()?.close()
-                throw CdzSolveException("Не удалось сохранить ответ (HTTP ${response.code()}).")
+                throw CdzSolveException(
+                    "Не удалось сохранить ответ (HTTP ${response.code()})." +
+                        (errDetail?.let { " $it" } ?: "")
+                )
             }
             response.body()?.close()
         }
@@ -408,7 +431,7 @@ class CdzSolveClient private constructor(
     suspend fun completeAttempt(challenge: String) = withContext(Dispatchers.IO) {
         refreshSession()
         val body = JsonObject().apply {
-            addProperty("challenge_id", challenge.toIntOrNull() ?: 0)
+            addProperty("challenge_id", challenge.toLongOrNull() ?: 0L)
         }.toString()
         val response = withSessionRetry {
             api.completeAttempt(
@@ -465,8 +488,36 @@ class CdzSolveClient private constructor(
                 api.assignmentsMy(challenge, headers(pageUrl))
             }
             if (!mine.isSuccessful) {
+                val code = mine.code()
                 mine.errorBody()?.close()
-                throw CdzSolveException("Не удалось получить историю (HTTP ${mine.code()}).")
+                if (code == 404 || code == 500) {
+                    val info = runCatching { challengeInfo(challenge) }.getOrNull()
+                    val lastId = info?.get("last_attempt_id")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asString
+                        ?.toLongOrNull() ?: 0L
+                    val count = info?.get("number_of_attempt")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asInt ?: 0
+                    val fallbackAttempts = JsonArray()
+                    if (lastId > 0L) {
+                        val res = runCatching { attemptResult(challenge, lastId) }.getOrNull()
+                        if (res != null) {
+                            fallbackAttempts.add(JsonObject().apply {
+                                addProperty("attempt_id", lastId)
+                                res.get("complete_attempt")?.let { add("complete_attempt", it) }
+                                res.get("result")?.let { add("result", it) }
+                                res.get("percent")?.let { add("percent", it) }
+                            })
+                        }
+                    }
+                    if (fallbackAttempts.size() > 0 || count == 0) {
+                        return@withContext JsonObject().apply {
+                            add("attempts", fallbackAttempts)
+                        }
+                    }
+                }
+                throw CdzSolveException("Не удалось получить историю (HTTP $code).")
             }
             val mineJson = JsonParser.parseString(mine.body()?.string().orEmpty()).asJsonObject
             val contextId = mineJson.get("assignment")

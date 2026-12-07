@@ -1,6 +1,10 @@
 package ru.mesh.expressive.data.ai
 
 import com.google.gson.annotations.SerializedName
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+private val EMBEDDED_HTTP_URL_REGEX = Regex("""https?://[^\s"'`<>,;)]+""", RegexOption.IGNORE_CASE)
+private val KEY_PREFIX_REGEX = Regex("""^(?:base_url|baseUrl|url)\s*[:=]\s*""", RegexOption.IGNORE_CASE)
 
 /**
  * Один OpenAI-совместимый endpoint.
@@ -31,12 +35,22 @@ data class AiEndpointConfig(
 fun normalizeAiBaseUrl(raw: String): String {
     var value = raw.trim()
     if (value.isBlank()) return ""
-    if (!value.startsWith("http://", ignoreCase = true) &&
-        !value.startsWith("https://", ignoreCase = true)
-    ) {
-        value = "https://$value"
+    val embedded = EMBEDDED_HTTP_URL_REGEX.find(value)?.value
+    if (embedded != null) {
+        value = embedded
+    } else {
+        value = value.replace(KEY_PREFIX_REGEX, "")
+            .trim()
+            .trim('"', '\'', '`', ',', ';')
+            .trim()
+        if (value.isBlank()) return ""
+        if (!value.startsWith("http://", ignoreCase = true) &&
+            !value.startsWith("https://", ignoreCase = true)
+        ) {
+            value = "https://$value"
+        }
     }
-    value = value.trimEnd('/')
+    value = value.trimEnd('/', '"', '\'', '`', ',', ';')
     val suffix = when {
         value.endsWith("/chat/completions", ignoreCase = true) -> "/chat/completions"
         value.endsWith("/models", ignoreCase = true) -> "/models"
@@ -44,6 +58,13 @@ fun normalizeAiBaseUrl(raw: String): String {
     }
     if (suffix != null) value = value.dropLast(suffix.length).trimEnd('/')
     return value
+}
+
+fun isValidAiBaseUrl(raw: String): Boolean {
+    val normalized = normalizeAiBaseUrl(raw)
+    if (normalized.isBlank()) return false
+    val parsed = "$normalized/".toHttpUrlOrNull() ?: return false
+    return parsed.host.isNotBlank() && !parsed.host.contains('"') && !parsed.host.contains('=')
 }
 
 fun AiEndpoint.normalized(): AiEndpoint = copy(

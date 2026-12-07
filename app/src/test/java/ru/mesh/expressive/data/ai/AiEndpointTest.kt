@@ -24,6 +24,16 @@ class AiEndpointTest {
             normalizeAiBaseUrl("https://api.example.com/v1/models"),
         )
         assertEquals("", normalizeAiBaseUrl("   "))
+        assertEquals(
+            "https://api.deepseek.com",
+            normalizeAiBaseUrl("base_url=\"https://api.deepseek.com\""),
+        )
+        assertEquals(
+            "https://api.deepseek.com/v1",
+            normalizeAiBaseUrl("  base_url = 'https://api.deepseek.com/v1/chat/completions', "),
+        )
+        assertTrue(isValidAiBaseUrl("base_url=\"https://api.deepseek.com\""))
+        assertFalse(isValidAiBaseUrl("not a url with spaces"))
     }
 
     @Test

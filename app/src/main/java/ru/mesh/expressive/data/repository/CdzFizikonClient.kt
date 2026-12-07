@@ -240,10 +240,17 @@ class CdzFizikonClient private constructor(
         private const val UA = "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
 
         fun isFizikonUrl(url: String): Boolean {
-            val low = url.lowercase(Locale.ROOT)
-            return low.contains("mes-physicon.mos.ru") ||
-                low.contains("/cms/materials/") && low.contains("/launch") ||
-                low.contains("fizikon")
+            fun matches(candidate: String): Boolean {
+                val low = candidate.lowercase(Locale.ROOT)
+                return low.contains("mes-physicon.mos.ru") ||
+                    low.contains("physicon") ||
+                    low.contains("oblakoz") ||
+                    low.contains("fizikon") ||
+                    (low.contains("/cms/materials/") && low.contains("/launch"))
+            }
+            if (matches(url)) return true
+            val derived = CdzSolveClient.derivePageUrl(url)
+            return derived != null && matches(derived)
         }
 
         suspend fun open(

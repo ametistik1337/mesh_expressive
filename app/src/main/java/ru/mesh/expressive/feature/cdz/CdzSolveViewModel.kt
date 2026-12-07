@@ -12,7 +12,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.mesh.expressive.data.ai.AiEndpointStore
@@ -105,6 +108,14 @@ class CdzSolveViewModel(
     val solvedCount: Int get() = tasks.count { isDone(it.id) }
     val hasUnsaved: Boolean get() = tasks.any { isAnswered(it.id) && it.id !in saved }
 
+    var delayedSendStatus by mutableStateOf<String?>(null)
+        private set
+    var autoFinishRemainingSec by mutableLongStateOf(0L)
+        private set
+    var autoFinishActive by mutableStateOf(false)
+        private set
+    private var autoFinishJob: Job? = null
+
     init {
         openChallenge()
     }
@@ -120,10 +131,12 @@ class CdzSolveViewModel(
         viewModelScope.launch {
             busy = true
             try {
+                val derivedPage = CdzSolveClient.derivePageUrl(startUrl)
                 val derivedChallenge = CdzSolveClient.challengeOf(startUrl)
-                    ?: CdzSolveClient.derivePageUrl(startUrl)?.let { CdzSolveClient.challengeOf(it) }
-                if (derivedChallenge == null && CdzFizikonClient.isFizikonUrl(startUrl)) {
-                    val fiz = CdzFizikonClient.open(app, sessionManager, startUrl)
+                    ?: derivedPage?.let { CdzSolveClient.challengeOf(it) }
+                val fizikonTarget = derivedPage ?: startUrl
+                if (derivedChallenge == null && CdzFizikonClient.isFizikonUrl(fizikonTarget)) {
+                    val fiz = CdzFizikonClient.open(app, sessionManager, fizikonTarget)
                     fizikonClient = fiz
                     client = null
                     challenge = "fizikon_${fiz.sessionId}"
@@ -296,7 +309,10 @@ class CdzSolveViewModel(
      * Попытку здесь и вообще в фоновых/AI-потоках завершать нельзя: это
      * отдельное явное действие пользователя в диалоге подтверждения.
      */
-    suspend fun applyAndSaveAiScriptAnswers(rawScript: String): CdzAiBatchSaveReport {
+    suspend fun applyAndSaveAiScriptAnswers(
+        rawScript: String,
+        delayPerTaskSec: Int = 0,
+    ): CdzAiBatchSaveReport {
         val api = client
         val fiz = fizikonClient
         if (api == null && fiz == null) {
@@ -342,7 +358,19 @@ class CdzSolveViewModel(
 
         busy = true
         try {
-            parsed.answersByTaskId.forEach { (taskId, answerJson) ->
+            val entries = parsed.answersByTaskId.entries.toList()
+            val totalToSend = entries.size
+            entries.forEachIndexed { idx, (taskId, answerJson) ->
+                if (delayPerTaskSec > 0) {
+                    val baseSec = if (idx == 0) (delayPerTaskSec / 2).coerceIn(4, 10) else delayPerTaskSec
+                    val jitter = (baseSec * 0.25).toInt().coerceAtLeast(1)
+                    val waitSec = (baseSec + Random.nextInt(-jitter, jitter + 1)).coerceAtLeast(3)
+                    for (rem in waitSec downTo 1) {
+                        delayedSendStatus = "Задание ${idx + 1} из $totalToSend · отправка через ${rem}с"
+                        delay(1000L)
+                    }
+                    delayedSendStatus = "Сохранение ${idx + 1} из $totalToSend..."
+                }
                 updatedDraft[taskId] = answerJson
                 try {
                     if (fiz != null) {
@@ -368,6 +396,7 @@ class CdzSolveViewModel(
             saved = updatedSaved
             persistDraft()
         } finally {
+            delayedSendStatus = null
             busy = false
         }
 
@@ -376,6 +405,63 @@ class CdzSolveViewModel(
             totalAttempted = parsed.answersByTaskId.size,
             warnings = warnings,
         )
+    }
+
+    fun startAutoFinishIn(hours: Int, minutes: Int, seconds: Int) {
+        val totalSec = (hours.coerceAtLeast(0) * 3600L) +
+            (minutes.coerceAtLeast(0) * 60L) +
+            seconds.coerceAtLeast(0).toLong()
+        if (totalSec <= 0L) {
+            message = "Укажите время больше 0 секунд"
+            return
+        }
+        launchAutoFinishCountdown(totalSec)
+    }
+
+    fun startAutoFinishAtTime(hourOfDay: Int, minute: Int, second: Int) {
+        val now = java.util.Calendar.getInstance()
+        val target = (now.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, hourOfDay.coerceIn(0, 23))
+            set(java.util.Calendar.MINUTE, minute.coerceIn(0, 59))
+            set(java.util.Calendar.SECOND, second.coerceIn(0, 59))
+            set(java.util.Calendar.MILLISECOND, 0)
+            if (timeInMillis <= now.timeInMillis) {
+                add(java.util.Calendar.DAY_OF_MONTH, 1)
+            }
+        }
+        val diffSec = ((target.timeInMillis - now.timeInMillis) / 1000L).coerceAtLeast(1L)
+        launchAutoFinishCountdown(diffSec)
+    }
+
+    private fun launchAutoFinishCountdown(totalSec: Long) {
+        autoFinishJob?.cancel()
+        autoFinishRemainingSec = totalSec
+        autoFinishActive = true
+        autoFinishJob = viewModelScope.launch {
+            var rem = totalSec
+            while (rem > 0L) {
+                autoFinishRemainingSec = rem
+                delay(1000L)
+                rem--
+            }
+            autoFinishRemainingSec = 0L
+            autoFinishActive = false
+            if (phase == CdzPhase.Game && !busy) {
+                finishAttempt()
+            }
+        }
+    }
+
+    fun cancelAutoFinish() {
+        autoFinishJob?.cancel()
+        autoFinishJob = null
+        autoFinishRemainingSec = 0L
+        autoFinishActive = false
+    }
+
+    override fun onCleared() {
+        autoFinishJob?.cancel()
+        super.onCleared()
     }
 
     fun showHistory() {

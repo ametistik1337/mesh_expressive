@@ -531,7 +531,19 @@ private fun convertTaskAnswer(
                 .put("@answer_type", task.type)
                 .put("number", text) to null
         }
-        task.type == "answer/string" || task.type == "answer/string/multiple" -> {
+        task.type == "answer/string" -> {
+            val text = when (raw) {
+                is JSONArray -> (0 until raw.length()).firstNotNullOfOrNull {
+                    raw.opt(it)?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() }
+                }
+                else -> rawToString(raw).trim().takeIf { it.isNotEmpty() }
+            } ?: return null to "Задание $taskNum: пустой строковый ответ"
+            JSONObject()
+                .put("@answer_type", task.type)
+                .put("string", JSONArray().put(text))
+                .put("caseSensitive", false) to null
+        }
+        task.type == "answer/string/multiple" -> {
             val strings = when (raw) {
                 is JSONArray -> (0 until raw.length()).mapNotNull {
                     raw.opt(it)?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() }
@@ -539,16 +551,21 @@ private fun convertTaskAnswer(
                 else -> listOfNotNull(rawToString(raw).trim().takeIf { it.isNotEmpty() })
             }
             if (strings.isEmpty()) return null to "Задание $taskNum: пустой строковый ответ"
-            val arr = JSONArray()
-            if (task.type == "answer/string/multiple") {
-                strings.forEach { arr.put(it) }
-            } else {
-                arr.put(strings.first())
+            val answersArr = JSONArray()
+            strings.forEachIndexed { idx, s ->
+                answersArr.put(
+                    JSONObject()
+                        .put("id", java.util.UUID.randomUUID().toString())
+                        .put("strings", JSONArray().put(s))
+                        .put("num", idx)
+                        .put("group", 0)
+                )
             }
             JSONObject()
                 .put("@answer_type", task.type)
-                .put("string", arr)
-                .put("caseSensitive", false) to null
+                .put("answers", answersArr)
+                .put("case_sensitive", false)
+                .put("with_order", false) to null
         }
         task.type == "answer/order" -> {
             val items = toItemList(raw)

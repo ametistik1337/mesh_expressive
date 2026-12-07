@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.ai.AiEndpoint
 import ru.mesh.expressive.data.ai.AiEndpointConfig
 import ru.mesh.expressive.data.ai.isReady
+import ru.mesh.expressive.data.ai.isValidAiBaseUrl
 import ru.mesh.expressive.data.ai.normalizeAiBaseUrl
 import ru.mesh.expressive.data.repository.AiRepository
 import ru.mesh.expressive.ui.theme.PillShape
@@ -237,10 +238,11 @@ internal fun AiEndpointEditorDialog(
     val scope = rememberCoroutineScope()
 
     val normalizedBase = normalizeAiBaseUrl(baseUrl)
-    val canSave = name.isNotBlank() && normalizedBase.isNotBlank() && model.isNotBlank()
+    val baseUrlValid = isValidAiBaseUrl(baseUrl)
+    val canSave = name.isNotBlank() && baseUrlValid && model.isNotBlank()
 
     fun loadModels() {
-        if (loadingModels || normalizedBase.isBlank()) return
+        if (loadingModels || !baseUrlValid) return
         loadingModels = true
         modelsError = null
         scope.launch {
@@ -309,6 +311,12 @@ internal fun AiEndpointEditorDialog(
                     onValueChange = { baseUrl = it },
                     label = { Text("Base URL") },
                     placeholder = { Text("https://api.example.com/v1") },
+                    isError = baseUrl.isNotBlank() && !baseUrlValid,
+                    supportingText = if (baseUrl.isNotBlank() && !baseUrlValid) {
+                        { Text("Укажите корректный адрес, например https://api.deepseek.com/v1") }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),

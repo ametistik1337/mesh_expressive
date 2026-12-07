@@ -297,24 +297,37 @@ private fun TextAnswer(
                 .put("@answer_type", task.type)
                 .put("string", next)
                 .put("files", JSONArray())
-            "answer/number", "answer/number/interval" -> JSONObject()
-                .put("@answer_type", task.type)
-                .put(
-                    "number",
-                    if (task.type == "answer/number") {
-                        // API ждёт массив чисел: number:[42], а не number:["42"].
-                        val number = next.toDoubleOrNull()
-                        JSONArray().put(
-                            when {
-                                number == null -> next
-                                number % 1.0 == 0.0 -> number.toLong()
-                                else -> number
-                            }
-                        )
-                    } else {
-                        next
+            "answer/number", "answer/number/interval" -> {
+                if (task.type == "answer/number") {
+                    val normalized = next.trim().replace(',', '.').replace(" ", "").replace("\u00A0", "")
+                    val number = normalized.toDoubleOrNull()
+                    if (number == null || !number.isFinite()) {
+                        onChanged(JSONObject())
+                        return
                     }
-                )
+                    // API ждёт массив чисел: number:[42], а не строку.
+                    val outNum: Any = if (number % 1.0 == 0.0) number.toLong() else number
+                    JSONObject()
+                        .put("@answer_type", task.type)
+                        .put("number", JSONArray().put(outNum))
+                } else {
+                    JSONObject()
+                        .put("@answer_type", task.type)
+                        .put("number", next)
+                }
+            }
+            "answer/string/multiple" -> {
+                val ansObj = JSONObject()
+                    .put("id", java.util.UUID.randomUUID().toString())
+                    .put("strings", JSONArray().put(next))
+                    .put("num", 0)
+                    .put("group", 0)
+                JSONObject()
+                    .put("@answer_type", task.type)
+                    .put("answers", JSONArray().put(ansObj))
+                    .put("case_sensitive", false)
+                    .put("with_order", false)
+            }
             else -> JSONObject()
                 .put("@answer_type", task.type)
                 .put("string", JSONArray().put(next))
@@ -999,8 +1012,8 @@ private fun GroupsAnswer(
 @Composable
 private fun UnsupportedAnswer(
     task: CdzTask,
-    answer: JSONObject,
-    onChanged: (JSONObject) -> Unit,
+    @Suppress("UNUSED_PARAMETER") answer: JSONObject,
+    @Suppress("UNUSED_PARAMETER") onChanged: (JSONObject) -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -1031,80 +1044,19 @@ private fun UnsupportedAnswer(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Нестандартный тип задания",
+                    text = "Неподдерживаемый интерактивный тип",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Формат «${task.type}» поддерживается через текстовый ввод.",
+                    text = "Формат «${task.type}» нельзя отправить как текст — откройте задание во встроенном браузере.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
     }
-
-    var value by remember(task.id) { mutableStateOf(textAnswer(answer)) }
-
-    LaunchedEffect(answer) {
-        val next = textAnswer(answer)
-        if (next.isNotBlank() && value.trim() != next.trim()) value = next
-    }
-
-    fun emitFallback(next: String) {
-        if (next.isBlank()) {
-            onChanged(JSONObject())
-        } else {
-            onChanged(
-                JSONObject()
-                    .put("@answer_type", task.type)
-                    .put("string", JSONArray().put(next.trim()))
-            )
-        }
-    }
-
-    TextField(
-        value = value,
-        onValueChange = { next ->
-            value = next
-            emitFallback(next)
-        },
-        label = { Text("Ваш ответ") },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Rounded.ShortText,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingIcon = if (value.isNotEmpty()) {
-            {
-                IconButton(
-                    onClick = {
-                        value = ""
-                        emitFallback("")
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Очистить ответ",
-                    )
-                }
-            }
-        } else {
-            null
-        },
-        shape = RoundedCornerShape(16.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 @Composable
