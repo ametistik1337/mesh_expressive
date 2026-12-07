@@ -245,8 +245,7 @@ class CdzFizikonClient private constructor(
                 return low.contains("mes-physicon.mos.ru") ||
                     low.contains("physicon") ||
                     low.contains("oblakoz") ||
-                    low.contains("fizikon") ||
-                    (low.contains("/cms/materials/") && low.contains("/launch"))
+                    low.contains("fizikon")
             }
             if (matches(url)) return true
             val derived = CdzSolveClient.derivePageUrl(url)
