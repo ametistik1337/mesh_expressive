@@ -94,11 +94,20 @@ object MarksNotificationManager {
             // Для частых интервалов (1-14 мин) используем только AlarmManager
             runCatching { scheduler?.cancel(JOB_ID) }
             runCatching {
-                alarmMgr?.setAndAllowWhileIdle(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + intervalMs,
-                    alarmIntent
-                )
+                val triggerAt = SystemClock.elapsedRealtime() + intervalMs
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmMgr?.canScheduleExactAlarms() == true) {
+                    alarmMgr.setExactAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        alarmIntent
+                    )
+                } else {
+                    alarmMgr?.setAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        alarmIntent
+                    )
+                }
             }
         } else {
             // Для 15+ мин используем только JobScheduler, чтобы не дублировать вызовы
@@ -156,18 +165,33 @@ object MarksNotificationManager {
                 .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
                 .build()
-            val req = Request.Builder()
-                .url("${region.apiSchoolUrl.trimEnd('/')}/api/family/mobile/v1/notifications/search?student_id=$studentId")
-                .get()
-                .addHeader("Authorization", "Bearer $token")
-                .addHeader("Auth-Token", token)
-                .addHeader("Profile-Id", profileId)
-                .addHeader("X-Mes-Subsystem", "familymp")
-                .build()
 
-            val resp = client.newCall(req).execute()
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful || body.isBlank()) return
+            fun executeSearch(authToken: String): Pair<Int, String> {
+                val req = Request.Builder()
+                    .url("${region.apiSchoolUrl.trimEnd('/')}/api/family/mobile/v1/notifications/search?student_id=$studentId")
+                    .get()
+                    .addHeader("Authorization", "Bearer $authToken")
+                    .addHeader("Auth-Token", authToken)
+                    .addHeader("Profile-Id", profileId)
+                    .addHeader("X-Mes-Subsystem", "familymp")
+                    .build()
+                return client.newCall(req).execute().use { resp ->
+                    resp.code to resp.body?.string().orEmpty()
+                }
+            }
+
+            var (code, body) = executeSearch(token)
+            if (code == 401) {
+                val refreshed = kotlinx.coroutines.runBlocking {
+                    ru.mesh.expressive.data.remote.OAuthManager(sessionManager, client).refreshTokens()
+                }.getOrNull()
+                if (!refreshed.isNullOrBlank()) {
+                    val retried = executeSearch(refreshed)
+                    code = retried.first
+                    body = retried.second
+                }
+            }
+            if (code !in 200..299 || body.isBlank()) return
 
             val parsed = JsonParser.parseString(body)
             val arr = when {

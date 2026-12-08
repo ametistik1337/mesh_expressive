@@ -142,14 +142,28 @@ object WidgetUpdateManager {
         val snapshot = WidgetStateReader.read(appContext, nowMs)
         val tickMs = (SessionManager(appContext).widgetTickIntervalSec.coerceIn(30, 300)) * 1000L
         val intervalMs = when {
-            snapshot.schedule.currentLesson != null -> tickMs
-            snapshot.schedule.isBreak -> tickMs
+            snapshot.schedule.currentLesson != null -> {
+                val endMs = parseTodayTimeMs(snapshot.schedule.currentLesson.endTime, nowMs)
+                val untilEnd = if (endMs != null && endMs > nowMs) {
+                    (endMs - nowMs + 1_500L).coerceAtLeast(15_000L)
+                } else tickMs
+                minOf(tickMs, untilEnd)
+            }
+            snapshot.schedule.isBreak -> {
+                val nextStartMs = snapshot.schedule.nextLesson
+                    ?.takeIf { !snapshot.schedule.isShowingTomorrow }
+                    ?.let { parseTodayTimeMs(it.startTime, nowMs) }
+                val untilNext = if (nextStartMs != null && nextStartMs > nowMs) {
+                    (nextStartMs - nowMs + 1_500L).coerceAtLeast(15_000L)
+                } else tickMs
+                minOf(tickMs, untilNext)
+            }
             else -> {
                 val nextStartMs = snapshot.schedule.nextLesson
                     ?.takeIf { !snapshot.schedule.isShowingTomorrow }
                     ?.let { parseTodayTimeMs(it.startTime, nowMs) }
                 val untilNext = if (nextStartMs != null && nextStartMs > nowMs) {
-                    (nextStartMs - nowMs).coerceAtLeast(30_000L)
+                    (nextStartMs - nowMs + 1_500L).coerceAtLeast(30_000L)
                 } else {
                     15 * 60_000L
                 }

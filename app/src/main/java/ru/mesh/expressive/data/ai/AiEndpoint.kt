@@ -59,8 +59,9 @@ fun normalizeAiBaseUrl(raw: String): String {
         else -> null
     }
     if (suffix != null) value = value.dropLast(suffix.length).trimEnd('/')
-    val parsed = "$value/".toHttpUrlOrNull() ?: return ""
-    if (parsed.host.isBlank() || parsed.host.contains('"') || parsed.host.contains('=')) return ""
+    val withoutScheme = value.substringAfter("://", value)
+    val hostPart = withoutScheme.substringBefore('/')
+    if (hostPart.isBlank() || hostPart.contains('=')) return ""
     return value
 }
 

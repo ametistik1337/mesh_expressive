@@ -162,9 +162,12 @@ class CdzResultRepository(
         if (token.isNullOrBlank()) {
             jar.remove("Session-Id-External")
             jar.remove("Session-Eom-Profile")
+            val region = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion
             val boot = CdzSessionBootstrap.bootstrap(
                 cookies = jar,
-                client = httpClient
+                client = httpClient,
+                schoolBaseUrl = region.authBaseUrl.ifBlank { "https://school.mos.ru" }.trimEnd('/'),
+                rgn = region.rgn.takeIf { it > 0 }?.toString() ?: "77"
             )
             if (boot != null) {
                 jar.putAll(boot.cookies)
