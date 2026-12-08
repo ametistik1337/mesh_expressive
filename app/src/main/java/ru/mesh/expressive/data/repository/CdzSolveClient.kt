@@ -26,7 +26,9 @@ import java.net.URLEncoder
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-class CdzSolveException(message: String) : Exception(message)
+open class CdzSolveException(message: String) : Exception(message)
+
+class CdzEomAuthRequiredException(message: String) : CdzSolveException(message)
 
 /**
  * Клиент нативного решения ЦДЗ (`uchebnik.mos.ru`) — порт MESHFOSS
@@ -99,9 +101,19 @@ class CdzSolveClient private constructor(
                     .addHeader("client-type", "diary-mobile")
                     .addHeader("x-mes-role", "student")
                     .build()
-                ru.mesh.expressive.data.remote.MeshNetworkClient.noRedirectOkHttpClient.newCall(req).execute().use { resp ->
+                val http = ru.mesh.expressive.data.remote.MeshNetworkClient.noRedirectOkHttpClient
+                val direct = http.newCall(req).execute().use { resp ->
                     val loc = resp.header("Location")?.trim()
                     if (!loc.isNullOrBlank() && challengeOf(loc) != null) loc else null
+                }
+                if (direct != null) return@runCatching direct
+                if (!startUrl.contains("/v1/launch", ignoreCase = true)) return@runCatching null
+                val urlEndpoint = startUrl.replace("/v1/launch", "/v1/url", ignoreCase = true)
+                val urlReq = req.newBuilder().url(urlEndpoint).build()
+                http.newCall(urlReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val target = resp.body?.string()?.trim().orEmpty()
+                    if (target.startsWith("http") && challengeOf(target) != null) target else null
                 }
             }.getOrNull()
         }
@@ -165,15 +177,13 @@ class CdzSolveClient private constructor(
 
     suspend fun ensureSession(): Boolean = withContext(Dispatchers.IO) {
         if (auth != null) return@withContext true
+        jar.putAll(CookieJarStore.collect(appContext, sessionManager))
         if (jar.isEmpty()) {
-            jar.putAll(CookieJarStore.collect(appContext, sessionManager))
-        }
-        if (jar.isEmpty()) {
-            throw CdzSolveException("Нет cookie-сессии МЭШ. Войдите заново через QR или cookie.")
+            throw CdzEomAuthRequiredException("Нет сессии Библиотеки МЭШ (uchebnik.mos.ru). Войдите для прохождения ЦДЗ.")
         }
         auth = establishSession(pageUrl) ?: auth
         if (auth == null) {
-            throw CdzSolveException("Не удалось обновить сессию uchebnik.mos.ru.")
+            throw CdzEomAuthRequiredException("Требуется авторизация в Библиотеке МЭШ (uchebnik.mos.ru).")
         }
         persistCookies()
         true
@@ -187,9 +197,7 @@ class CdzSolveClient private constructor(
      * 500, а не 401, и автоматический retry не срабатывает.
      */
     suspend fun refreshSession(): Boolean = withContext(Dispatchers.IO) {
-        if (jar.isEmpty()) {
-            jar.putAll(CookieJarStore.collect(appContext, sessionManager))
-        }
+        jar.putAll(CookieJarStore.collect(appContext, sessionManager))
         if (jar.isEmpty()) return@withContext false
         auth = establishSession(pageUrl) ?: auth
         persistCookies()
@@ -250,15 +258,8 @@ class CdzSolveClient private constructor(
             }
         }
 
-        val token: String? = eomToken
-            ?: jar["aupd_token"]?.takeIf { it.isNotBlank() }
-            ?: sessionManager.authToken
-                ?.removePrefix("Bearer ")
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-
         persistCookies()
-        val accessToken = token?.takeIf { it.isNotBlank() } ?: return null
+        val accessToken = eomToken?.takeIf { it.isNotBlank() } ?: return null
         val claims = claimsOf(accessToken)
         val userId = claims.string("usr")
             .ifBlank { claims.string("sub") }
@@ -281,14 +282,7 @@ class CdzSolveClient private constructor(
             sessionManager.studentId.takeIf { it > 0L }?.toString()
                 ?: sessionManager.profileId
         }
-        val profileJson = if (profile != null && profile.string("id").isNotBlank()) {
-            profile.toString()
-        } else {
-            JsonObject().apply {
-                addProperty("id", profileId)
-                addProperty("type", "student")
-            }.toString()
-        }
+        val profileJson = CdzSessionBootstrap.profileHeaderJson(profile, profileId)
         return SessionAuth(
             token = accessToken,
             userId = userId,
@@ -363,19 +357,27 @@ class CdzSolveClient private constructor(
         return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
     }
 
-    /** Повторяет запрос один раз после переустановки сессии при 401/403/500. */
+    /** Повторяет запрос один раз после переустановки сессии при 401/403. */
     private suspend fun <T> withSessionRetry(
         call: suspend () -> retrofit2.Response<T>
     ): retrofit2.Response<T> {
         ensureSession()
         var response = call()
-        if (response.code() == 401 || response.code() == 403 || response.code() == 500) {
-            response.errorBody()?.close()
-            auth = null
-            jar.remove("Session-Id-External")
-            jar.remove("Session-Eom-Profile")
-            ensureSession()
-            response = call()
+        when (response.code()) {
+            401, 403 -> {
+                response.errorBody()?.close()
+                auth = null
+                jar.remove("Session-Id-External")
+                jar.remove("Session-Eom-Profile")
+                ensureSession()
+                response = call()
+            }
+            500 -> {
+                if (refreshSession()) {
+                    response.errorBody()?.close()
+                    response = call()
+                }
+            }
         }
         persistCookies()
         return response
@@ -385,6 +387,10 @@ class CdzSolveClient private constructor(
         withContext(Dispatchers.IO) {
             val response = withSessionRetry {
                 api.challengeInfo(challenge, headers(pageUrl))
+            }
+            if (response.code() == 401 || response.code() == 403) {
+                response.errorBody()?.close()
+                throw CdzEomAuthRequiredException("Сессия Библиотеки МЭШ истекла (HTTP ${response.code()}).")
             }
             // MESHFOSS 2.7.3 не считает ошибку info фатальной: сервер иногда
             // отвечает 500 на метаданные, но сама попытка стартует нормально.
@@ -417,9 +423,7 @@ class CdzSolveClient private constructor(
                     ?: auth?.userId?.toLongOrNull()
                     ?: 0L
                 val regionCode = RegionRegistry.currentRegion.rgn.takeIf { it > 0 } ?: 77
-                val actorFromUrl = runCatching {
-                    URLDecoder.decode(rawActor, "UTF-8")
-                }.getOrNull()?.trim()?.takeIf { it.startsWith("{") }
+                val actorFromUrl = rawActor.trim().takeIf { it.startsWith("{") }
                 val actorStr = actorFromUrl ?: JsonObject().apply {
                     addProperty("objectType", "Agent")
                     add("account", JsonObject().apply { addProperty("name", "$regionCode:$personId") })
@@ -449,8 +453,8 @@ class CdzSolveClient private constructor(
             var response = withSessionRetry {
                 api.startAttempt(
                     challenge = challenge,
-                    headers = headers(pageUrl, contentType = if (lrsBody != null) "application/json" else null),
-                    body = lrsBody ?: emptyBody
+                    headers = headers(pageUrl, contentType = "application/json"),
+                    body = lrsBody ?: "".toRequestBody("application/json".toMediaType())
                 )
             }
             if (!response.isSuccessful && lrsBody != null && (response.code() == 422 || response.code() == 500)) {
@@ -472,6 +476,10 @@ class CdzSolveClient private constructor(
                         body = "{}".toRequestBody("application/json".toMediaType())
                     )
                 }
+            }
+            if (response.code() == 401 || response.code() == 403) {
+                response.errorBody()?.close()
+                throw CdzEomAuthRequiredException("Требуется повторная авторизация в Библиотеке МЭШ (HTTP ${response.code()}).")
             }
             if (!response.isSuccessful) {
                 val errDetail = runCatching { response.errorBody()?.string() }.getOrNull()

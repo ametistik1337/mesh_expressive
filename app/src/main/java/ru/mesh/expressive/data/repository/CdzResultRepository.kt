@@ -114,7 +114,7 @@ class CdzResultRepository(
             headers = headers(auth, resultUrl, jar)
         )
 
-        if (response.code() == 401 || response.code() == 403 || response.code() == 500) {
+        if (response.code() == 401 || response.code() == 403) {
             response.errorBody()?.close()
             jar.remove("Session-Id-External")
             jar.remove("Session-Eom-Profile")
@@ -203,11 +203,7 @@ class CdzResultRepository(
                 ?: profiles.firstOrNull()
         }
         val profileId = preferredId ?: profile?.string("id").orEmpty()
-        val profileJson = profile?.toString()
-            ?: JsonObject().apply {
-                addProperty("id", profileId)
-                addProperty("type", "student")
-            }.toString()
+        val profileJson = CdzSessionBootstrap.profileHeaderJson(profile, profileId)
         return SessionAuth(
             token = accessToken,
             userId = userId,

@@ -1,5 +1,6 @@
 package ru.mesh.expressive.data.local
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,19 +32,39 @@ object CdzSessionBootstrap {
 
     internal data class Result(val token: String?, val cookies: Map<String, String>)
 
+    fun libraryOAuthEntryUrl(
+        rgn: String = RGN,
+        role: String = "2:1",
+        backUrl: String = "/exam/"
+    ): String {
+        val regionCode = rgn.ifBlank { RGN }
+        val normalizedRole = role.ifBlank { "2:1" }
+        return "$BASE/authenticate?" + query(
+            "backurl" to backUrl.ifBlank { "/exam/" },
+            "role" to normalizedRole,
+            "rgn" to regionCode
+        )
+    }
+
     internal fun authorizeUrl(
         state: String,
         schoolBaseUrl: String = SCHOOL,
-        rgn: String = RGN
+        rgn: String = RGN,
+        role: String = ROLE
     ): String {
         val school = schoolBaseUrl.trimEnd('/').ifBlank { SCHOOL }
         val regionCode = rgn.ifBlank { RGN }
+        val isMoscow = regionCode == RGN &&
+            runCatching { URI(school).host.orEmpty() }
+                .getOrDefault("")
+                .contains("school.mos.ru", ignoreCase = true)
+        val oauthPath = if (isMoscow) "/v1/oauth/sudir/authorize" else "/v1/oauth/authorize"
         val redirect = "$BASE/authenticate?" + query(
             "backurl" to "/exam/",
-            "role" to ROLE,
+            "role" to role.ifBlank { ROLE },
             "rgn" to regionCode
         )
-        return "$school/v1/oauth/sudir/authorize?" + query(
+        return "$school$oauthPath?" + query(
             "client_id" to "library",
             "scope" to SCOPE,
             "response_type" to "code",
@@ -56,14 +77,18 @@ object CdzSessionBootstrap {
     internal fun callbackUrl(
         state: String,
         code: String,
-        rgn: String = RGN
-    ): String =
-        "$BASE/acl/api/session/callback?" + query(
+        rgn: String = RGN,
+        role: String = ROLE,
+        v2: Boolean = true
+    ): String {
+        val path = if (v2) "/acl/api/session/v2/callback" else "/acl/api/session/callback"
+        return "$BASE$path?" + query(
             "state" to state,
             "code" to code,
             "rgn" to rgn.ifBlank { RGN },
-            "aupd_current_role" to ROLE
+            "aupd_current_role" to role.ifBlank { ROLE }
         )
+    }
 
     internal fun metaRefreshUrl(html: String): String? {
         val head = Regex(
@@ -127,12 +152,20 @@ object CdzSessionBootstrap {
         val freshState = callbackState ?: return@withContext null
         if (freshState != state) return@withContext null
 
-        val callback = get(
+        var callback = get(
             client,
-            callbackUrl(freshState, freshCode, rgn = rgn),
+            callbackUrl(freshState, freshCode, rgn = rgn, v2 = true),
             cookies,
             "application/json, text/plain, */*"
         )
+        if (callback.status == 404 || callback.status == 405) {
+            callback = get(
+                client,
+                callbackUrl(freshState, freshCode, rgn = rgn, v2 = false),
+                cookies,
+                "application/json, text/plain, */*"
+            )
+        }
         if (callback.status !in 200..299) return@withContext null
 
         val body = callback.body.trim()
@@ -212,4 +245,25 @@ object CdzSessionBootstrap {
 
     private fun looksLikeJwt(value: String): Boolean =
         value.count { it == '.' } == 2 && value.length > 40
+
+    internal fun profileHeaderJson(profile: JsonObject?, fallbackProfileId: String): String {
+        val obj = JsonObject()
+        val rawId = profile?.get("id")
+        when {
+            rawId != null && rawId.isJsonPrimitive && !rawId.asJsonPrimitive.asString.isNullOrBlank() ->
+                obj.add("id", rawId)
+            fallbackProfileId.isNotBlank() ->
+                fallbackProfileId.toLongOrNull()?.let { obj.addProperty("id", it) }
+                    ?: obj.addProperty("id", fallbackProfileId)
+        }
+        val type = runCatching {
+            if (profile != null && profile.has("type") && !profile.get("type").isJsonNull) {
+                profile.get("type").asString
+            } else {
+                null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: ROLE
+        obj.addProperty("type", type)
+        return obj.toString()
+    }
 }

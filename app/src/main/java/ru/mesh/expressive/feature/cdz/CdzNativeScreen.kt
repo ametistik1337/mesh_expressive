@@ -2,8 +2,15 @@
 
 package ru.mesh.expressive.feature.cdz
 
+import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -63,6 +70,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -74,6 +83,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,8 +105,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ru.mesh.expressive.data.local.CdzCookieJar
+import ru.mesh.expressive.data.local.CookieJarStore
 import ru.mesh.expressive.data.repository.AiRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.ui.components.AiCopyTasksIcon
@@ -132,7 +148,14 @@ fun CdzNativeScreen(
     var confirmFinish by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmStart by remember { mutableStateOf(false) }
+    var eomAuthVisible by remember { mutableStateOf(false) }
     var timerDialogVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel.requiresEomAuth) {
+        if (viewModel.requiresEomAuth) {
+            eomAuthVisible = true
+        }
+    }
     var aiSheetVisible by remember { mutableStateOf(false) }
     var aiPreparedAssets by remember(viewModel.attemptId) { mutableStateOf<CdzAiPreparedState?>(null) }
     var aiPreparingImages by remember { mutableStateOf(false) }
@@ -322,11 +345,14 @@ fun CdzNativeScreen(
                     when (phase) {
                         CdzPhase.Loading -> LoadingPanel(
                             error = viewModel.error,
+                            requiresEomAuth = viewModel.requiresEomAuth,
+                            onAuthenticateEom = { eomAuthVisible = true },
                             onRetry = viewModel::openChallenge,
                             onOpenInBrowser = onOpenInBrowser,
                         )
                         CdzPhase.Choice -> ChoicePanel(
                             viewModel = viewModel,
+                            onAuthenticateEom = { eomAuthVisible = true },
                             onContinue = viewModel::beginAttempt,
                             onStart = { confirmStart = true },
                             onHistory = viewModel::showHistory,
@@ -596,6 +622,24 @@ fun CdzNativeScreen(
                 },
             report = aiReport,
             onDismiss = { aiSheetVisible = false },
+        )
+    }
+
+    if (eomAuthVisible) {
+        CdzEomAuthDialog(
+            entryUrl = viewModel.eomAuthEntryUrl,
+            seedCookies = viewModel::seedEomWebViewCookies,
+            onCompleted = {
+                eomAuthVisible = false
+                viewModel.onEomAuthCompleted()
+            },
+            onOpenInBrowser = onOpenInBrowser?.let { openInBrowser ->
+                {
+                    eomAuthVisible = false
+                    openInBrowser()
+                }
+            },
+            onDismiss = { eomAuthVisible = false },
         )
     }
 
@@ -894,6 +938,8 @@ private fun historyScore(value: Double): String =
 @Composable
 private fun LoadingPanel(
     error: String?,
+    requiresEomAuth: Boolean = false,
+    onAuthenticateEom: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onOpenInBrowser: (() -> Unit)?,
 ) {
@@ -940,14 +986,35 @@ private fun LoadingPanel(
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                     )
-                    Button(
-                        onClick = onRetry,
-                        shape = PillShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                    ) {
-                        Text("Повторить", fontWeight = FontWeight.SemiBold)
+                    if (requiresEomAuth && onAuthenticateEom != null) {
+                        Button(
+                            onClick = onAuthenticateEom,
+                            shape = PillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                        ) {
+                            Text("Войти и открыть ЦДЗ", fontWeight = FontWeight.SemiBold)
+                        }
+                        FilledTonalButton(
+                            onClick = onRetry,
+                            shape = PillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        ) {
+                            Text("Повторить", fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        Button(
+                            onClick = onRetry,
+                            shape = PillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                        ) {
+                            Text("Повторить", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     if (onOpenInBrowser != null) {
                         FilledTonalButton(
@@ -969,6 +1036,7 @@ private fun LoadingPanel(
 @Composable
 private fun ChoicePanel(
     viewModel: CdzSolveViewModel,
+    onAuthenticateEom: (() -> Unit)? = null,
     onContinue: () -> Unit,
     onStart: () -> Unit,
     onHistory: () -> Unit,
@@ -979,6 +1047,8 @@ private fun ChoicePanel(
         hasLastAttempt = viewModel.lastAttemptId != null,
         busy = viewModel.busy,
         error = viewModel.error,
+        requiresEomAuth = viewModel.requiresEomAuth,
+        onAuthenticateEom = onAuthenticateEom,
         onContinue = onContinue,
         onStart = onStart,
         onHistory = onHistory,
@@ -993,6 +1063,8 @@ internal fun CdzChoicePanelContent(
     hasLastAttempt: Boolean,
     busy: Boolean,
     error: String?,
+    requiresEomAuth: Boolean = false,
+    onAuthenticateEom: (() -> Unit)? = null,
     onContinue: () -> Unit,
     onStart: () -> Unit,
     onHistory: () -> Unit,
@@ -1154,6 +1226,11 @@ internal fun CdzChoicePanelContent(
                 ) {
                     Text(errorMessage, color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (requiresEomAuth && onAuthenticateEom != null) {
+                            Button(onClick = onAuthenticateEom, shape = PillShape) {
+                                Text("Войти")
+                            }
+                        }
                         TextButton(onClick = onRetry) {
                             Text("Повторить")
                         }
@@ -1823,6 +1900,153 @@ private fun NavArrow(
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
             )
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun CdzEomAuthDialog(
+    entryUrl: String,
+    seedCookies: () -> Unit,
+    onCompleted: () -> Unit,
+    onOpenInBrowser: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var progress by remember { mutableIntStateOf(0) }
+    var completed by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    fun checkEomSessionReady(): Boolean {
+        if (completed) return true
+        val raw = CookieManager.getInstance().getCookie(CdzSolveClient.BASE).orEmpty()
+        if (raw.isBlank()) return false
+        val parsed = CookieJarStore.parseCookieHeader(raw)
+        if (!CdzCookieJar.hasSessionCookies(parsed)) return false
+        completed = true
+        CookieManager.getInstance().flush()
+        onCompleted()
+        return true
+    }
+
+    LaunchedEffect(Unit) {
+        while (!completed) {
+            delay(500L)
+            checkEomSessionReady()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.apply {
+                stopLoading()
+                destroy()
+            }
+            webViewRef = null
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Закрыть",
+                            )
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = "Вход в Библиотеку МЭШ",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Подтвердите вход, после чего ЦДЗ откроется автоматически",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    actions = {
+                        if (onOpenInBrowser != null) {
+                            IconButton(onClick = onOpenInBrowser) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInBrowser,
+                                    contentDescription = "Встроенный браузер",
+                                )
+                            }
+                        }
+                    },
+                )
+                if (progress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { progress / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = {
+                        seedCookies()
+                        WebView(context).apply {
+                            webViewRef = this
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    progress = newProgress
+                                }
+                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): Boolean {
+                                    val uri = request?.url ?: return false
+                                    val scheme = uri.scheme?.lowercase().orEmpty()
+                                    if (scheme == "http" || scheme == "https") {
+                                        return false
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                    }
+                                    return true
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    checkEomSessionReady()
+                                }
+                            }
+                            loadUrl(entryUrl)
+                        }
+                    },
+                )
+            }
         }
     }
 }

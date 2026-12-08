@@ -18,8 +18,13 @@ import kotlinx.coroutines.launch
 import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONObject
+import android.webkit.CookieManager
 import ru.mesh.expressive.data.ai.AiEndpointStore
+import ru.mesh.expressive.data.local.CdzSessionBootstrap
+import ru.mesh.expressive.data.local.CookieJarStore
 import ru.mesh.expressive.data.local.SessionManager
+import ru.mesh.expressive.data.remote.RegionRegistry
+import ru.mesh.expressive.data.repository.CdzEomAuthRequiredException
 import ru.mesh.expressive.data.repository.CdzFizikonClient
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.data.repository.CdzSolveException
@@ -59,8 +64,19 @@ class CdzSolveViewModel(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    var requiresEomAuth by mutableStateOf(false)
+        private set
     var message by mutableStateOf<String?>(null)
         private set
+
+    val eomAuthEntryUrl: String
+        get() {
+            val region = RegionRegistry.currentRegion
+            val rgn = region.rgn.takeIf { it > 0 }?.toString() ?: "77"
+            val isCollege = region.isCollege || sessionManager.oauthClientScopeIsCollege
+            val role = if (isCollege) "2:${sessionManager.collegeRoleId}" else "2:1"
+            return CdzSessionBootstrap.libraryOAuthEntryUrl(rgn = rgn, role = role)
+        }
 
     var attemptCount by mutableIntStateOf(0)
         private set
@@ -125,9 +141,60 @@ class CdzSolveViewModel(
     fun isSaved(taskId: Long): Boolean = taskId in saved
     fun isDone(taskId: Long): Boolean = isSaved(taskId) && isAnswered(taskId)
 
+    fun seedEomWebViewCookies() {
+        val region = RegionRegistry.currentRegion
+        val isCollege = region.isCollege || sessionManager.oauthClientScopeIsCollege
+        val manager = CookieManager.getInstance()
+        manager.setAcceptCookie(true)
+        manager.setCookie(
+            CdzSolveClient.BASE,
+            "Session-Id-External=; Max-Age=0; Path=/; Secure"
+        )
+        manager.setCookie(
+            CdzSolveClient.BASE,
+            "Session-Eom-Profile=; Max-Age=0; Path=/; Secure"
+        )
+        val loginCookies = CookieJarStore.webLoginCookies(
+            token = sessionManager.authToken,
+            isCollege = isCollege,
+            studentPersonId = sessionManager.personId.takeIf { it > 0L }?.toString(),
+        )
+        val savedCookies = CookieJarStore.parseAuthCookies(sessionManager.authCookies)
+        val domains = linkedSetOf(
+            CdzSolveClient.BASE,
+            "https://school.mos.ru",
+            region.authBaseUrl.trimEnd('/'),
+            region.apiBaseUrl.trimEnd('/'),
+        ).filter { it.startsWith("https://") }
+        for (url in domains) {
+            savedCookies.forEach { (k, v) ->
+                if (v.isNotBlank() &&
+                    !k.equals("Session-Id-External", ignoreCase = true) &&
+                    !k.equals("Session-Eom-Profile", ignoreCase = true)
+                ) {
+                    manager.setCookie(url, "$k=$v; Path=/; Secure")
+                }
+            }
+            loginCookies.forEach { (k, v) ->
+                if (v.isNotBlank()) manager.setCookie(url, "$k=$v; Path=/; Secure")
+            }
+        }
+        manager.flush()
+    }
+
+    fun onEomAuthCompleted() {
+        requiresEomAuth = false
+        error = null
+        message = null
+        if (phase != CdzPhase.Game) {
+            openChallenge()
+        }
+    }
+
     fun openChallenge() {
         phase = CdzPhase.Loading
         error = null
+        requiresEomAuth = false
         viewModelScope.launch {
             busy = true
             try {
@@ -157,6 +224,9 @@ class CdzSolveViewModel(
                 loadAttempts()
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (authError: CdzEomAuthRequiredException) {
+                requiresEomAuth = true
+                error = authError.message ?: "Требуется авторизация в Библиотеке МЭШ."
             } catch (failure: Exception) {
                 error = failure.message ?: "Не удалось открыть ЦДЗ нативно."
             } finally {
@@ -241,6 +311,9 @@ class CdzSolveViewModel(
                 viewModelScope.launch { prefillFromPreviousAttempts(parsed, startedAttemptId) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (authError: CdzEomAuthRequiredException) {
+                requiresEomAuth = true
+                message = authError.message ?: "Требуется авторизация в Библиотеке МЭШ."
             } catch (failure: Exception) {
                 message = failure.message ?: "Не удалось начать попытку."
             } finally {
