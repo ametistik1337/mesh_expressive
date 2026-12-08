@@ -31,13 +31,19 @@ object CdzSessionBootstrap {
 
     internal data class Result(val token: String?, val cookies: Map<String, String>)
 
-    internal fun authorizeUrl(state: String): String {
+    internal fun authorizeUrl(
+        state: String,
+        schoolBaseUrl: String = SCHOOL,
+        rgn: String = RGN
+    ): String {
+        val school = schoolBaseUrl.trimEnd('/').ifBlank { SCHOOL }
+        val regionCode = rgn.ifBlank { RGN }
         val redirect = "$BASE/authenticate?" + query(
             "backurl" to "/exam/",
             "role" to ROLE,
-            "rgn" to RGN
+            "rgn" to regionCode
         )
-        return "$SCHOOL/v1/oauth/sudir/authorize?" + query(
+        return "$school/v1/oauth/sudir/authorize?" + query(
             "client_id" to "library",
             "scope" to SCOPE,
             "response_type" to "code",
@@ -47,11 +53,15 @@ object CdzSessionBootstrap {
         )
     }
 
-    internal fun callbackUrl(state: String, code: String): String =
+    internal fun callbackUrl(
+        state: String,
+        code: String,
+        rgn: String = RGN
+    ): String =
         "$BASE/acl/api/session/callback?" + query(
             "state" to state,
             "code" to code,
-            "rgn" to RGN,
+            "rgn" to rgn.ifBlank { RGN },
             "aupd_current_role" to ROLE
         )
 
@@ -89,11 +99,13 @@ object CdzSessionBootstrap {
 
     internal suspend fun bootstrap(
         cookies: MutableMap<String, String>,
-        client: OkHttpClient
+        client: OkHttpClient,
+        schoolBaseUrl: String = SCHOOL,
+        rgn: String = RGN
     ): Result? = withContext(Dispatchers.IO) {
         if (cookies.isEmpty()) return@withContext null
         val state = UUID.randomUUID().toString().replace("-", "")
-        var current = authorizeUrl(state)
+        var current = authorizeUrl(state, schoolBaseUrl = schoolBaseUrl, rgn = rgn)
         var code: String? = null
         var callbackState: String? = null
 
@@ -117,7 +129,7 @@ object CdzSessionBootstrap {
 
         val callback = get(
             client,
-            callbackUrl(freshState, freshCode),
+            callbackUrl(freshState, freshCode, rgn = rgn),
             cookies,
             "application/json, text/plain, */*"
         )

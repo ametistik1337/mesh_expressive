@@ -187,7 +187,13 @@ class CdzSolveClient private constructor(
         if (!sessionRefreshed) {
             jar.remove("Session-Id-External")
             jar.remove("Session-Eom-Profile")
-            val boot = CdzSessionBootstrap.bootstrap(cookies = jar, client = httpClient)
+            val region = RegionRegistry.currentRegion
+            val boot = CdzSessionBootstrap.bootstrap(
+                cookies = jar,
+                client = httpClient,
+                schoolBaseUrl = region.authBaseUrl.ifBlank { "https://school.mos.ru" }.trimEnd('/'),
+                rgn = region.rgn.takeIf { it > 0 }?.toString() ?: "77"
+            )
             if (boot != null) {
                 jar.putAll(boot.cookies)
                 if (!boot.token.isNullOrBlank()) eomToken = boot.token

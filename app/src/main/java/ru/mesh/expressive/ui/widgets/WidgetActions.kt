@@ -64,15 +64,16 @@ class ToggleHomeworkDoneAction : ActionCallback {
     ) {
         val hwId = parameters[WidgetExtras.PARAM_HOMEWORK_ID] ?: return
         val session = SessionManager(context)
-        val current = session.cachedHomeworkList.orEmpty()
-        val updated = current.map { item ->
-            if (item.id == hwId) item.copy(isDone = !item.isDone) else item
-        }
-        session.cachedHomeworkList = updated
         if (session.isLoggedIn) {
             runCatching {
                 MeshRepository(session).toggleHomework(hwId)
             }
+        } else {
+            val current = session.cachedHomeworkList.orEmpty()
+            val updated = current.map { item ->
+                if (item.id == hwId) item.copy(isDone = !item.isDone) else item
+            }
+            session.cachedHomeworkList = updated
         }
         WidgetUpdateManager.updateAllWidgets(context)
     }

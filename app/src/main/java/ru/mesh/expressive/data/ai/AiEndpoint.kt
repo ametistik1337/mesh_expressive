@@ -39,9 +39,11 @@ fun normalizeAiBaseUrl(raw: String): String {
     if (embedded != null) {
         value = embedded
     } else {
-        value = value.replace(KEY_PREFIX_REGEX, "")
+        value = value.trimStart('-', '*', '•', '"', '\'', '`', ' ', '\t', '\u200B', '\uFEFF')
+            .replace(KEY_PREFIX_REGEX, "")
             .trim()
             .trim('"', '\'', '`', ',', ';')
+            .replace(KEY_PREFIX_REGEX, "")
             .trim()
         if (value.isBlank()) return ""
         if (!value.startsWith("http://", ignoreCase = true) &&
@@ -57,6 +59,8 @@ fun normalizeAiBaseUrl(raw: String): String {
         else -> null
     }
     if (suffix != null) value = value.dropLast(suffix.length).trimEnd('/')
+    val parsed = "$value/".toHttpUrlOrNull() ?: return ""
+    if (parsed.host.isBlank() || parsed.host.contains('"') || parsed.host.contains('=')) return ""
     return value
 }
 

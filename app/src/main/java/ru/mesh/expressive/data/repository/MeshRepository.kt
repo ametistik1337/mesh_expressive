@@ -984,6 +984,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         _unauthorizedEvent.tryEmit(Unit)
     }
 
+    private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val pendingForceRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
+
     init {
         MeshNetworkClient.onUnauthorizedListener = {
             notifyUnauthorized()
@@ -1972,8 +1975,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         _softSkillsState.value = SoftSkillsUiState()
     }
 
-    private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val pendingForceRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
+
 
     /**
      * Лёгкое фоновое обновление только оценок (отдельный поток раз в 2 мин).

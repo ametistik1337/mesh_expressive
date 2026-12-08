@@ -17,6 +17,7 @@ import ru.mesh.expressive.data.ai.AiEndpoint
 import ru.mesh.expressive.data.ai.AiErrorEnvelope
 import ru.mesh.expressive.data.ai.contentText
 import ru.mesh.expressive.data.ai.extractAiModelIds
+import ru.mesh.expressive.data.ai.isValidAiBaseUrl
 import ru.mesh.expressive.data.ai.normalizeAiBaseUrl
 import ru.mesh.expressive.data.remote.AiApiService
 import java.util.concurrent.ConcurrentHashMap
@@ -145,8 +146,16 @@ class AiRepository(
         }
     }
 
+    private fun validatedBaseUrl(endpoint: AiEndpoint): String {
+        val normalized = normalizeAiBaseUrl(endpoint.baseUrl)
+        if (!isValidAiBaseUrl(normalized)) {
+            throw AiRequestException("Некорректный Base URL в настройках ИИ. Укажите адрес вида https://api.openai.com/v1")
+        }
+        return normalized.trimEnd('/') + "/"
+    }
+
     private fun streamService(endpoint: AiEndpoint): AiApiService {
-        val baseUrl = normalizeAiBaseUrl(endpoint.baseUrl).trimEnd('/') + "/"
+        val baseUrl = validatedBaseUrl(endpoint)
         return streamingServices.getOrPut(baseUrl) {
             Retrofit.Builder()
                 .baseUrl(baseUrl)
@@ -158,7 +167,7 @@ class AiRepository(
     }
 
     private fun service(endpoint: AiEndpoint): AiApiService {
-        val baseUrl = normalizeAiBaseUrl(endpoint.baseUrl).trimEnd('/') + "/"
+        val baseUrl = validatedBaseUrl(endpoint)
         return services.getOrPut(baseUrl) {
             Retrofit.Builder()
                 .baseUrl(baseUrl)
