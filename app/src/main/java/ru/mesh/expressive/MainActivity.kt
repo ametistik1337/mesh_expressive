@@ -462,10 +462,12 @@ fun MeshMainApp(
         val icon: ImageVector
     )
 
-    val schoolServices = remember {
+    val region = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion
+
+    val schoolServices = remember(region.rgn, ru.mesh.expressive.data.remote.RegionRegistry.campusCardOverride) {
         listOf(
-            DrawerEntry(MainTab.MEALS, "Питание «Москвёнок»", Icons.Rounded.Restaurant),
-            DrawerEntry(MainTab.MOSKVENOK, "Карта «Москвёнок»", Icons.Rounded.Badge),
+            DrawerEntry(MainTab.MEALS, "Питание «${region.campusCardName}»", Icons.Rounded.Restaurant),
+            DrawerEntry(MainTab.MOSKVENOK, region.campusCardTitle, Icons.Rounded.Badge),
             DrawerEntry(MainTab.ATTENDANCE, "Посещаемость и ЕМИАС", Icons.Rounded.CheckCircle),
             DrawerEntry(MainTab.CLASSMATES, "Мой класс", Icons.Rounded.Groups),
             DrawerEntry(MainTab.CIRCLES, "Кружки и секции", Icons.Rounded.Explore),
@@ -497,7 +499,7 @@ fun MeshMainApp(
         )
     }
 
-    val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
+    val isGosuslugiProvider = region.isGosuslugiProvider
 
     val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
         if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
@@ -1088,8 +1090,8 @@ fun MeshMainApp(
                                         MainTab.WORKBOOK -> "Электронная тетрадь"
                                         MainTab.RATING -> "Рейтинг"
                                         MainTab.ATTENDANCE -> "Посещаемость"
-                                        MainTab.MEALS -> "Москвёнок"
-                                        MainTab.MOSKVENOK -> "Карта «Москвёнок»"
+                                        MainTab.MEALS -> region.campusCardName
+                                        MainTab.MOSKVENOK -> region.campusCardTitle
                                         MainTab.EVENTS_FEED -> "Лента событий"
                                         MainTab.GRADEBOOK -> "Зачетная книжка"
                                         MainTab.STUDENT_CARD -> "Студенческий билет"
@@ -1857,6 +1859,8 @@ fun MeshMainApp(
 }
 
 private fun tabTitle(tab: MainTab): String = when (tab) {
+    MainTab.MEALS -> "${ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName} и буфет"
+    MainTab.MOSKVENOK -> ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardTitle
     MainTab.DASHBOARD -> "Дневник МЭШ"
     MainTab.SCHEDULE -> "Расписание"
     MainTab.HOMEWORK -> "Задания"
@@ -1870,8 +1874,6 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.WORKBOOK -> "Электронная тетрадь"
     MainTab.RATING -> "Рейтинг класса"
     MainTab.ATTENDANCE -> "Посещаемость и справки"
-    MainTab.MEALS -> "Москвёнок и буфет"
-    MainTab.MOSKVENOK -> "Карта «Москвёнок»"
     MainTab.EVENTS_FEED -> "Лента событий"
     MainTab.GRADEBOOK -> "Зачетная книжка"
     MainTab.STUDENT_CARD -> "Студенческий билет"

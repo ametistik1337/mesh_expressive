@@ -1,10 +1,30 @@
 package ru.mesh.expressive.data.remote
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 enum class ProviderType {
     MESH,
     GOSUSLUGI_MY_SCHOOL
+}
+
+/**
+ * Какую карту школьника показывать в приложении.
+ *
+ * [AUTO] — по региону: «Обркарта» в Татарстане, «Москвёнок» в Москве.
+ * Остальные значения позволяют выбрать карту вручную в настройках.
+ */
+enum class CampusCardKind(val id: String, val title: String) {
+    AUTO("AUTO", "По региону"),
+    MOSKVENOK("MOSKVENOK", "Москвёнок"),
+    OBRKARTA("OBRKARTA", "Обркарта");
+
+    companion object {
+        fun fromId(raw: String?): CampusCardKind =
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: AUTO
+    }
 }
 
 /**
@@ -42,6 +62,60 @@ data class RegionConfig(
         get() = isMoscowRegion && !isCollege
 
     /**
+     * В Москве карта школьника — «Москвёнок», в Татарстане — «Обркарта».
+     * Пользователь может переопределить выбор в настройках, поэтому все
+     * отображаемые названия и ссылки берутся из эффективного типа карты.
+     */
+    val isTatarstanRegion: Boolean
+        get() = rgn == RegionRegistry.REGION_TATARSTAN
+
+    /** Карта по умолчанию для этого региона (без учёта ручного выбора). */
+    val defaultCampusCardKind: CampusCardKind
+        get() = if (isTatarstanRegion) CampusCardKind.OBRKARTA else CampusCardKind.MOSKVENOK
+
+    val defaultCampusCardName: String
+        get() = defaultCampusCardKind.title
+
+    /** Карта, выбранная пользователем, либо региональная по умолчанию. */
+    val effectiveCampusCardKind: CampusCardKind
+        get() = when (val override = RegionRegistry.campusCardOverride) {
+            CampusCardKind.AUTO -> defaultCampusCardKind
+            else -> override
+        }
+
+    val usesObrkarta: Boolean
+        get() = effectiveCampusCardKind == CampusCardKind.OBRKARTA
+
+    val campusCardName: String
+        get() = effectiveCampusCardKind.title
+
+    val campusCardTitle: String
+        get() = "Карта «$campusCardName»"
+
+    /** Личный кабинет карты: баланс, история операций и пополнение. */
+    val campusCardCabinetUrl: String
+        get() = if (usesObrkarta) {
+            "https://lk.obrkarta.ru"
+        } else {
+            "https://moskvenok.mos.ru/"
+        }
+
+    /** Страница пополнения карты (в Татарстане — раздел пополнения в ЛК). */
+    val campusCardRechargeUrl: String
+        get() = if (usesObrkarta) {
+            "https://lk.obrkarta.ru/replenish-obrcard"
+        } else {
+            "https://moskvenok.mos.ru/payment/"
+        }
+
+    /**
+     * QR-документ id.mos.ru существует только в московском контуре и только
+     * для «Москвёнка». В регионах и для «Обркарты» показываем локальный сервис.
+     */
+    val supportsCampusCardQr: Boolean
+        get() = isMoscowRegion && !isCollege && !usesObrkarta
+
+    /**
      * QR-вход через login.mos.ru выдаёт токен только для московского школьного
      * контура (client_id=dnevnik.mos.ru). В регионах и колледже кнопку нельзя
      * показывать: попытка всё равно закончится ошибкой.
@@ -68,6 +142,7 @@ data class RegionConfig(
 object RegionRegistry {
     const val REGION_MOSCOW = 77
     const val REGION_MOSCOW_COLLEGE = 7701
+    const val REGION_TATARSTAN = 16
     const val REGION_GOSUSLUGI_CHUVASHIA = 21
     const val REGION_GOSUSLUGI_KRASNODAR = 23
     const val REGION_GOSUSLUGI_RF = 99
@@ -233,12 +308,12 @@ object RegionRegistry {
             aliases = listOf("мо", "подмосковье", "мособласть", "mosreg")
         ),
         RegionConfig(
-            rgn = 16,
+            rgn = REGION_TATARSTAN,
             name = "Республика Татарстан",
             shortName = "Татарстан",
             apiSchoolUrl = "https://ms-edu.tatar.ru",
             apiBaseUrl = "https://school-edu.tatar.ru",
-            aliases = listOf("татарстан", "казань", "tatar", "tatarstan")
+            aliases = listOf("татарстан", "казань", "tatar", "tatarstan", "обркарта", "обр", "obrkarta", "рт")
         ),
         RegionConfig(
             rgn = 2,
@@ -323,6 +398,24 @@ object RegionRegistry {
     @Volatile
     var currentRegion: RegionConfig = MOSCOW
         private set
+
+    /**
+     * Ручной выбор карты школьника. Compose-состояние, чтобы все экраны и
+     * подписи автоматически обновлялись после смены в настройках.
+     */
+    var campusCardOverride: CampusCardKind by mutableStateOf(CampusCardKind.AUTO)
+        private set
+
+    fun applyCampusCardOverride(kind: CampusCardKind) {
+        campusCardOverride = kind
+    }
+
+    /** Эффективная карта: ручной выбор или региональная по умолчанию. */
+    val effectiveCampusCardKind: CampusCardKind
+        get() = when (campusCardOverride) {
+            CampusCardKind.AUTO -> currentRegion.defaultCampusCardKind
+            else -> campusCardOverride
+        }
 
     private val _activeRegionFlow = kotlinx.coroutines.flow.MutableStateFlow(MOSCOW)
     val activeRegionFlow: kotlinx.coroutines.flow.StateFlow<RegionConfig> = _activeRegionFlow

@@ -25,9 +25,11 @@ import ru.mesh.expressive.data.local.CookieRefresh
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
+import ru.mesh.expressive.data.remote.CampusCardKind
 import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
+import ru.mesh.expressive.data.remote.ObrkartaException
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
@@ -40,6 +42,8 @@ import ru.mesh.expressive.data.repository.MeshRepository
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
 import ru.mesh.expressive.data.repository.MoskvenokUiState
+import ru.mesh.expressive.data.repository.ObrkartaRepository
+import ru.mesh.expressive.data.repository.ObrkartaUiState
 
 enum class MainTab {
     DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
@@ -145,6 +149,15 @@ class MeshMainViewModel(
 
     private val _moskvenokState = MutableStateFlow(MoskvenokUiState())
     val moskvenokState: StateFlow<MoskvenokUiState> = _moskvenokState.asStateFlow()
+
+    private val obrkartaRepository: ObrkartaRepository? by lazy {
+        MeshApplication.appContext?.let { ObrkartaRepository(sessionManager) }
+    }
+
+    private val _obrkartaState = MutableStateFlow(
+        ObrkartaUiState(hasSession = sessionManager.hasObrkartaSession)
+    )
+    val obrkartaState: StateFlow<ObrkartaUiState> = _obrkartaState.asStateFlow()
 
     private val cdzResultRepository: CdzResultRepository? by lazy {
         MeshApplication.appContext?.let { CdzResultRepository(it, sessionManager) }
@@ -1259,6 +1272,70 @@ class MeshMainViewModel(
             ?: "Не удалось загрузить «Москвёнок». Попробуйте позже."
     }
 
+    /**
+     * Сохраняет пару token/deviceId, которую официальный кабинет Обркарты
+     * записал в localStorage после входа по номеру телефона.
+     */
+    fun captureObrkartaSession(token: String, deviceId: String) {
+        if (token.isBlank() || deviceId.isBlank()) return
+        sessionManager.saveObrkartaSession(token, deviceId)
+        _obrkartaState.value = ObrkartaUiState(hasSession = true)
+        loadObrkarta()
+    }
+
+    fun loadObrkarta() {
+        if (!sessionManager.hasObrkartaSession) {
+            _obrkartaState.value = ObrkartaUiState()
+            return
+        }
+        val repository = obrkartaRepository
+        if (repository == null) {
+            _obrkartaState.value = ObrkartaUiState(
+                hasSession = true,
+                error = "Не удалось получить доступ к хранилищу приложения."
+            )
+            return
+        }
+        if (_obrkartaState.value.isLoading) return
+        _obrkartaState.value = _obrkartaState.value.copy(
+            hasSession = true,
+            isLoading = true,
+            error = null,
+            sessionExpired = false
+        )
+        viewModelScope.launch {
+            try {
+                val children = repository.loadChildren()
+                _obrkartaState.value = ObrkartaUiState(hasSession = true, children = children)
+            } catch (error: ObrkartaException) {
+                if (error.requiresLogin) {
+                    sessionManager.clearObrkartaSession()
+                    _obrkartaState.value = ObrkartaUiState(
+                        hasSession = false,
+                        sessionExpired = true,
+                        error = error.message
+                    )
+                } else {
+                    _obrkartaState.value = _obrkartaState.value.copy(
+                        isLoading = false,
+                        error = error.message ?: "Не удалось загрузить карту Обркарты."
+                    )
+                }
+            } catch (error: Exception) {
+                _obrkartaState.value = _obrkartaState.value.copy(
+                    isLoading = false,
+                    error = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Не удалось загрузить карту Обркарты. Попробуйте позже."
+                )
+            }
+        }
+    }
+
+    fun logoutObrkarta() {
+        sessionManager.clearObrkartaSession()
+        _obrkartaState.value = ObrkartaUiState()
+    }
+
     fun refreshCircles() {
         viewModelScope.launch {
             repository.refreshAeGroups()
@@ -1509,6 +1586,18 @@ class MeshMainViewModel(
     fun setThemeMode(mode: String) {
         sessionManager.themeMode = mode
         _themeMode.value = mode
+    }
+
+    /**
+     * Смена карты школьника. AUTO оставляет региональную по умолчанию;
+     * при ручном выборе «Москвёнка» сразу подтягиваем QR-карту, если сессия
+     * позволяет.
+     */
+    fun setCampusCardOverride(kind: CampusCardKind) {
+        sessionManager.campusCardOverride = kind.id
+        if (RegionRegistry.currentRegion.supportsCampusCardQr && cookieSessionLogin.value) {
+            loadMoskvenok(forceRefresh = false)
+        }
     }
 
     fun toggleAmoledDark(enabled: Boolean) {
@@ -1867,6 +1956,7 @@ class MeshMainViewModel(
 
         val scored = mutableListOf<Pair<Int, DockSearchResult>>()
 
+        val region = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion
         val tabEntries = listOf(
             Triple(MainTab.DASHBOARD, "Главная", "Дашборд, сводка, сегодня"),
             Triple(MainTab.SCHEDULE, "Расписание", "Уроки, звонки, кабинет"),
@@ -1881,7 +1971,15 @@ class MeshMainViewModel(
             Triple(MainTab.WORKBOOK, "Электронная тетрадь", "Тетрадь, проверочные, контрольные, работы, файлы, фото"),
             Triple(MainTab.ATTENDANCE, "Посещаемость", "Пропуски, вход, школа"),
             Triple(MainTab.MEALS, "Питание", "Столовая, баланс, буфет"),
-            Triple(MainTab.MOSKVENOK, "Москвёнок", "Карта, QR, проход в школу, id.mos.ru"),
+            Triple(
+                MainTab.MOSKVENOK,
+                region.campusCardName,
+                if (region.usesObrkarta) {
+                    "Карта, баланс, пополнение, Обркарта, obrkarta"
+                } else {
+                    "Карта, QR, проход в школу, id.mos.ru"
+                }
+            ),
             Triple(MainTab.PORTFOLIO, "Портфолио", "Достижения, грамоты, олимпиады"),
             Triple(MainTab.SETTINGS, "Настройки", "Оформление, тема, профиль, обои")
         ).let { base ->
@@ -1897,7 +1995,7 @@ class MeshMainViewModel(
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         for ((tab, title, keywords) in tabEntries) {
             if ((tab == MainTab.SOFT_SKILLS || tab == MainTab.WORKBOOK) && isGosuslugiProvider) continue
-            if (tab == MainTab.MOSKVENOK && !_cookieSessionLogin.value) continue
+            if (tab == MainTab.MOSKVENOK && region.supportsCampusCardQr && !_cookieSessionLogin.value) continue
             val score = fuzzyScore(q, title, keywords)
             if (score != null) {
                 scored.add(

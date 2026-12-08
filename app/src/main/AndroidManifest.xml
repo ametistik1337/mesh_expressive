@@ -68,6 +68,20 @@
         </activity-alias>
 
         <activity-alias
+            android:name=".MainActivityAliasMono"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mono"
+            android:roundIcon="@mipmap/ic_launcher_mono_round"
+            android:label="Дневник МЭШ"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
             android:name=".MainActivityAliasMesh"
             android:enabled="false"
             android:exported="true"

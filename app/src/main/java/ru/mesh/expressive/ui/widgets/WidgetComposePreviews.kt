@@ -990,7 +990,7 @@ private fun RemainingWidgetsPreviewGroup(snapshot: WidgetSnapshot, scheme: Color
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("Москвёнок: ${snapshot.mealsBalance?.clientBalanceRub?.toInt() ?: 0} ₽", color = scheme.onSurfaceVariant, fontSize = 10.sp)
+                    Text("${ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName}: ${snapshot.mealsBalance?.clientBalanceRub?.toInt() ?: 0} ₽", color = scheme.onSurfaceVariant, fontSize = 10.sp)
                 }
             }
         }

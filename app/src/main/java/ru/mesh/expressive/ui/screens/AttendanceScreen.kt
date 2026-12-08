@@ -281,7 +281,7 @@ fun AttendanceScreen(viewModel: MeshMainViewModel) {
         if (filteredDays.isEmpty()) {
             item {
                 val emptySubtitle = when (activeFilter) {
-                    AttendanceFilter.ALL -> "Информация от турникетов «Москвёнок» и пропуски уроков появятся здесь"
+                    AttendanceFilter.ALL -> "Информация от турникетов «${ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName}» и пропуски уроков появятся здесь"
                     AttendanceFilter.EXCUSED -> "Пропусков по уважительной причине не найдено"
                     AttendanceFilter.UNEXCUSED -> "Пропусков без уважительной причины не найдено"
                     AttendanceFilter.PLANNED -> "Запланированных пропусков не найдено"

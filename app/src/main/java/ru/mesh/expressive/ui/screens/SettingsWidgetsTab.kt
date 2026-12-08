@@ -94,7 +94,7 @@ private val WIDGET_CATALOG = listOf(
     ),
     WidgetCatalogEntry(
         title = "Карусель МЭШ",
-        description = "M3 карусель: урок, оценки, ДЗ, Москвёнок, каникулы",
+        description = "M3 карусель: урок, оценки, ДЗ, карта питания, каникулы",
         icon = Icons.Rounded.ViewCarousel,
         receiverClass = CarouselWidgetReceiver::class.java
     ),
@@ -263,7 +263,7 @@ fun LazyListScope.widgetsSettingsItems(
             ExpressiveSegmentedCard(index = 3, count = 7) {
                 SettingsToggleRow(
                     icon = Icons.Rounded.VisibilityOff,
-                    title = "Скрывать баланс Москвёнка",
+                    title = "Скрывать баланс карты",
                     subtitle = "Маскировать сумму (••• ₽) в карусели и сводке дня",
                     isChecked = hideBalance,
                     onCheckedChange = {

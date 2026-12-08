@@ -8,6 +8,7 @@ import androidx.security.crypto.MasterKey
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import ru.mesh.expressive.data.model.*
+import ru.mesh.expressive.data.remote.CampusCardKind
 import ru.mesh.expressive.data.remote.RegionConfig
 import ru.mesh.expressive.data.remote.RegionRegistry
 
@@ -99,6 +100,7 @@ class SessionManager(context: Context) {
     init {
         RegionRegistry.setActiveRegion(selectedRegionId, customRegionUrl)
         RegionRegistry.setCollegeRoleId(collegeRoleId)
+        RegionRegistry.applyCampusCardOverride(CampusCardKind.fromId(campusCardOverride))
     }
 
     var selectedRegionId: Int
@@ -108,9 +110,63 @@ class SessionManager(context: Context) {
             RegionRegistry.setActiveRegion(value, customRegionUrl)
         }
 
+    /**
+     * Ручной выбор карты школьника: AUTO / MOSKVENOK / OBRKARTA.
+     * При AUTO используется карта региона (Обркарта в РТ, Москвёнок в Москве).
+     */
+    var campusCardOverride: String
+        get() = prefs.getString("campus_card_override", CampusCardKind.AUTO.id)
+            ?: CampusCardKind.AUTO.id
+        set(value) {
+            val normalized = CampusCardKind.fromId(value).id
+            prefs.edit().putString("campus_card_override", normalized).apply()
+            RegionRegistry.applyCampusCardOverride(CampusCardKind.fromId(normalized))
+        }
+
     var bypassVpnForNetwork: Boolean
         get() = prefs.getBoolean("bypass_vpn_for_network", false)
         set(value) = prefs.edit().putBoolean("bypass_vpn_for_network", value).apply()
+
+    /**
+     * Токен личного кабинета «Обркарта» (lk.obrkarta.ru).
+     *
+     * Получается автоматически после входа по номеру телефона во встроенном
+     * кабинете: официальный сайт сохраняет пару token/deviceId в localStorage.
+     * Используется только для чтения профиля и карт через app.obrkarta.ru.
+     */
+    var obrkartaToken: String?
+        get() = prefs.getString("obrkarta_token", null)
+        set(value) {
+            prefs.edit().apply {
+                if (value.isNullOrBlank()) remove("obrkarta_token") else putString("obrkarta_token", value)
+            }.apply()
+        }
+
+    var obrkartaDeviceId: String?
+        get() = prefs.getString("obrkarta_device_id", null)
+        set(value) {
+            prefs.edit().apply {
+                if (value.isNullOrBlank()) remove("obrkarta_device_id")
+                else putString("obrkarta_device_id", value)
+            }.apply()
+        }
+
+    val hasObrkartaSession: Boolean
+        get() = !obrkartaToken.isNullOrBlank() && !obrkartaDeviceId.isNullOrBlank()
+
+    fun saveObrkartaSession(token: String, deviceId: String) {
+        prefs.edit()
+            .putString("obrkarta_token", token)
+            .putString("obrkarta_device_id", deviceId)
+            .apply()
+    }
+
+    fun clearObrkartaSession() {
+        prefs.edit()
+            .remove("obrkarta_token")
+            .remove("obrkarta_device_id")
+            .apply()
+    }
 
     /** OpenAI-совместимые API и их ключи. Хранится в зашифрованных prefs. */
     var aiEndpointsJson: String?

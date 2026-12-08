@@ -1182,7 +1182,7 @@ private fun DashboardBlockMiniPreview(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Москвёнок",
+                        text = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
