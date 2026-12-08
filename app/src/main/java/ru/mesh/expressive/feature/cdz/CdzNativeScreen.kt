@@ -330,6 +330,7 @@ fun CdzNativeScreen(
                             onContinue = viewModel::beginAttempt,
                             onStart = { confirmStart = true },
                             onHistory = viewModel::showHistory,
+                            onOpenInBrowser = onOpenInBrowser,
                         )
                         CdzPhase.Game -> GamePanel(
                             viewModel = viewModel,
@@ -971,6 +972,7 @@ private fun ChoicePanel(
     onContinue: () -> Unit,
     onStart: () -> Unit,
     onHistory: () -> Unit,
+    onOpenInBrowser: (() -> Unit)? = null,
 ) {
     CdzChoicePanelContent(
         attemptCount = viewModel.attemptCount,
@@ -981,6 +983,7 @@ private fun ChoicePanel(
         onStart = onStart,
         onHistory = onHistory,
         onRetry = viewModel::openChallenge,
+        onOpenInBrowser = onOpenInBrowser,
     )
 }
 
@@ -994,6 +997,7 @@ internal fun CdzChoicePanelContent(
     onStart: () -> Unit,
     onHistory: () -> Unit,
     onRetry: () -> Unit,
+    onOpenInBrowser: (() -> Unit)? = null,
 ) {
     val statusLine = when {
         attemptCount > 0 && hasLastAttempt -> "Попыток: $attemptCount · есть незавершённая"
@@ -1149,8 +1153,15 @@ internal fun CdzChoicePanelContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(errorMessage, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = onRetry) {
-                        Text("Повторить")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onRetry) {
+                            Text("Повторить")
+                        }
+                        if (onOpenInBrowser != null) {
+                            FilledTonalButton(onClick = onOpenInBrowser, shape = PillShape) {
+                                Text("Открыть во встроенном браузере")
+                            }
+                        }
                     }
                 }
             }

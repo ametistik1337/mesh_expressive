@@ -76,12 +76,50 @@ class CdzSolveClient private constructor(
         fun challengeOf(url: String): String? =
             CHALLENGE.find(url)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
 
+        private suspend fun resolveLauncherRedirect(
+            sessionManager: SessionManager,
+            startUrl: String
+        ): String? = withContext(Dispatchers.IO) {
+            if (!startUrl.contains("/launcher/", ignoreCase = true)) return@withContext null
+            val rawToken = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
+            if (rawToken.isBlank()) return@withContext null
+            val region = RegionRegistry.currentRegion
+            val pid = sessionManager.profileId.takeIf { it.isNotBlank() }
+                ?: sessionManager.studentId.takeIf { it > 0L }?.toString()
+                ?: ""
+            runCatching {
+                val req = okhttp3.Request.Builder()
+                    .url(startUrl)
+                    .get()
+                    .addHeader("User-Agent", UA)
+                    .addHeader("Authorization", "Bearer $rawToken")
+                    .addHeader("Auth-Token", rawToken)
+                    .apply { if (pid.isNotBlank()) addHeader("Profile-Id", pid) }
+                    .addHeader("x-mes-subsystem", region.mesSubsystem)
+                    .addHeader("client-type", "diary-mobile")
+                    .addHeader("x-mes-role", "student")
+                    .build()
+                ru.mesh.expressive.data.remote.MeshNetworkClient.noRedirectOkHttpClient.newCall(req).execute().use { resp ->
+                    val loc = resp.header("Location")?.trim()
+                    if (!loc.isNullOrBlank() && challengeOf(loc) != null) loc else null
+                }
+            }.getOrNull()
+        }
+
         suspend fun create(
             context: Context,
             sessionManager: SessionManager,
             startUrl: String,
         ): CdzSolveClient {
-            val pageUrl = derivePageUrl(startUrl)
+            val derived = derivePageUrl(startUrl)
+            val needsLauncherResolve = derived != null &&
+                (!derived.contains("context=", ignoreCase = true) ||
+                    !derived.contains("registration=", ignoreCase = true))
+            val resolvedLauncher = if (needsLauncherResolve) {
+                resolveLauncherRedirect(sessionManager, startUrl)
+            } else null
+            val pageUrl = resolvedLauncher
+                ?: derived
                 ?: startUrl.takeIf { challengeOf(it) != null }
                 ?: throw CdzSolveException("В ссылке запуска нет задания ЦДЗ.")
             if (challengeOf(pageUrl) == null) {
@@ -203,6 +241,13 @@ class CdzSolveClient private constructor(
                     if (!refreshed.profileId.isNullOrBlank()) profileIdOverride = refreshed.profileId
                 }
             }
+            if (eomToken.isNullOrBlank()) {
+                val refreshed = refreshOnce(referer)
+                if (refreshed != null) {
+                    if (!refreshed.token.isNullOrBlank()) eomToken = refreshed.token
+                    if (!refreshed.profileId.isNullOrBlank()) profileIdOverride = refreshed.profileId
+                }
+            }
         }
 
         val token: String? = eomToken
@@ -253,6 +298,12 @@ class CdzSolveClient private constructor(
     }
 
     private suspend fun refreshOnce(referer: String): RefreshResult? {
+        if (jar["aupd_token"].isNullOrBlank()) {
+            val fallbackBearer = sessionManager.authToken?.removePrefix("Bearer ")?.trim()
+            if (!fallbackBearer.isNullOrBlank()) {
+                jar["aupd_token"] = fallbackBearer
+            }
+        }
         val refreshHeaders = buildMap {
             put("User-Agent", UA)
             put("Accept", "application/json;charset=UTF-8")
@@ -409,6 +460,16 @@ class CdzSolveClient private constructor(
                         challenge = challenge,
                         headers = headers(pageUrl, contentType = null),
                         body = emptyBody
+                    )
+                }
+            }
+            if (!response.isSuccessful && (response.code() == 422 || response.code() == 500)) {
+                response.errorBody()?.close()
+                response = withSessionRetry {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = "application/json"),
+                        body = "{}".toRequestBody("application/json".toMediaType())
                     )
                 }
             }
