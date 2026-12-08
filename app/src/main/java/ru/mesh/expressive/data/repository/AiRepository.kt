@@ -280,6 +280,7 @@ class AiRepository(
         private const val STREAM_READ_TIMEOUT_SECONDS = 300L
 
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .addInterceptor(ru.mesh.expressive.data.remote.OAuthManager.createEpermFallbackInterceptor())
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(180, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)

@@ -97,6 +97,7 @@ class CdzSolveClient private constructor(
         OkHttpClient.Builder()
             .followRedirects(false)
             .followSslRedirects(false)
+            .addInterceptor(ru.mesh.expressive.data.remote.OAuthManager.createEpermFallbackInterceptor(sessionManager))
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -343,46 +344,67 @@ class CdzSolveClient private constructor(
 
     suspend fun startAttempt(challenge: String): JsonObject =
         withContext(Dispatchers.IO) {
-            val personId = sessionManager.personId.takeIf { it > 0L }
-                ?: sessionManager.studentId.takeIf { it > 0L }
-                ?: sessionManager.profileId.toLongOrNull()?.takeIf { it > 0L }
-                ?: jar["obr_id"]?.toLongOrNull()
-                ?: auth?.userId?.toLongOrNull()
-                ?: 0L
-            val regionCode = RegionRegistry.currentRegion.rgn.takeIf { it > 0 } ?: 77
-            val actorFromUrl = runCatching {
-                URLDecoder.decode(param("actor"), "UTF-8")
-            }.getOrNull()?.trim()?.takeIf { it.startsWith("{") }
-            val actorStr = actorFromUrl ?: JsonObject().apply {
-                addProperty("objectType", "Agent")
-                add("account", JsonObject().apply { addProperty("name", "$regionCode:$personId") })
-            }.toString()
+            val rawActor = param("actor")
+            val rawActivityId = param("activityId")
             val regParam = param("registration")
-            val activityIdParam = param("activityId").ifBlank { "$BASE/exam/challenge/$challenge" }
             val contextParam = param("context")
-            val isCorrupted = challenge.isBlank() || actorStr.isBlank() ||
-                regParam.isBlank() || activityIdParam.isBlank() || contextParam.isBlank()
-            val body = JsonObject().apply {
-                addProperty("actorParam", actorStr)
-                addProperty("registrationParam", regParam)
-                addProperty("activityIdParam", activityIdParam)
-                addProperty(
-                    "resultOverviewUrl",
-                    "$BASE/exam/challenge/$challenge/attempt/{attemptId}"
-                )
-                addProperty(
-                    "resultManagementUrl",
-                    "$BASE/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
-                )
-                addProperty("context", contextParam)
-                addProperty("contextCorrupted", isCorrupted)
-            }.toString()
-            val response = withSessionRetry {
+            val hasAnyLrsParam = rawActor.isNotBlank() || rawActivityId.isNotBlank() ||
+                regParam.isNotBlank() || contextParam.isNotBlank()
+
+            val emptyBody = "".toRequestBody(null)
+            val lrsBody: okhttp3.RequestBody? = if (hasAnyLrsParam) {
+                val personId = sessionManager.personId.takeIf { it > 0L }
+                    ?: sessionManager.studentId.takeIf { it > 0L }
+                    ?: sessionManager.profileId.toLongOrNull()?.takeIf { it > 0L }
+                    ?: jar["obr_id"]?.toLongOrNull()
+                    ?: auth?.userId?.toLongOrNull()
+                    ?: 0L
+                val regionCode = RegionRegistry.currentRegion.rgn.takeIf { it > 0 } ?: 77
+                val actorFromUrl = runCatching {
+                    URLDecoder.decode(rawActor, "UTF-8")
+                }.getOrNull()?.trim()?.takeIf { it.startsWith("{") }
+                val actorStr = actorFromUrl ?: JsonObject().apply {
+                    addProperty("objectType", "Agent")
+                    add("account", JsonObject().apply { addProperty("name", "$regionCode:$personId") })
+                }.toString()
+                val activityIdParam = rawActivityId.ifBlank { "$BASE/exam/challenge/$challenge" }
+                val isCorrupted = challenge.isBlank() || actorStr.isBlank() ||
+                    regParam.isBlank() || activityIdParam.isBlank() || contextParam.isBlank()
+                JsonObject().apply {
+                    addProperty("actorParam", actorStr)
+                    addProperty("registrationParam", regParam)
+                    addProperty("activityIdParam", activityIdParam)
+                    addProperty(
+                        "resultOverviewUrl",
+                        "$BASE/exam/challenge/$challenge/attempt/{attemptId}"
+                    )
+                    addProperty(
+                        "resultManagementUrl",
+                        "$BASE/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
+                    )
+                    addProperty("context", contextParam)
+                    addProperty("contextCorrupted", isCorrupted)
+                }.toString().toRequestBody("application/json".toMediaType())
+            } else {
+                null
+            }
+
+            var response = withSessionRetry {
                 api.startAttempt(
                     challenge = challenge,
-                    headers = headers(pageUrl),
-                    body = body.toRequestBody("application/json".toMediaType())
+                    headers = headers(pageUrl, contentType = if (lrsBody != null) "application/json" else null),
+                    body = lrsBody ?: emptyBody
                 )
+            }
+            if (!response.isSuccessful && lrsBody != null && (response.code() == 422 || response.code() == 500)) {
+                response.errorBody()?.close()
+                response = withSessionRetry {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = null),
+                        body = emptyBody
+                    )
+                }
             }
             if (!response.isSuccessful) {
                 val errDetail = runCatching { response.errorBody()?.string() }.getOrNull()

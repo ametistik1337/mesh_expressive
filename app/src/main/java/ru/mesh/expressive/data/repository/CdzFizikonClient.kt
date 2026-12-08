@@ -260,6 +260,7 @@ class CdzFizikonClient private constructor(
             val client = OkHttpClient.Builder()
                 .followRedirects(false)
                 .followSslRedirects(false)
+                .addInterceptor(ru.mesh.expressive.data.remote.OAuthManager.createEpermFallbackInterceptor(sessionManager))
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .readTimeout(45, TimeUnit.SECONDS)
                 .writeTimeout(25, TimeUnit.SECONDS)

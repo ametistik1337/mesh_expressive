@@ -141,6 +141,50 @@ class OAuthManager(
 
         private const val SOFTWARE_STATEMENT_PO =
             "eyJ0eXAiOiJKV1QiLCJibGl0ejpraW5kIjoiU09GVF9TVE0iLCJhbGciOiJSUzI1NiJ9.eyJncmFudF90eXBlcyI6WyJhdXRob3JpemF0aW9uX2NvZGUiLCJjbGllbnRfY3JlZGVudGlhbHMiLCJyZWZyZXNoX3Rva2VuIl0sInNjb3BlIjoiYmlydGhkYXkgYmxpdHpfcXJfYXV0aCBjb250YWN0cyBvcGVuaWQgcHJvZmlsZSBzbmlscyIsImp0aSI6ImFhYTI1ZWU5LTM5YjAtNGExOC1hNGZjLTBlMjU4MjVhZGIwZCIsInNvZnR3YXJlX2lkIjoiZGlhcnktcG8iLCJzb2Z0d2FyZV92ZXJzaW9uIjoiMSIsInJlc3BvbnNlX3R5cGVzIjpbImNvZGUiXSwiaWF0IjoxNzIxMTI4MzU2LCJpc3MiOiJodHRwczovL2xvZ2luLm1vcy5ydSIsInJlZGlyZWN0X3VyaXMiOlsiZGlhcnktcG86LyJdLCJhdWQiOlsiZGlhcnktcG8iXX0.MjSC_9InwsAHJxPTELJyeAtgV0J_iC7JVGlYjjm-6DLokZRokyXR5hq1Bxf_e5RjeePbnYrxXpiqKZoPy0_-u-eolhUndJFakpoUy-rqE6QCia05Z5RLepvpiO2TGkNy8thUtbA0mf_IbFwIdjELbZLWEe5ipjT43TQOlI9Fh4zKBAQKxEP79pFy0Ljzqm67i17bO5QIUPw7aIE5n6D0ZoEHBMxa-nzYpuOE7eS0-rvlQvQ4vhHtSKvFBORW1XsPGCSupjcsKQtz0wMaIY-39ojK_NyqTN6lJs7F3TMQRZJGgTUGlzA9Az2opfsiifwIbS-luO-NEt83UPhwNE1Y1g"
+
+        internal fun createEpermFallbackInterceptor(
+            sessionManager: SessionManager? = null
+        ): okhttp3.Interceptor = okhttp3.Interceptor { chain ->
+            val request = chain.request()
+            try {
+                chain.proceed(request)
+            } catch (e: IOException) {
+                var cur: Throwable? = e
+                var eperm = false
+                while (cur != null) {
+                    val m = cur.message.orEmpty()
+                    if (m.contains("EPERM", ignoreCase = true) || m.contains("Operation not permitted", ignoreCase = true)) {
+                        eperm = true
+                        break
+                    }
+                    cur = cur.cause
+                }
+                if (!eperm) throw e
+                val ctx = MeshApplication.appContext ?: throw e
+                val sm = sessionManager ?: SessionManager(ctx)
+                val preferNonVpn = !sm.bypassVpnForNetwork
+                val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: throw e
+                @Suppress("DEPRECATION")
+                val altNet = cm.allNetworks.firstOrNull { net ->
+                    val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        if (preferNonVpn) !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) else caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                } ?: throw e
+                val fallback = OkHttpClient.Builder()
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .connectTimeout(25, TimeUnit.SECONDS)
+                    .readTimeout(45, TimeUnit.SECONDS)
+                    .writeTimeout(25, TimeUnit.SECONDS)
+                    .socketFactory(altNet.socketFactory)
+                    .dns(object : Dns {
+                        override fun lookup(hostname: String): List<InetAddress> =
+                            altNet.getAllByName(hostname).toList()
+                    })
+                    .build()
+                fallback.newCall(request).execute()
+            }
+        }
     }
 
     private data class RegisterRequest(
@@ -192,6 +236,25 @@ class OAuthManager(
     private fun resolveDeviceType(): String {
         val swDp = MeshApplication.appContext?.resources?.configuration?.smallestScreenWidthDp ?: 0
         return if (swDp >= 600) "android_tab" else "android_phone"
+    }
+
+    private fun isMosClientValid(authUrl: String): Boolean {
+        val probe = Request.Builder()
+            .url(authUrl)
+            .get()
+            .build()
+        return try {
+            executeCall(probe).use { resp ->
+                val body = if (resp.code in 400..499) resp.body?.string().orEmpty() else ""
+                val rejected = resp.code in listOf(400, 401) && (
+                    body.contains("invalid_client", ignoreCase = true) ||
+                        body.contains("Unknown client", ignoreCase = true)
+                    )
+                !rejected
+            }
+        } catch (_: Exception) {
+            true
+        }
     }
 
     private fun isEpermError(t: Throwable): Boolean {
@@ -365,17 +428,28 @@ class OAuthManager(
 
             val authUrl = if (region.usesMosRuOAuth) {
                 val isCollege = region.isCollege
-                val (clientId, _) = getOrRegisterClient(isCollege, checkTtl = true)
+                var (clientId, _) = getOrRegisterClient(isCollege, checkTtl = true)
                 val codeVerifier = generateCodeVerifier()
                 val codeChallenge = generateCodeChallenge(codeVerifier)
                 sessionManager.oauthCodeVerifier = codeVerifier
 
-                val urlString = buildMosOAuthUrlString(
+                var urlString = buildMosOAuthUrlString(
                     isCollege = isCollege,
                     clientId = clientId,
                     state = state,
                     codeChallenge = codeChallenge
                 )
+                if (!isMosClientValid(urlString)) {
+                    RegionDiagnosticsLog.log("OAUTH_URL", "Cached client_id rejected by login.mos.ru, re-registering (po=$isCollege)")
+                    clearClientCredentials(isCollege)
+                    clientId = getOrRegisterClient(isCollege, forceReRegister = true).first
+                    urlString = buildMosOAuthUrlString(
+                        isCollege = isCollege,
+                        clientId = clientId,
+                        state = state,
+                        codeChallenge = codeChallenge
+                    )
+                }
                 Uri.parse(urlString)
             } else {
                 val authType = if (useEsia) "esia" else "kauth"
