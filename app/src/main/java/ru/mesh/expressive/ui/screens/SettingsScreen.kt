@@ -1303,7 +1303,7 @@ fun SettingsScreen(
                     SettingsToggleRow(
                         icon = Icons.Rounded.VpnLock,
                         title = "Обход VPN для МЭШ",
-                        subtitle = "Пускать запросы напрямую, чтобы МЭШ и Госуслуги работали при включённом VPN",
+                        subtitle = "Прямые запросы. Может не сработать при TUN — лучше добавить в исключения VPN",
                         isChecked = bypassVpnForNetwork,
                         onCheckedChange = { viewModel.toggleBypassVpn(context, it) }
                     )

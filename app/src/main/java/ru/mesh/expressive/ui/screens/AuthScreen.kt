@@ -44,14 +44,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.animation.core.tween
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
@@ -81,6 +93,7 @@ fun AuthScreen(
     val pendingAuthQrLogin by viewModel.pendingAuthQrLogin.collectAsState()
     var lastUseEsia by rememberSaveable { mutableStateOf(true) }
     var showRegionPicker by remember { mutableStateOf(false) }
+    var isRegionSpotlight by rememberSaveable { mutableStateOf(!viewModel.sessionManager.isLoggedIn) }
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(pendingAuthQrLogin, selectedRegion.supportsQrLogin) {
@@ -156,8 +169,11 @@ fun AuthScreen(
                     AuthScreenState.WELCOME_LANDING -> {
                         WelcomeLandingView(
                             selectedRegion = selectedRegion,
+                            isRegionSpotlight = isRegionSpotlight,
+                            onDismissRegionSpotlight = { isRegionSpotlight = false },
                             onSelectRegionClick = { showRegionPicker = true },
                             onLoginPrimaryClick = {
+                                isRegionSpotlight = false
                                 lastUseEsia = true
                                 if (selectedRegion.isGosuslugiProvider) {
                                     screenState = AuthScreenState.WEBVIEW_LOGIN
@@ -168,12 +184,19 @@ fun AuthScreen(
                                 }
                             },
                             onLoginKauthClick = {
+                                isRegionSpotlight = false
                                 lastUseEsia = false
                                 screenState = AuthScreenState.OAUTH_WAITING
                                 viewModel.startOAuthLogin(context, useEsia = false)
                             },
-                            onQrLoginClick = { screenState = AuthScreenState.QR_LOGIN },
-                            onContinueDemoClick = onAuthSuccess
+                            onQrLoginClick = {
+                                isRegionSpotlight = false
+                                screenState = AuthScreenState.QR_LOGIN
+                            },
+                            onContinueDemoClick = {
+                                isRegionSpotlight = false
+                                onAuthSuccess()
+                            }
                         )
                     }
 
@@ -367,10 +390,12 @@ fun AuthScreen(
             onSelectPreset = { rgn ->
                 viewModel.selectRegion(rgn)
                 showRegionPicker = false
+                isRegionSpotlight = false
             },
             onSelectCustom = { customUrl ->
                 viewModel.selectRegion(ru.mesh.expressive.data.remote.RegionRegistry.REGION_CUSTOM, customUrl)
                 showRegionPicker = false
+                isRegionSpotlight = false
             },
             onDismiss = { showRegionPicker = false }
         )
@@ -541,209 +566,349 @@ private fun HowItWorksInfoItem(
 @Composable
 private fun WelcomeLandingView(
     selectedRegion: ru.mesh.expressive.data.remote.RegionConfig,
+    isRegionSpotlight: Boolean = false,
+    initialShowContinueHint: Boolean = false,
+    onDismissRegionSpotlight: () -> Unit = {},
     onSelectRegionClick: () -> Unit,
     onLoginPrimaryClick: () -> Unit,
     onLoginKauthClick: () -> Unit,
     onQrLoginClick: () -> Unit,
     onContinueDemoClick: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    var hasEntered by remember { mutableStateOf(initialShowContinueHint) }
+    var showContinueHint by remember { mutableStateOf(initialShowContinueHint) }
+
+    LaunchedEffect(Unit) {
+        hasEntered = true
+    }
+
+    LaunchedEffect(isRegionSpotlight) {
+        if (isRegionSpotlight) {
+            if (!initialShowContinueHint) {
+                showContinueHint = false
+                kotlinx.coroutines.delay(500L)
+            }
+            showContinueHint = true
+        } else {
+            showContinueHint = false
+        }
+    }
+
+    val enterScale by animateFloatAsState(
+        targetValue = if (hasEntered) 1f else 0.88f,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
+        label = "regionEnterScale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (hasEntered) 1f else 0f,
+        animationSpec = tween(260),
+        label = "regionEnterAlpha"
+    )
+    val spotlightProgress by animateFloatAsState(
+        targetValue = if (isRegionSpotlight) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f),
+        label = "regionSpotlightProgress"
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize()
     ) {
-        // Top: expressive tonal region selector
-        val regionInteraction = remember { MutableInteractionSource() }
-        val isRegionPressed by regionInteraction.collectIsPressedAsState()
-        val regionScale by animateFloatAsState(
-            targetValue = if (isRegionPressed) 0.975f else 1f,
-            animationSpec = spring(dampingRatio = 0.9f, stiffness = 1400f),
-            label = "regionSelectorScale"
-        )
-        Surface(
+        val containerHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        var pillHeightPx by remember { mutableFloatStateOf(with(density) { 68.dp.toPx() }) }
+        val topPaddingPx = with(density) { 20.dp.toPx() }
+        val centerTopPx = ((containerHeightPx - pillHeightPx) / 2f).coerceAtLeast(topPaddingPx)
+        val pillTranslationY = lerp(0f, centerTopPx - topPaddingPx, spotlightProgress)
+
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = regionScale
-                    scaleY = regionScale
-                }
-                .clip(PillShape)
-                .clickable(
-                    interactionSource = regionInteraction,
-                    indication = LocalIndication.current,
-                    onClick = onSelectRegionClick
-                ),
-            shape = PillShape,
-            color = MaterialTheme.colorScheme.primaryContainer
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Top spacer reserving room for the animated region selector pill
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { pillHeightPx.toDp() })
+            )
+
+            // Center: compact hero emblem + title
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
+                        .size(88.dp)
+                        .clip(M3Cookie7Shape(7))
                         .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (selectedRegion.isCollege) Icons.Rounded.School else Icons.Rounded.Public,
+                        imageVector = Icons.Rounded.School,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(46.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Регион или колледж",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
-                    )
-                    Text(
-                        text = selectedRegion.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = selectedRegion.apiHost,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.UnfoldMore,
-                    contentDescription = "Выбрать регион",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .padding(end = 8.dp)
-                        .size(22.dp)
-                )
-            }
-        }
 
-        // Center: compact hero emblem + title
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(M3Cookie7Shape(7))
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.School,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(46.dp)
-                )
-            }
+                Spacer(modifier = Modifier.height(20.dp))
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = "Дневник МЭШ",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Material 3 Expressive клиент без трекеров и телеметрии",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-
-        // Bottom: primary action buttons without scroll
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = onLoginPrimaryClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (selectedRegion.usesMosRuOAuth) "Войти через mos.ru" else "Войти через Госуслуги (ЕСИА)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    text = "Дневник МЭШ",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Эстетичный и быстрый клиент без рекламы, трекеров и телеметрии",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
 
-            if (!selectedRegion.usesMosRuOAuth && !selectedRegion.isGosuslugiProvider) {
-                OutlinedButton(
-                    onClick = onLoginKauthClick,
+            // Bottom: primary action buttons without scroll
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onLoginPrimaryClick,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
-                    shape = PillShape
+                        .height(54.dp),
+                    shape = PillShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
-                    Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Логин региона (${selectedRegion.shortName})",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
+                        text = if (selectedRegion.usesMosRuOAuth) "Войти через mos.ru" else "Войти через Госуслуги (ЕСИА)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-            }
 
-            if (selectedRegion.supportsQrLogin) {
+                if (!selectedRegion.usesMosRuOAuth && !selectedRegion.isGosuslugiProvider) {
+                    OutlinedButton(
+                        onClick = onLoginKauthClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = PillShape
+                    ) {
+                        Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Логин региона (${selectedRegion.shortName})",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                if (selectedRegion.supportsQrLogin) {
+                    TextButton(
+                        onClick = onQrLoginClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp),
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.QrCode2,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Войти по QR-ссылке",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+
                 TextButton(
-                    onClick = onQrLoginClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp),
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    onClick = onContinueDemoClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = PillShape
                 ) {
-                    Icon(
-                        Icons.Rounded.QrCode2,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Войти по QR-ссылке",
+                        text = "Попробовать в демо-режиме",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Dimmed backdrop during initial centered region selection; tap anywhere outside region pill returns it to top
+        if (spotlightProgress > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF07090F).copy(alpha = 0.86f * spotlightProgress))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDismissRegionSpotlight()
+                        }
+                    )
+            )
+        }
+
+        // Expressive tonal region selector (starts centered with soft glow, returns smoothly to top)
+        val regionInteraction = remember { MutableInteractionSource() }
+        val isRegionPressed by regionInteraction.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (isRegionPressed) 0.975f else 1f,
+            animationSpec = spring(dampingRatio = 0.9f, stiffness = 1400f),
+            label = "regionSelectorScale"
+        )
+        val glowColor = MaterialTheme.colorScheme.primary
+        val totalScale = enterScale * pressScale * lerp(1f, 1.03f, spotlightProgress)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        if (size.height > 0) pillHeightPx = size.height.toFloat()
+                    }
+                    .graphicsLayer {
+                        translationY = pillTranslationY
+                        scaleX = totalScale
+                        scaleY = totalScale
+                        alpha = enterAlpha
+                    }
+                    .drawBehind {
+                        if (spotlightProgress > 0.01f) {
+                            val haloPadX = 18.dp.toPx()
+                            val haloPadY = 14.dp.toPx()
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        glowColor.copy(alpha = 0.36f * spotlightProgress),
+                                        glowColor.copy(alpha = 0.14f * spotlightProgress),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = (size.width * 0.65f).coerceAtLeast(1f)
+                                ),
+                                topLeft = Offset(-haloPadX, -haloPadY),
+                                size = Size(size.width + haloPadX * 2f, size.height + haloPadY * 2f),
+                                cornerRadius = CornerRadius(size.height, size.height)
+                            )
+                        }
+                    }
+                    .clip(PillShape)
+                    .clickable(
+                        interactionSource = regionInteraction,
+                        indication = LocalIndication.current,
+                        onClick = onSelectRegionClick
+                    ),
+                shape = PillShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shadowElevation = (10f * spotlightProgress).dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selectedRegion.isCollege) Icons.Rounded.School else Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isRegionSpotlight) "Выберите свой регион" else "Регион или колледж",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                        )
+                        Text(
+                            text = selectedRegion.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = selectedRegion.apiHost,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.UnfoldMore,
+                        contentDescription = "Выбрать регион",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(22.dp)
                     )
                 }
             }
 
-            TextButton(
-                onClick = onContinueDemoClick,
-                modifier = Modifier.fillMaxWidth(),
-                shape = PillShape
+            // Small gray caption appearing 0.5s after region spotlight: returns pill to top
+            AnimatedVisibility(
+                visible = isRegionSpotlight && showContinueHint,
+                enter = fadeIn(tween(280)) + slideInVertically(spring(dampingRatio = 0.9f, stiffness = 450f)) { it / 4 },
+                exit = fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        translationY = pillTranslationY + pillHeightPx + with(density) { 18.dp.toPx() }
+                    }
             ) {
                 Text(
-                    text = "Демо-режим",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Мой регион — ${selectedRegion.shortName}, продолжить",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFB4BAC6),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .clip(PillShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDismissRegionSpotlight()
+                            }
+                        )
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
         }
@@ -1304,13 +1469,51 @@ private fun InAppAuthWebView(
     }
 }
 
-@Preview(showBackground = true, widthDp = 412, heightDp = 915)
+@Preview(showBackground = true, widthDp = 412, heightDp = 915, name = "Welcome Spotlight Dark")
 @Composable
-private fun AuthWelcomeMoscowPreview() {
-    MeshExpressiveTheme(darkTheme = true) {
+private fun AuthWelcomeSpotlightDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "MONOCHROME") {
         Surface(color = MaterialTheme.colorScheme.surface) {
             WelcomeLandingView(
                 selectedRegion = ru.mesh.expressive.data.remote.RegionRegistry.MOSCOW,
+                isRegionSpotlight = true,
+                initialShowContinueHint = true,
+                onSelectRegionClick = {},
+                onLoginPrimaryClick = {},
+                onLoginKauthClick = {},
+                onQrLoginClick = {},
+                onContinueDemoClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 915, name = "Welcome Moscow Light")
+@Composable
+private fun AuthWelcomeMoscowLightPreview() {
+    MeshExpressiveTheme(darkTheme = false, dynamicColor = false, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            WelcomeLandingView(
+                selectedRegion = ru.mesh.expressive.data.remote.RegionRegistry.MOSCOW,
+                isRegionSpotlight = false,
+                onSelectRegionClick = {},
+                onLoginPrimaryClick = {},
+                onLoginKauthClick = {},
+                onQrLoginClick = {},
+                onContinueDemoClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 915)
+@Composable
+private fun AuthWelcomeMoscowPreview() {
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            WelcomeLandingView(
+                selectedRegion = ru.mesh.expressive.data.remote.RegionRegistry.MOSCOW,
+                isRegionSpotlight = false,
                 onSelectRegionClick = {},
                 onLoginPrimaryClick = {},
                 onLoginKauthClick = {},

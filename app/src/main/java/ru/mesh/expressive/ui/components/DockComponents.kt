@@ -154,6 +154,7 @@ fun ExpressiveCapsuleDock(
     onTabSelected: (MainTab) -> Unit,
     rightAction: String = "SETTINGS",
     dockOpacity: Float = 1f,
+    hasUnreadEvents: Boolean = false,
     onRightActionClick: () -> Unit = {},
     onRightActionLongClick: (() -> Unit)? = null,
     rightActionMenuContent: @Composable () -> Unit = {},
@@ -366,6 +367,7 @@ fun ExpressiveCapsuleDock(
             val (actionIcon, actionDesc) = when (rightAction) {
                 "SEARCH" -> Icons.Rounded.Search to "Поиск"
                 "DRAWER" -> Icons.Rounded.Menu to "Меню"
+                "EVENTS" -> Icons.Rounded.Notifications to "Лента событий"
                 else -> SymbolSettings to "Настройки"
             }
 
@@ -397,12 +399,31 @@ fun ExpressiveCapsuleDock(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = actionIcon,
-                            contentDescription = actionDesc,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = actionIcon,
+                                contentDescription = actionDesc,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            if (rightAction == "EVENTS" && hasUnreadEvents) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .then(
+                                            Modifier.padding(0.dp)
+                                        )
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxSize(),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary
+                                    ) {}
+                                }
+                            }
+                        }
                     }
                 }
                 rightActionMenuContent()

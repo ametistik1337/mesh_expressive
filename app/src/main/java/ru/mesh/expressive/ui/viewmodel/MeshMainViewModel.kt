@@ -1530,17 +1530,38 @@ class MeshMainViewModel(
 
     fun setDockRightAction(action: String) {
         val normalized = when (action) {
-            "SETTINGS", "SEARCH", "DRAWER", "NONE" -> action
+            "SETTINGS", "SEARCH", "DRAWER", "EVENTS", "NONE" -> action
             else -> "SETTINGS"
         }
         sessionManager.dockRightAction = normalized
         _dockRightAction.value = normalized
-        if (normalized == "SEARCH" && _searchPlacement.value != "DOCK") {
-            sessionManager.searchPlacement = "DOCK"
-            _searchPlacement.value = "DOCK"
-        } else if (normalized != "SEARCH" && _dockStyle.value == "CAPSULE" && _searchPlacement.value == "DOCK") {
-            sessionManager.searchPlacement = "HEADER_RIGHT"
-            _searchPlacement.value = "HEADER_RIGHT"
+        if (normalized == "SEARCH") {
+            if (_searchPlacement.value != "DOCK") {
+                sessionManager.searchPlacement = "DOCK"
+                _searchPlacement.value = "DOCK"
+            }
+            if (_eventsFeedPlacement.value == "DOCK") {
+                sessionManager.eventsFeedPlacement = "HEADER_PROFILE_LEFT"
+                _eventsFeedPlacement.value = "HEADER_PROFILE_LEFT"
+            }
+        } else if (normalized == "EVENTS") {
+            if (_eventsFeedPlacement.value != "DOCK") {
+                sessionManager.eventsFeedPlacement = "DOCK"
+                _eventsFeedPlacement.value = "DOCK"
+            }
+            if (_searchPlacement.value == "DOCK") {
+                sessionManager.searchPlacement = "HEADER_RIGHT"
+                _searchPlacement.value = "HEADER_RIGHT"
+            }
+        } else if (_dockStyle.value == "CAPSULE") {
+            if (_searchPlacement.value == "DOCK") {
+                sessionManager.searchPlacement = "HEADER_RIGHT"
+                _searchPlacement.value = "HEADER_RIGHT"
+            }
+            if (_eventsFeedPlacement.value == "DOCK") {
+                sessionManager.eventsFeedPlacement = "HEADER_PROFILE_LEFT"
+                _eventsFeedPlacement.value = "HEADER_PROFILE_LEFT"
+            }
         }
     }
 
@@ -1551,9 +1572,15 @@ class MeshMainViewModel(
         }
         sessionManager.searchPlacement = normalized
         _searchPlacement.value = normalized
-        if (normalized == "DOCK" && _dockStyle.value == "CAPSULE" && _dockRightAction.value != "SEARCH") {
-            sessionManager.dockRightAction = "SEARCH"
-            _dockRightAction.value = "SEARCH"
+        if (normalized == "DOCK" && _dockStyle.value == "CAPSULE") {
+            if (_dockRightAction.value != "SEARCH") {
+                sessionManager.dockRightAction = "SEARCH"
+                _dockRightAction.value = "SEARCH"
+            }
+            if (_eventsFeedPlacement.value == "DOCK") {
+                sessionManager.eventsFeedPlacement = "HEADER_PROFILE_LEFT"
+                _eventsFeedPlacement.value = "HEADER_PROFILE_LEFT"
+            }
         } else if (normalized != "DOCK" && _dockStyle.value == "CAPSULE" && _dockRightAction.value == "SEARCH") {
             sessionManager.dockRightAction = "SETTINGS"
             _dockRightAction.value = "SETTINGS"
@@ -2884,11 +2911,24 @@ class MeshMainViewModel(
 
     fun setEventsFeedPlacement(placement: String) {
         val normalized = when (placement) {
-            "HEADER_PROFILE_LEFT", "HEADER_LEFT", "DRAWER", "HIDDEN" -> placement
+            "HEADER_PROFILE_LEFT", "HEADER_LEFT", "DRAWER", "DOCK", "HIDDEN" -> placement
             else -> "HEADER_PROFILE_LEFT"
         }
         sessionManager.eventsFeedPlacement = normalized
         _eventsFeedPlacement.value = normalized
+        if (normalized == "DOCK" && _dockStyle.value == "CAPSULE") {
+            if (_dockRightAction.value != "EVENTS") {
+                sessionManager.dockRightAction = "EVENTS"
+                _dockRightAction.value = "EVENTS"
+            }
+            if (_searchPlacement.value == "DOCK") {
+                sessionManager.searchPlacement = "HEADER_RIGHT"
+                _searchPlacement.value = "HEADER_RIGHT"
+            }
+        } else if (normalized != "DOCK" && _dockStyle.value == "CAPSULE" && _dockRightAction.value == "EVENTS") {
+            sessionManager.dockRightAction = "SETTINGS"
+            _dockRightAction.value = "SETTINGS"
+        }
     }
 
     private var lastTestRawUrl: String? = null

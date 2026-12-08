@@ -793,6 +793,7 @@ fun DockStylePickerCard(
                     listOf(
                         "SETTINGS" to "Настройки",
                         "SEARCH" to "Поиск",
+                        "EVENTS" to "Лента",
                         "DRAWER" to "Меню",
                         "NONE" to "Скрыть"
                     )
@@ -868,6 +869,7 @@ fun DockStylePickerCard(
                 listOf(
                     "HEADER_PROFILE_LEFT" to "Слева от профиля",
                     "HEADER_LEFT" to "Слева в шапке",
+                    "DOCK" to "В доке",
                     "DRAWER" to if (isTopMenu) "В верхнем меню" else "В боковом меню",
                     "HIDDEN" to "Скрыть"
                 )

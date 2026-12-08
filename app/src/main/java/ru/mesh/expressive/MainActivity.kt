@@ -38,6 +38,7 @@ import ru.mesh.expressive.ui.components.TopPullMenuScrim
 import ru.mesh.expressive.ui.components.TopPullNavigationMenu
 import ru.mesh.expressive.ui.components.rememberTopPullMenuState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.border
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -281,6 +282,19 @@ fun MeshMainApp(
     val isTokenRefreshOverlayDismissed by viewModel.isTokenRefreshOverlayDismissed.collectAsState()
     val showReAuthDialog by viewModel.showReAuthDialog.collectAsState()
     val isAutoUpdatesAndCounterEnabled by viewModel.isAutoUpdatesAndCounterEnabled.collectAsState()
+    val bypassVpnForNetwork by viewModel.bypassVpnForNetwork.collectAsState()
+    val onboardingWallpaperPath by viewModel.wallpaperPath.collectAsState()
+    val onboardingAccentPresetId by viewModel.accentPresetId.collectAsState()
+    val onboardingWallpaperAccentArgb by viewModel.wallpaperAccentArgb.collectAsState()
+    val onboardingFontId by viewModel.appFontId.collectAsState()
+    val themeReveal = ru.mesh.expressive.ui.components.LocalThemeReveal.current
+    var onboardingStepIndex by rememberSaveable(showOnboardingGuide) { mutableIntStateOf(0) }
+    var pendingOnboardingWallpaperUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val onboardingWallpaperPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) pendingOnboardingWallpaperUri = uri
+    }
     val availableUpdate by viewModel.availableUpdate.collectAsState()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -1453,9 +1467,11 @@ fun MeshMainApp(
                                 }
                             )
                         } else if (dockStyle == "CAPSULE") {
-                            val effectiveRightAction = when (searchPlacement) {
-                                "DOCK" -> "SEARCH"
-                                else -> if (dockRightAction == "SEARCH") "NONE" else dockRightAction
+                            val effectiveRightAction = when {
+                                searchPlacement == "DOCK" -> "SEARCH"
+                                eventsFeedPlacement == "DOCK" -> "EVENTS"
+                                dockRightAction == "SEARCH" || dockRightAction == "EVENTS" -> "NONE"
+                                else -> dockRightAction
                             }
                             val dockOpacity by viewModel.dockOpacity.collectAsState()
                             ru.mesh.expressive.ui.components.ExpressiveCapsuleDock(
@@ -1464,9 +1480,11 @@ fun MeshMainApp(
                                 onTabSelected = onDockTabSelected,
                                 rightAction = effectiveRightAction,
                                 dockOpacity = dockOpacity,
+                                hasUnreadEvents = hasUnreadEvents,
                                 onRightActionClick = {
                                     when (effectiveRightAction) {
                                         "SETTINGS" -> viewModel.selectTab(MainTab.SETTINGS)
+                                        "EVENTS" -> viewModel.selectTab(MainTab.EVENTS_FEED)
                                         "SEARCH" -> {
                                             searchQuery = ""
                                             isSearchOpen = true
@@ -1511,6 +1529,12 @@ fun MeshMainApp(
                                 } else {
                                     null
                                 },
+                                onEventsClick = if (eventsFeedPlacement == "DOCK") {
+                                    { viewModel.selectTab(MainTab.EVENTS_FEED) }
+                                } else {
+                                    null
+                                },
+                                hasUnreadEvents = hasUnreadEvents,
                                 modifier = Modifier.onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
                             )
                         }
@@ -1532,6 +1556,71 @@ fun MeshMainApp(
         }
         if (isTopMenu && currentTab != MainTab.AUTH) {
             TopPullMenuScrim(state = topMenuState)
+        }
+        if (showOnboardingGuide && currentTab != MainTab.AUTH) {
+            val guideVisible = !isDashboardEditMode && !drawerState.isOpen && !topMenuState.isVisible && !hasModalScreen
+            AnimatedVisibility(
+                visible = guideVisible,
+                enter = fadeIn(tween(260)),
+                exit = fadeOut(tween(180))
+            ) {
+                ru.mesh.expressive.ui.components.OnboardingGuideOverlay(
+                    menuRect = menuTargetRect,
+                    profileRect = profileTargetRect,
+                    dockRect = dockTargetRect,
+                    isTopMenu = isTopMenu,
+                    menuStyle = menuStyle,
+                    onSelectMenuStyle = { viewModel.setMenuStyle(it) },
+                    dockStyle = dockStyle,
+                    onSelectDockStyle = { viewModel.setDockStyle(it) },
+                    dockRightAction = dockRightAction,
+                    onSelectDockRightAction = { viewModel.setDockRightAction(it) },
+                    initialUpdatesEnabled = isAutoUpdatesAndCounterEnabled,
+                    onUpdatesEnabledChange = { viewModel.toggleAutoUpdatesAndCounter(it) },
+                    bypassVpnEnabled = bypassVpnForNetwork,
+                    onBypassVpnChange = { viewModel.toggleBypassVpn(context, it) },
+                    searchPlacement = searchPlacement,
+                    onSelectSearchPlacement = { viewModel.setSearchPlacement(it) },
+                    eventsFeedPlacement = eventsFeedPlacement,
+                    onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) },
+                    wallpaperPath = onboardingWallpaperPath,
+                    onPickWallpaper = { onboardingWallpaperPicker.launch("image/*") },
+                    onRemoveWallpaper = {
+                        if (themeReveal != null) {
+                            themeReveal.reveal(null) { viewModel.setWallpaper(null) }
+                        } else {
+                            viewModel.setWallpaper(null)
+                        }
+                    },
+                    selectedAccentId = onboardingAccentPresetId,
+                    wallpaperAccentArgb = onboardingWallpaperAccentArgb,
+                    onSelectAccent = { id, custom -> viewModel.setAccentPreset(id, custom) },
+                    selectedFontId = onboardingFontId,
+                    onSelectFont = { viewModel.setAppFontId(it) },
+                    onTriggerMenuClick = {
+                        if (isTopMenu) {
+                            coroutineScope.launch { topMenuState.open() }
+                        } else {
+                            coroutineScope.launch { drawerState.open() }
+                        }
+                    },
+                    onTriggerMenuLongClick = { showTopMenuContextMenu = true },
+                    onTriggerProfileClick = { viewModel.selectTab(MainTab.SETTINGS) },
+                    onEnsureDashboardTab = {
+                        if (currentTab != MainTab.DASHBOARD) {
+                            viewModel.selectTab(MainTab.DASHBOARD)
+                            val dashIdx = dockTabs.indexOf(MainTab.DASHBOARD)
+                            if (dashIdx >= 0 && pagerState.currentPage != dashIdx) {
+                                coroutineScope.launch { pagerState.scrollToPage(dashIdx) }
+                            }
+                        }
+                    },
+                    onOpenDashboardEditor = { viewModel.enterDashboardEditMode() },
+                    externalStepIndex = onboardingStepIndex,
+                    onStepIndexChange = { onboardingStepIndex = it },
+                    onDismiss = { viewModel.completeOnboardingGuide() }
+                )
+            }
         }
         }
 
@@ -1672,15 +1761,18 @@ fun MeshMainApp(
         ru.mesh.expressive.ui.components.CdzSolveOverlay(viewModel = viewModel)
         ru.mesh.expressive.ui.components.CdzResultOverlay(viewModel = viewModel)
 
-        if (showOnboardingGuide && currentTab != MainTab.AUTH) {
-            ru.mesh.expressive.ui.components.OnboardingGuideOverlay(
-                menuRect = menuTargetRect,
-                profileRect = profileTargetRect,
-                dockRect = dockTargetRect,
-                isTopMenu = isTopMenu,
-                initialUpdatesEnabled = isAutoUpdatesAndCounterEnabled,
-                onUpdatesEnabledChange = { viewModel.toggleAutoUpdatesAndCounter(it) },
-                onDismiss = { viewModel.completeOnboardingGuide() }
+        pendingOnboardingWallpaperUri?.let { uri ->
+            ru.mesh.expressive.ui.components.WallpaperCropDialog(
+                imageUri = uri,
+                onDismiss = { pendingOnboardingWallpaperUri = null },
+                onCropped = { path ->
+                    pendingOnboardingWallpaperUri = null
+                    if (themeReveal != null) {
+                        themeReveal.reveal(null) { viewModel.setWallpaper(path) }
+                    } else {
+                        viewModel.setWallpaper(path)
+                    }
+                }
             )
         }
 
@@ -1905,7 +1997,9 @@ fun ExpressiveFloatingDock(
     modifier: Modifier = Modifier,
     tabs: List<MainTab> = listOf(MainTab.DASHBOARD, MainTab.SCHEDULE, MainTab.HOMEWORK, MainTab.MARKS),
     dockOpacity: Float = 1f,
-    onSearchClick: (() -> Unit)? = null
+    onSearchClick: (() -> Unit)? = null,
+    onEventsClick: (() -> Unit)? = null,
+    hasUnreadEvents: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -2009,7 +2103,7 @@ fun ExpressiveFloatingDock(
                         label = "dockStartRadius_$index"
                     )
                     val endRadius by animateDpAsState(
-                        targetValue = if (isSelected || (isLast && onSearchClick == null)) 28.dp else 12.dp,
+                        targetValue = if (isSelected || (isLast && onSearchClick == null && onEventsClick == null)) 28.dp else 12.dp,
                         animationSpec = dpSpring,
                         label = "dockEndRadius_$index"
                     )
@@ -2115,8 +2209,8 @@ fun ExpressiveFloatingDock(
                 val searchShape = RoundedCornerShape(
                     topStart = 12.dp,
                     bottomStart = 12.dp,
-                    topEnd = 28.dp,
-                    bottomEnd = 28.dp
+                    topEnd = if (onEventsClick == null) 28.dp else 12.dp,
+                    bottomEnd = if (onEventsClick == null) 28.dp else 12.dp
                 )
                 Surface(
                     onClick = {
@@ -2139,6 +2233,36 @@ fun ExpressiveFloatingDock(
                             contentDescription = "Поиск",
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+            if (onEventsClick != null) {
+                val eventsShape = RoundedCornerShape(
+                    topStart = 12.dp,
+                    bottomStart = 12.dp,
+                    topEnd = 28.dp,
+                    bottomEnd = 28.dp
+                )
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onEventsClick()
+                    },
+                    modifier = Modifier
+                        .width(54.dp)
+                        .fillMaxHeight(),
+                    shape = eventsShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shadowElevation = 2.dp
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HeaderNotificationsBellIcon(
+                            hasUnread = hasUnreadEvents,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
