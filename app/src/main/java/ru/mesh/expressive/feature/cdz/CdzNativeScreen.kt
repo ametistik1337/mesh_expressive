@@ -165,7 +165,7 @@ fun CdzNativeScreen(
     var aiApplyingScript by remember { mutableStateOf(false) }
     var aiReport by remember(viewModel.attemptId) { mutableStateOf<CdzAiBatchSaveReport?>(null) }
     var aiExportFeedback by remember { mutableStateOf<String?>(null) }
-    var aiOnlyUnsolved by remember(viewModel.attemptId) { mutableStateOf(true) }
+    var aiOnlyUnsolved by remember(viewModel.attemptId) { mutableStateOf(false) }
     val unsolvedTasks = remember(viewModel.tasks, viewModel.saved, viewModel.draft) {
         viewModel.tasks.filterNot { viewModel.isDone(it.id) }
     }

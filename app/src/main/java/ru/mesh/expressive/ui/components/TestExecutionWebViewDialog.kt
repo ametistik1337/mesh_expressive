@@ -58,9 +58,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.mesh.expressive.feature.cdz.CdzAiAssistantSheet
+import ru.mesh.expressive.feature.cdz.CdzAiBatchSaveReport
+import ru.mesh.expressive.feature.cdz.CdzImageDestination
+import ru.mesh.expressive.feature.cdz.CdzPromptMode
 import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
-import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import java.io.File
 import java.util.UUID
@@ -89,6 +92,11 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         val pendingNonceRef = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
         val pendingAiSolveRef = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
         var pendingCdzExport by remember { mutableStateOf<PendingCdzExportData?>(null) }
+        var webViewPromptMode by remember { mutableStateOf(CdzPromptMode.NORMAL) }
+        var webViewExportFeedback by remember { mutableStateOf<String?>(null) }
+        var webViewScriptText by remember(targetUrl) { mutableStateOf("") }
+        var webViewApplyingScript by remember { mutableStateOf(false) }
+        var webViewReport by remember(targetUrl) { mutableStateOf<CdzAiBatchSaveReport?>(null) }
         val aiEndpoint = remember(targetUrl) { ru.mesh.expressive.data.ai.AiEndpointStore(viewModel.sessionManager).activeReadyEndpoint() }
         val aiRepository = remember { ru.mesh.expressive.data.repository.AiRepository() }
         var aiSheetVisible by remember { mutableStateOf(false) }
@@ -606,42 +614,104 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
             }
 
             pendingCdzExport?.let { exportData ->
-                CdzImageDestinationSheet(
-                    imagesCount = exportData.preparedImages.size,
+                CdzAiAssistantSheet(
+                    visible = true,
                     taskCount = exportData.taskCount,
-                    onDismiss = { pendingCdzExport = null },
-                    onSaveToGallery = {
-                        pendingCdzExport = null
+                    imageCount = exportData.preparedImages.size,
+                    preparedImagesCount = exportData.preparedImages.size,
+                    preparingImages = false,
+                    promptMode = webViewPromptMode,
+                    onPromptModeChange = { webViewPromptMode = it },
+                    exportFeedback = webViewExportFeedback,
+                    onExport = { mode, destination ->
+                        val promptText = if (mode == CdzPromptMode.SCRIPT) {
+                            buildWebViewScriptPrompt(exportData.formattedText)
+                        } else {
+                            exportData.formattedText
+                        }
+                        val modeLabel = if (mode == CdzPromptMode.SCRIPT) "Промпт со скриптом" else "Обычный промпт"
                         coroutineScope.launch {
-                            val savedCount = withContext(Dispatchers.IO) {
-                                saveCdzImagesToGallery(context, exportData.preparedImages)
+                            val status = when {
+                                exportData.preparedImages.isEmpty() || destination == CdzImageDestination.TEXT_ONLY -> {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", promptText))
+                                    if (exportData.taskCount > 0) {
+                                        "$modeLabel скопирован (${exportData.taskCount} зад.)"
+                                    } else {
+                                        "$modeLabel скопирован"
+                                    }
+                                }
+                                destination == CdzImageDestination.GALLERY_AND_TEXT -> {
+                                    val savedCount = withContext(Dispatchers.IO) {
+                                        saveCdzImagesToGallery(context, exportData.preparedImages)
+                                    }
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", promptText))
+                                    if (savedCount > 0) {
+                                        "$modeLabel в буфере, в галерее фото: $savedCount"
+                                    } else {
+                                        "$modeLabel скопирован (не удалось сохранить фото в галерею)"
+                                    }
+                                }
+                                destination == CdzImageDestination.CLIPBOARD_HISTORY -> {
+                                    copyCdzImagesAndTextToClipboard(
+                                        context = context,
+                                        exportData = exportData.copy(formattedText = promptText),
+                                    )
+                                    "$modeLabel и фото (${exportData.preparedImages.size} шт.) в истории буфера"
+                                }
+                                else -> "$modeLabel скопирован"
                             }
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
-                            val msg = if (savedCount > 0) {
-                                "Сохранено в галерею: $savedCount фото. Текст промпта скопирован"
-                            } else {
-                                "Не удалось сохранить фото, текст промпта скопирован"
-                            }
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            webViewExportFeedback = status
+                            Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onCopyToClipboardHistory = {
-                        pendingCdzExport = null
-                        coroutineScope.launch {
-                            copyCdzImagesAndTextToClipboard(context, exportData)
-                        }
+                    scriptText = webViewScriptText,
+                    onScriptTextChange = {
+                        webViewScriptText = it
+                        if (webViewReport != null) webViewReport = null
                     },
-                    onCopyTextOnly = {
-                        pendingCdzExport = null
+                    onPasteScript = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", exportData.formattedText))
-                        Toast.makeText(
-                            context,
-                            if (exportData.taskCount > 0) "Скопировано заданий: ${exportData.taskCount} (только текст)" else "Текст заданий скопирован",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                        val pasted = clipboard.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                            .orEmpty()
+                        if (pasted.isBlank()) {
+                            Toast.makeText(context, "В буфере обмена нет текста", Toast.LENGTH_SHORT).show()
+                        } else {
+                            webViewScriptText = pasted
+                            webViewReport = null
+                        }
+                    },
+                    onClearScript = {
+                        webViewScriptText = ""
+                        webViewReport = null
+                    },
+                    applyingScript = webViewApplyingScript,
+                    onApplyScript = {
+                        webViewReport = CdzAiBatchSaveReport(
+                            savedCount = 0,
+                            totalAttempted = 0,
+                            warnings = emptyList(),
+                            fatalError = "Автозаполнение JSON работает в нативном экране ЦДЗ; во встроенном браузере используйте ответы из обычного промпта",
+                        )
+                    },
+                    onApplyScriptDelayed = {
+                        webViewReport = CdzAiBatchSaveReport(
+                            savedCount = 0,
+                            totalAttempted = 0,
+                            warnings = emptyList(),
+                            fatalError = "Отложенная отправка JSON работает в нативном экране ЦДЗ; во встроенном браузере используйте ответы из обычного промпта",
+                        )
+                    },
+                    report = webViewReport,
+                    onDismiss = {
+                        pendingCdzExport = null
+                        webViewExportFeedback = null
+                    },
                 )
             }
 
@@ -788,34 +858,15 @@ private suspend fun handleCdzExtractedPayload(
         return
     }
 
-    if (preparedImages.isNotEmpty()) {
-        withContext(Dispatchers.Main) {
-            onShowDestinationSheet(
-                PendingCdzExportData(
-                    formattedText = formattedText,
-                    taskCount = taskCount,
-                    preparedImages = preparedImages,
-                    failedCount = failedCount
-                )
-            )
-        }
-        return
-    }
-
     withContext(Dispatchers.Main) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("ЦДЗ задания", formattedText))
-
-        val toastMsg = when {
-            failedCount > 0 && taskCount > 0 ->
-                "Скопировано заданий: $taskCount (фото не скачались: $failedCount, ссылки в тексте)"
-            taskCount > 0 ->
-                "Скопировано заданий: $taskCount и промпт"
-            else ->
-                "Текст заданий и промпт скопированы"
-        }
-        val toastDuration = if (failedCount > 0) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-        Toast.makeText(context, toastMsg, toastDuration).show()
+        onShowDestinationSheet(
+            PendingCdzExportData(
+                formattedText = formattedText,
+                taskCount = taskCount,
+                preparedImages = preparedImages,
+                failedCount = failedCount
+            )
+        )
     }
 }
 
@@ -889,62 +940,18 @@ internal fun saveCdzImagesToGallery(
     return saved
 }
 
-@Composable
-internal fun CdzImageDestinationSheet(
-    imagesCount: Int,
-    taskCount: Int,
-    onDismiss: () -> Unit,
-    onSaveToGallery: () -> Unit,
-    onCopyToClipboardHistory: () -> Unit,
-    onCopyTextOnly: () -> Unit
-) {
-    androidx.activity.compose.BackHandler(onBack = onDismiss)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.52f))
-            .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            ),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                ),
-            shape = ExpressiveBottomSheetShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
-            tonalElevation = 6.dp
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 32.dp, height = 4.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-                    )
-                }
-                CdzImageDestinationSheetContent(
-                    imagesCount = imagesCount,
-                    taskCount = taskCount,
-                    onSaveToGallery = onSaveToGallery,
-                    onCopyToClipboardHistory = onCopyToClipboardHistory,
-                    onCopyTextOnly = onCopyTextOnly
-                )
-            }
-        }
+private fun buildWebViewScriptPrompt(formattedText: String): String {
+    return buildString {
+        appendLine("Реши задания из ЦДЗ и верни JSON со СВОИМИ РЕШЁННЫМИ ОТВЕТАМИ:")
+        appendLine("```json")
+        appendLine("{")
+        appendLine("  \"answers\": [")
+        appendLine("    { \"task\": <номер_задания>, \"answer\": <вычисленный_ответ> }")
+        appendLine("  ]")
+        appendLine("}")
+        appendLine("```")
+        appendLine()
+        append(formattedText)
     }
 }
 
@@ -1098,200 +1105,7 @@ private fun WebViewAiSolveBottomSheet(
     }
 }
 
-@Composable
-private fun CdzImageDestinationSheetContent(
-    imagesCount: Int,
-    taskCount: Int,
-    onSaveToGallery: () -> Unit,
-    onCopyToClipboardHistory: () -> Unit,
-    onCopyTextOnly: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 28.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Фотографии в ЦДЗ ($imagesCount шт.)",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (taskCount > 0) {
-                        "Найдено заданий: $taskCount. Выберите, куда сохранить картинки"
-                    } else {
-                        "Выберите, куда сохранить картинки для промпта"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            CdzDestinationSegmentItem(
-                index = 0,
-                count = 3,
-                icon = Icons.Rounded.PhotoLibrary,
-                title = "Сохранить в галерею + текст в буфер",
-                subtitle = "Фото в Pictures/MeshExpressive, удобно для любых нейросетей",
-                highlighted = true,
-                onClick = onSaveToGallery
-            )
-            CdzDestinationSegmentItem(
-                index = 1,
-                count = 3,
-                icon = Icons.Rounded.ContentCopy,
-                title = "В историю буфера обмена (Gboard)",
-                subtitle = "Фото по очереди в буфер, затем текст задания",
-                highlighted = false,
-                onClick = onCopyToClipboardHistory
-            )
-            CdzDestinationSegmentItem(
-                index = 2,
-                count = 3,
-                icon = Icons.Rounded.Description,
-                title = "Скопировать только текст",
-                subtitle = "Без сохранения картинок на устройство",
-                highlighted = false,
-                onClick = onCopyTextOnly
-            )
-        }
-    }
-}
-
-@Composable
-private fun CdzDestinationSegmentItem(
-    index: Int,
-    count: Int,
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    highlighted: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(expressiveSheetSegmentShape(index, count))
-            .clickable(onClick = onClick),
-        shape = expressiveSheetSegmentShape(index, count),
-        color = if (highlighted) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (highlighted) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                modifier = Modifier.size(38.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (highlighted) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true, widthDp = 412, uiMode = Configuration.UI_MODE_NIGHT_NO)
-@Composable
-fun CdzImageDestinationSheetLightPreview() {
-    MeshExpressiveTheme(darkTheme = false, dynamicColor = false, accentId = "MONOCHROME") {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            CdzImageDestinationSheetContent(
-                imagesCount = 3,
-                taskCount = 12,
-                onSaveToGallery = {},
-                onCopyToClipboardHistory = {},
-                onCopyTextOnly = {}
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true, widthDp = 412, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-fun CdzImageDestinationSheetDarkPreview() {
-    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "MONOCHROME") {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            CdzImageDestinationSheetContent(
-                imagesCount = 3,
-                taskCount = 12,
-                onSaveToGallery = {},
-                onCopyToClipboardHistory = {},
-                onCopyTextOnly = {}
-            )
-        }
-    }
-}
 
 internal data class PreparedCdzImagesResult(
     val prepared: List<PreparedCdzImage>,
