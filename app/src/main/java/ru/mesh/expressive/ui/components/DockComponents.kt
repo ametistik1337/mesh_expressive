@@ -147,7 +147,11 @@ fun mainTabMeta(tab: MainTab): Triple<ImageVector, ImageVector, String> {
         MainTab.WORKBOOK -> Triple(Icons.Rounded.AutoStories, Icons.Rounded.AutoStories, "Тетрадь")
         MainTab.ATTENDANCE -> Triple(Icons.Rounded.CheckCircle, Icons.Rounded.CheckCircle, "Визиты")
         MainTab.MEALS -> Triple(Icons.Rounded.Restaurant, Icons.Rounded.Restaurant, "Питание")
-        MainTab.MOSKVENOK -> Triple(Icons.Rounded.Badge, Icons.Rounded.Badge, "Москвёнок")
+        MainTab.MOSKVENOK -> Triple(
+            Icons.Rounded.Badge,
+            Icons.Rounded.Badge,
+            ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName
+        )
         MainTab.EVENTS_FEED -> Triple(Icons.Rounded.Notifications, Icons.Rounded.Notifications, "События")
         MainTab.PORTFOLIO -> Triple(Icons.Rounded.MilitaryTech, Icons.Rounded.MilitaryTech, "Портфолио")
         MainTab.GRADEBOOK -> Triple(Icons.Rounded.MenuBook, Icons.Rounded.MenuBook, "Зачётка")

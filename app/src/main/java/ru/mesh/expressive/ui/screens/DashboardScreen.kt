@@ -1035,7 +1035,7 @@ private fun DashboardBlockItemContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Москвёнок",
+                            text = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1047,15 +1047,16 @@ private fun DashboardBlockItemContent(
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
+                    val isTatarstanMeals = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.usesObrkarta
                     Text(
-                        text = String.format(java.util.Locale.getDefault(), "%.2f ₽", meals.clientBalanceRub),
+                        text = if (isTatarstanMeals) "—" else String.format(java.util.Locale.getDefault(), "%.2f ₽", meals.clientBalanceRub),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
+                        text = if (isTatarstanMeals) "Открыть Обркарту" else if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

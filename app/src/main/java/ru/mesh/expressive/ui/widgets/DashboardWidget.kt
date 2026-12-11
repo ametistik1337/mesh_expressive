@@ -523,7 +523,7 @@ private fun DashboardExpanded(snapshot: WidgetSnapshot, palette: WidgetPalette) 
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 WidgetFontText(
-                    text = "Москвёнок: $bal",
+                    text = "${ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName}: $bal",
                     color = palette.active.onSurfaceVariant,
                     fontSizeSp = 10f,
                     maxLines = 1,

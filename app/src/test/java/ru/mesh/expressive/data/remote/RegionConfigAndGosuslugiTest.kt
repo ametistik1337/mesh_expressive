@@ -17,6 +17,7 @@ class RegionConfigAndGosuslugiTest {
     fun resetRegion() {
         RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW)
         RegionRegistry.setCollegeRoleId("32")
+        RegionRegistry.applyCampusCardOverride(CampusCardKind.AUTO)
     }
 
     @Test
@@ -53,6 +54,38 @@ class RegionConfigAndGosuslugiTest {
         val chechnyaByAlt = RegionRegistry.findById(195)
         assertEquals(20, chechnyaByAlt.rgn)
         assertEquals("fgismobile_95", chechnyaByAlt.fosSlug)
+    }
+
+    @Test
+    fun `tatarstan uses obrkarta while moscow uses moskvenok`() {
+        val tatarstan = RegionRegistry.findById(RegionRegistry.REGION_TATARSTAN)
+        assertTrue(tatarstan.isTatarstanRegion)
+        assertEquals("Обркарта", tatarstan.campusCardName)
+        assertEquals("Карта «Обркарта»", tatarstan.campusCardTitle)
+        assertEquals("https://lk.obrkarta.ru", tatarstan.campusCardCabinetUrl)
+        assertEquals("https://lk.obrkarta.ru/replenish-obrcard", tatarstan.campusCardRechargeUrl)
+        assertFalse(tatarstan.supportsCampusCardQr)
+
+        val moscow = RegionRegistry.MOSCOW
+        assertFalse(moscow.isTatarstanRegion)
+        assertEquals("Москвёнок", moscow.campusCardName)
+        assertEquals("https://moskvenok.mos.ru/payment/", moscow.campusCardRechargeUrl)
+        assertTrue(moscow.supportsCampusCardQr)
+    }
+
+    @Test
+    fun `manual card override wins over region default`() {
+        RegionRegistry.applyCampusCardOverride(CampusCardKind.OBRKARTA)
+        val moscow = RegionRegistry.MOSCOW
+        assertEquals("Обркарта", moscow.campusCardName)
+        assertEquals("https://lk.obrkarta.ru/replenish-obrcard", moscow.campusCardRechargeUrl)
+        assertFalse(moscow.supportsCampusCardQr)
+
+        RegionRegistry.applyCampusCardOverride(CampusCardKind.MOSKVENOK)
+        val tatarstan = RegionRegistry.findById(RegionRegistry.REGION_TATARSTAN)
+        assertEquals("Москвёнок", tatarstan.campusCardName)
+        assertEquals("https://moskvenok.mos.ru/", tatarstan.campusCardCabinetUrl)
+        assertFalse(tatarstan.supportsCampusCardQr)
     }
 
     @Test

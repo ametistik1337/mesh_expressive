@@ -10,7 +10,7 @@
     <string name="widget_homework_desc">Счётчик ДЗ и ЦДЗ с отметкой выполнения прямо на рабочем столе</string>
 
     <string name="widget_carousel_label">Карусель МЭШ</string>
-    <string name="widget_carousel_desc">M3 Expressive карусель всех данных: урок, оценки, ДЗ, Москвёнок, каникулы</string>
+    <string name="widget_carousel_desc">M3 Expressive карусель всех данных: урок, оценки, ДЗ, карта питания, каникулы</string>
 
     <string name="widget_countdown_label">Звонки и каникулы</string>
     <string name="widget_countdown_desc">Таймер до звонка, обратный отсчёт до каникул и расписание звонков</string>

@@ -95,7 +95,7 @@ fun buildCarouselSlides(snapshot: WidgetSnapshot): List<CarouselSlideItem> {
         CarouselSlideItem(
             id = "moskvenok",
             badge = "Питание",
-            title = "Москвёнок",
+            title = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.campusCardName,
             value = balStr,
             subtitle = if (snapshot.latestVisit?.isCurrentlyInSchool == true) "В школе с ${snapshot.latestVisit.timeIn}" else "Карта питания",
             targetTab = MainTab.MOSKVENOK

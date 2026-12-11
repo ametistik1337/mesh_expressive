@@ -17,11 +17,13 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.mesh.expressive.data.remote.RegionRegistry
+import ru.mesh.expressive.ui.components.ObrkartaCabinetDialog
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -46,7 +50,20 @@ import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 @Composable
 fun MealsScreen(viewModel: MeshMainViewModel) {
     val meals by viewModel.mealsBalance.collectAsState()
+    val obrkartaState by viewModel.obrkartaState.collectAsState()
+    val region = RegionRegistry.currentRegion
     val uriHandler = LocalUriHandler.current
+    var obrkartaUrl by remember { mutableStateOf<String?>(null) }
+    val obrkartaChild = obrkartaState.children.firstOrNull()
+    val obrkartaCard = obrkartaChild?.cards?.firstOrNull { it.type == 1 }
+        ?: obrkartaChild?.cards?.firstOrNull()
+    val heroContainer = if (region.usesObrkarta) Color(0xFFFFD400) else MoskvionokBlueContainer
+    val heroOn = if (region.usesObrkarta) Color(0xFF1A1A1A) else Color(0xFF01579B)
+    val heroSecondary = if (region.usesObrkarta) Color(0xFF4A3D00) else Color(0xFF0277BD)
+    val heroAction = if (region.usesObrkarta) Color(0xFF1F1F1F) else MoskvionokBlue
+    LaunchedEffect(region.usesObrkarta) {
+        if (region.usesObrkarta) viewModel.loadObrkarta()
+    }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     var showTodayMenuSheet by remember { mutableStateOf(false) }
@@ -80,7 +97,7 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                     .cardBackdropBlur(ExpressiveHeroShape),
                 shape = ExpressiveHeroShape,
                 colors = CardDefaults.cardColors(
-                    containerColor = MoskvionokBlueContainer
+                    containerColor = heroContainer
                 )
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
@@ -91,73 +108,118 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                     ) {
                         Column {
                             Text(
-                                text = "Карта «Москвёнок»",
+                                text = region.campusCardTitle,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MoskvionokBlue
+                                color = heroOn
                             )
                             Text(
-                                text = "${String.format("%.2f", meals.clientBalanceRub)} ₽",
-                                style = MaterialTheme.typography.headlineLarge,
+                                text = if (!region.usesObrkarta) {
+                                    "${String.format("%.2f", meals.clientBalanceRub)} ₽"
+                                } else if (obrkartaChild != null) {
+                                    "${String.format("%.2f", (obrkartaChild.balanceKopecks ?: 0L) / 100.0)} ₽"
+                                } else {
+                                    "Баланс в кабинете"
+                                },
+                                style = if (region.usesObrkarta) {
+                                    MaterialTheme.typography.titleLarge
+                                } else {
+                                    MaterialTheme.typography.headlineLarge
+                                },
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF01579B)
+                                color = heroOn
                             )
                         }
 
                         Icon(
                             imageVector = Icons.Rounded.CreditCard,
                             contentDescription = null,
-                            tint = MoskvionokBlue,
+                            tint = heroOn,
                             modifier = Modifier.size(36.dp)
                         )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = meals.cardId.isNotBlank()) { copyCardId() }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
+                    if (region.usesObrkarta) {
+                        Text(
+                            text = when {
+                                obrkartaState.isLoading -> "Загружаем данные карты…"
+                                obrkartaChild != null -> buildString {
+                                    append(obrkartaChild.displayName)
+                                    obrkartaCard?.number?.takeIf { it.isNotBlank() }?.let {
+                                        append(" · карта ")
+                                        append(it)
+                                    }
+                                }
+                                obrkartaState.hasSession ->
+                                    "В аккаунте нет привязанных детей. Войдите под аккаунтом " +
+                                        "родителя, к которому привязана карта ребёнка."
+                                else ->
+                                    "Войдите в личный кабинет, чтобы видеть баланс, лимит и " +
+                                        "историю операций."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = heroSecondary
+                        )
+                        obrkartaState.error?.takeIf { it.isNotBlank() }?.let { message ->
                             Text(
-                                text = "Лицевой счет: ${meals.cardId}",
+                                text = message,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF0277BD)
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Копировать лицевой счёт",
-                                tint = Color(0xFF0277BD),
-                                modifier = Modifier.size(14.dp)
+                                color = MaterialTheme.colorScheme.error
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Лимит: ${if (meals.dailyLimitRub != null && meals.dailyLimitRub!! > 0) "${meals.dailyLimitRub!!.toInt()} ₽/день" else "Не установлен"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF0277BD)
-                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = meals.cardId.isNotBlank()) { copyCardId() }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "Лицевой счет: ${meals.cardId}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF0277BD)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Копировать лицевой счёт",
+                                    tint = Color(0xFF0277BD),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Лимит: ${if (meals.dailyLimitRub != null && meals.dailyLimitRub!! > 0) "${meals.dailyLimitRub!!.toInt()} ₽/день" else "Не установлен"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0277BD)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Button(
                         onClick = {
-                            uriHandler.openUri("https://moskvenok.mos.ru/payment/")
+                            if (region.usesObrkarta) {
+                                obrkartaUrl = region.campusCardRechargeUrl
+                            } else {
+                                uriHandler.openUri(region.campusCardRechargeUrl)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = PillShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MoskvionokBlue
+                            containerColor = heroAction,
+                            contentColor = Color.White
                         )
                     ) {
                         Icon(
@@ -166,7 +228,39 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Пополнить через MosPay (СБП)")
+                        Text(
+                            if (region.usesObrkarta) {
+                                "Пополнить карту"
+                            } else {
+                                "Пополнить через MosPay (СБП)"
+                            }
+                        )
+                    }
+                    if (region.usesObrkarta) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = { obrkartaUrl = region.campusCardCabinetUrl },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = PillShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color(0xB3FFFFFF),
+                                contentColor = heroOn
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (obrkartaState.hasSession) {
+                                    "Личный кабинет"
+                                } else {
+                                    "Войти в личный кабинет"
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -619,5 +713,13 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                 }
             }
         }
+    }
+
+    obrkartaUrl?.let { url ->
+        ObrkartaCabinetDialog(
+            url = url,
+            onDismiss = { obrkartaUrl = null },
+            onSessionCaptured = viewModel::captureObrkartaSession
+        )
     }
 }

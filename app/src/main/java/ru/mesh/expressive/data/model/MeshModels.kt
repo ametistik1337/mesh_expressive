@@ -1839,7 +1839,7 @@ enum class DashboardBlockType(
 ) {
     PROFILE_HEADER("Профиль", "Имя, класс и учебное заведение", isCompact = false),
     GPA_CARD("Средний балл", "Текущий средний балл и переход к оценкам", isCompact = true),
-    MEALS_CARD("Москвёнок", "Баланс карты питания", isCompact = true),
+    MEALS_CARD("Карта питания", "Баланс карты питания", isCompact = true),
     COLLEGE_STUDENT_CARD("Студенческий", "QR-код и номер билета", isCompact = true, collegeOnly = true),
     COLLEGE_GRADEBOOK_CARD("Зачётка", "Аттестация и ГИА", isCompact = true, collegeOnly = true),
     RECENT_MARKS("Последние оценки", "Горизонтальная лента с указанием предмета", isCompact = false),

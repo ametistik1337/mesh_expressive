@@ -81,6 +81,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
+    val activeCampusRegion = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion
+    val campusCardOverride = ru.mesh.expressive.data.remote.RegionRegistry.campusCardOverride
     val profile by viewModel.studentProfile.collectAsState()
     val isCompactSchedule by viewModel.isCompactSchedule.collectAsState()
     val showWeightedGpa by viewModel.showWeightedGpa.collectAsState()
@@ -478,6 +480,45 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 2. Section: Школьная карта
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSectionHeader("Школьная карта")
+                ExpressiveSegmentedCard(index = 0, count = 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsIconBadge(icon = Icons.Rounded.Badge)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                "Карта в приложении",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "По умолчанию: ${activeCampusRegion.defaultCampusCardName} • ${activeCampusRegion.shortName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                        items = ru.mesh.expressive.data.remote.CampusCardKind.entries,
+                        selectedItem = campusCardOverride,
+                        onItemSelected = { viewModel.setCampusCardOverride(it) },
+                        label = { it.title },
+                        showCheckmark = true,
+                        scrollable = false
+                    )
+                    Text(
+                        text = "Сейчас: ${activeCampusRegion.campusCardName}. Выбор применяется к меню, " +
+                            "экрану карты и разделу питания. «По региону» возвращает карту по умолчанию.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
