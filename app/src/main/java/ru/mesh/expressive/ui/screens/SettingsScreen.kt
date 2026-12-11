@@ -119,6 +119,7 @@ fun SettingsScreen(
     val wallpaperPath by viewModel.wallpaperPath.collectAsState()
     val wallpaperDim by viewModel.wallpaperDim.collectAsState()
     val wallpaperBlur by viewModel.wallpaperBlur.collectAsState()
+    val liquidGlassEnabled by viewModel.liquidGlassEnabled.collectAsState()
     val isTranslucentCards by viewModel.isTranslucentCards.collectAsState()
     val cardOpacity by viewModel.cardOpacity.collectAsState()
     val dockOpacity by viewModel.dockOpacity.collectAsState()
@@ -596,6 +597,7 @@ fun SettingsScreen(
                         translucentCards = isTranslucentCards,
                         cardOpacity = cardOpacity,
                         dockOpacity = dockOpacity,
+                        liquidGlass = liquidGlassEnabled,
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
                         onRemoveWallpaper = {
                             if (themeReveal != null) {
@@ -608,7 +610,8 @@ fun SettingsScreen(
                         onBlurChange = { viewModel.setWallpaperBlur(it) },
                         onToggleTranslucent = { viewModel.toggleTranslucentCards(it) },
                         onCardOpacityChange = { viewModel.setCardOpacity(it) },
-                        onDockOpacityChange = { viewModel.setDockOpacity(it) }
+                        onDockOpacityChange = { viewModel.setDockOpacity(it) },
+                        onToggleLiquidGlass = { viewModel.toggleLiquidGlass(it) }
                     )
                 }
                 ExpressiveSegmentedCard(index = 4, count = 8) {

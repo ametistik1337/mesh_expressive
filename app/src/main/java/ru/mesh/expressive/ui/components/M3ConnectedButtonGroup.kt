@@ -61,6 +61,22 @@ fun <T> M3ConnectedButtonGroup(
     vertical: Boolean = false,
     useBackdropBlur: Boolean = !LocalInsideBlurredContainer.current
 ) {
+    if (LocalBlurredWallpaper.current.liquidGlass && !vertical) {
+        ExpressiveLiquidGlassPillSelector(
+            items = items,
+            selectedItem = selectedItem,
+            onItemSelected = onItemSelected,
+            label = label,
+            icon = icon,
+            showCheckmark = showCheckmark,
+            showIndicatorDot = showIndicatorDot,
+            scrollable = scrollable,
+            useBackdropBlur = useBackdropBlur,
+            modifier = modifier
+        )
+        return
+    }
+
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current

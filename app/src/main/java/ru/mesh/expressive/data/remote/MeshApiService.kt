@@ -1420,10 +1420,13 @@ object MeshNetworkClient {
         if (response.code == 401 && request.tag(SkipUnauthNotifyTag::class.java) == null) {
             val auth = request.header("Authorization") ?: request.header("Auth-Token")
             val path = request.url.encodedPath
-            val isCoreDiaryEndpoint = path.contains("/api/family/") ||
-                path.contains("/api/ej/") ||
-                path.contains("/api/profeducation/") ||
-                path.contains("/api/eventcalendar/")
+            val isCoreDiaryEndpoint = path.startsWith("/api/family/mobile/v1/profile") ||
+                path.startsWith("/api/family/web/v1/profile") ||
+                path.startsWith("/api/family/mobile/v1/marks") ||
+                path.startsWith("/api/family/mobile/v1/schedule") ||
+                path.startsWith("/api/family/mobile/v1/homeworks") ||
+                path.startsWith("/api/family/mobile/v1/lesson_schedule_items") ||
+                path.startsWith("/api/family/mobile/v1/subject_marks")
             if (!auth.isNullOrBlank() && isCoreDiaryEndpoint) {
                 val now = System.currentTimeMillis()
                 if (now - lastUnauthorizedNotifyMs > 30_000L) {

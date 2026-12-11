@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -194,6 +195,7 @@ class MainActivity : ComponentActivity() {
             val wallpaperPath by mainViewModel.wallpaperPath.collectAsState()
             val wallpaperDim by mainViewModel.wallpaperDim.collectAsState()
             val wallpaperBlur by mainViewModel.wallpaperBlur.collectAsState()
+            val liquidGlassEnabled by mainViewModel.liquidGlassEnabled.collectAsState()
             val isTranslucentCards by mainViewModel.isTranslucentCards.collectAsState()
             val cardOpacity by mainViewModel.cardOpacity.collectAsState()
             val appFontId by mainViewModel.appFontId.collectAsState()
@@ -206,7 +208,8 @@ class MainActivity : ComponentActivity() {
                 blurRadius = wallpaperBlur,
                 isDarkTheme = useDarkTheme,
                 targetWidthPx = rootBoxSize.width,
-                targetHeightPx = rootBoxSize.height
+                targetHeightPx = rootBoxSize.height,
+                liquidGlass = liquidGlassEnabled
             )
             val liveBackdropBlurState = ru.mesh.expressive.ui.components.rememberLiveBackdropBlurState(wallpaperBlur)
 
@@ -221,6 +224,7 @@ class MainActivity : ComponentActivity() {
                     translucentCards = isTranslucentCards,
                     cardAlpha = cardOpacity,
                     hasWallpaper = !wallpaperPath.isNullOrBlank(),
+                    liquidGlass = liquidGlassEnabled,
                     fontId = appFontId,
                     fontScale = appFontScale,
                     fontWeightDelta = appFontWeightDelta
@@ -697,15 +701,31 @@ fun MeshMainApp(
             gesturesEnabled = !isScrubbing && !isTopMenu,
             scrimColor = if (isScrubbing) Color.Transparent else DrawerDefaults.scrimColor,
             drawerContent = {
+                val isLiquidGlassDrawer = ru.mesh.expressive.ui.components.LocalBlurredWallpaper.current.liquidGlass
+                val drawerGlassShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
                 ModalDrawerSheet(
                     modifier = Modifier
                         .width(320.dp)
                         .fillMaxHeight(),
-                    drawerContainerColor = if (isScrubbing) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+                    drawerShape = drawerGlassShape,
+                    drawerContainerColor = when {
+                        isScrubbing -> Color.Transparent
+                        isLiquidGlassDrawer -> Color.Transparent
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+                    }
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(
+                                if (isLiquidGlassDrawer && !isScrubbing) {
+                                    Modifier
+                                        .cardBackdropBlur(drawerGlassShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.28f))
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .pointerInput(allScrubEntries) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { offset ->
@@ -1012,6 +1032,221 @@ fun MeshMainApp(
                     val headerTranslationYProvider = {
                         if (isTopMenu) topMenuState.currentHeightPx else 0f
                     }
+                    val isLiquidGlassHeader = ru.mesh.expressive.ui.components.LocalBlurredWallpaper.current.liquidGlass
+                    if (isLiquidGlassHeader) {
+                        val headerIconTint = MaterialTheme.colorScheme.onSurface
+                        val isOffline by viewModel.isOffline.collectAsState()
+                        val tabTitleText = when (currentTab) {
+                            MainTab.DASHBOARD -> "Главная"
+                            MainTab.SCHEDULE -> "Расписание"
+                            MainTab.HOMEWORK -> "Задания"
+                            MainTab.MARKS -> "Оценки"
+                            MainTab.EXAMS -> "Портфолио и Экзамены"
+                            MainTab.PORTFOLIO -> "Портфолио и Экзамены"
+                            MainTab.GIFTS -> "Подарки и Звезды"
+                            MainTab.CLASSMATES -> "Мой класс"
+                            MainTab.CIRCLES -> "Кружки и секции"
+                            MainTab.SOFT_SKILLS -> "Учебные навыки"
+                            MainTab.WORKBOOK -> "Электронная тетрадь"
+                            MainTab.RATING -> "Рейтинг"
+                            MainTab.ATTENDANCE -> "Посещаемость"
+                            MainTab.MEALS -> "Москвёнок"
+                            MainTab.MOSKVENOK -> "Карта «Москвёнок»"
+                            MainTab.EVENTS_FEED -> "Лента событий"
+                            MainTab.GRADEBOOK -> "Зачетная книжка"
+                            MainTab.STUDENT_CARD -> "Студенческий билет"
+                            MainTab.SETTINGS -> "Настройки"
+                            MainTab.AUTH -> "Авторизация"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    translationY = headerTranslationYProvider()
+                                }
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .pullDownTopMenuFromHeader(
+                                    enabled = isTopMenu && !isDashboardEditMode && !hasModalScreen,
+                                    state = topMenuState,
+                                    coroutineScope = coroutineScope,
+                                    haptic = haptic,
+                                    rampDistancePx = headerRampPx,
+                                    maxOverscrollPx = headerOverscrollPx
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
+                                            .liveDockBackdropBlur(CircleShape)
+                                            .clip(CircleShape)
+                                            .onGloballyPositioned { coords -> if (showOnboardingGuide) menuTargetRect = coords.boundsInRoot() }
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (isTopMenu) coroutineScope.launch { topMenuState.open() }
+                                                    else coroutineScope.launch { drawerState.open() }
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    showTopMenuContextMenu = true
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Menu, contentDescription = "Меню", tint = headerIconTint)
+                                        ru.mesh.expressive.ui.components.MenuButtonContextMenu(
+                                            expanded = showTopMenuContextMenu,
+                                            onDismiss = { showTopMenuContextMenu = false },
+                                            onOpenDashboardSections = { viewModel.enterDashboardEditMode() },
+                                            onOpenDockSettings = { showDockTabsDialog = true },
+                                            onOpenDrawerSettings = { showDrawerVisibilityDialog = true },
+                                            menuStyle = menuStyle,
+                                            onSelectMenuStyle = { viewModel.setMenuStyle(it) }
+                                        )
+                                    }
+                                    if (searchPlacement == "HEADER_LEFT") {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
+                                                .liveDockBackdropBlur(CircleShape)
+                                                .clip(CircleShape)
+                                                .clickable { searchQuery = ""; isSearchOpen = true },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Search, contentDescription = "Поиск", tint = headerIconTint)
+                                        }
+                                    }
+                                    if (eventsFeedPlacement == "HEADER_LEFT") {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
+                                                .liveDockBackdropBlur(CircleShape)
+                                                .clip(CircleShape)
+                                                .clickable { viewModel.selectTab(MainTab.EVENTS_FEED) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            HeaderNotificationsBellIcon(hasUnread = hasUnreadEvents, tint = headerIconTint)
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(horizontal = 8.dp)
+                                        .height(40.dp)
+                                        .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.20f), spotColor = Color.Black.copy(alpha = 0.20f))
+                                        .liveDockBackdropBlur(CircleShape)
+                                        .clip(CircleShape)
+                                        .padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = tabTitleText,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = headerIconTint,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isOffline) {
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.errorContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Rounded.CloudOff, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Офлайн", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                                            }
+                                        }
+                                    }
+                                    if (searchPlacement == "HEADER_RIGHT") {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
+                                                .liveDockBackdropBlur(CircleShape)
+                                                .clip(CircleShape)
+                                                .clickable { searchQuery = ""; isSearchOpen = true },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Search, contentDescription = "Поиск", tint = headerIconTint)
+                                        }
+                                    }
+                                    if (eventsFeedPlacement == "HEADER_PROFILE_LEFT") {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
+                                                .liveDockBackdropBlur(CircleShape)
+                                                .clip(CircleShape)
+                                                .clickable { viewModel.selectTab(MainTab.EVENTS_FEED) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            HeaderNotificationsBellIcon(hasUnread = hasUnreadEvents, tint = headerIconTint)
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
+                                            .liveDockBackdropBlur(CircleShape)
+                                            .clip(CircleShape)
+                                            .onGloballyPositioned { coords -> if (showOnboardingGuide) profileTargetRect = coords.boundsInRoot() }
+                                            .clickable { viewModel.selectTab(MainTab.SETTINGS) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (!profile.avatarUrl.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = profile.avatarUrl,
+                                                    contentDescription = "Аватар",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            } else {
+                                                val display = ProfileNameFormatter.resolve(profile)
+                                                Text(
+                                                    text = display.initials.ifBlank { "М" },
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                     val headerContainerColor = MaterialTheme.colorScheme.surfaceContainer
                     Column(
                         modifier = Modifier
@@ -1108,7 +1343,7 @@ fun MeshMainApp(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(CircleShape)
-                                            .onGloballyPositioned { if (showOnboardingGuide) menuTargetRect = it.boundsInRoot() }
+                                            .onGloballyPositioned { coords -> if (showOnboardingGuide) menuTargetRect = coords.boundsInRoot() }
                                             .combinedClickable(
                                                 onClick = {
                                                     if (isTopMenu) {
@@ -1270,6 +1505,7 @@ fun MeshMainApp(
                         )
                         }
                         }
+                    }
                     }
                 }
             },
@@ -1616,6 +1852,8 @@ fun MeshMainApp(
                         }
                     },
                     onOpenDashboardEditor = { viewModel.enterDashboardEditMode() },
+                    liquidGlassEnabled = viewModel.liquidGlassEnabled.collectAsState().value,
+                    onToggleLiquidGlass = { viewModel.toggleLiquidGlass(it) },
                     externalStepIndex = onboardingStepIndex,
                     onStepIndexChange = { onboardingStepIndex = it },
                     onDismiss = { viewModel.completeOnboardingGuide() }
@@ -2107,20 +2345,22 @@ fun ExpressiveFloatingDock(
                         animationSpec = dpSpring,
                         label = "dockEndRadius_$index"
                     )
+                    val isLiquidGlassSegment = ru.mesh.expressive.ui.components.LocalBlurredWallpaper.current.liquidGlass
+                    val segmentEffectiveAlpha = if (isLiquidGlassSegment) (dockOpacity * 0.20f).coerceIn(0.08f, 0.24f) else dockOpacity
                     val containerColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity)
+                        targetValue = when {
+                            isSelected && isLiquidGlassSegment -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                            isSelected -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = segmentEffectiveAlpha)
                         },
                         animationSpec = colorSpring,
                         label = "dockBg_$index"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        targetValue = when {
+                            isSelected && isLiquidGlassSegment -> MaterialTheme.colorScheme.onSurface
+                            isSelected -> MaterialTheme.colorScheme.onPrimary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         animationSpec = colorSpring,
                         label = "dockFg_$index"
@@ -2156,14 +2396,14 @@ fun ExpressiveFloatingDock(
                                 scaleY = activeScale
                             }
                             .then(
-                                if (!isSelected) Modifier.liveDockBackdropBlur(segmentShape)
+                                if (!isSelected || isLiquidGlassSegment) Modifier.liveDockBackdropBlur(segmentShape)
                                 else Modifier
                             )
                             .clip(segmentShape)
                             .clickable { onTabSelected(tab) },
                         shape = segmentShape,
                         color = containerColor,
-                        shadowElevation = if (dockOpacity >= 0.99f) shadowElevation else 0.dp
+                        shadowElevation = if (dockOpacity >= 0.99f && !isLiquidGlassSegment) shadowElevation else 0.dp
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize(),

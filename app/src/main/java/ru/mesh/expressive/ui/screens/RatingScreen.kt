@@ -927,3 +927,70 @@ private fun RatingScreenLightPreview() {
         }
     }
 }
+
+private fun previewDeanonymizedRanks(): List<AcademicClassRankItem> = listOf(
+    AcademicClassRankItem(rankPlace = 1, averageMark = 4.78, rankStatus = "stable", isCurrentUser = false, personId = "1", displayName = "Мария Петрова"),
+    AcademicClassRankItem(rankPlace = 2, averageMark = 4.62, rankStatus = "stable", isCurrentUser = false, personId = "2", displayName = "Дмитрий Волков"),
+    AcademicClassRankItem(rankPlace = 2, averageMark = 4.62, rankStatus = "stable", isCurrentUser = false, personId = "3", displayName = "Алина Морозова"),
+    AcademicClassRankItem(rankPlace = 3, averageMark = 4.45, rankStatus = "up", isCurrentUser = true, personId = "4", displayName = "Артём Соколов (Вы)"),
+    AcademicClassRankItem(rankPlace = 4, averageMark = 4.18, rankStatus = "down", isCurrentUser = false, personId = "7", displayName = "Егор Смирнов"),
+    AcademicClassRankItem(rankPlace = 5, averageMark = 3.84, rankStatus = "stable", isCurrentUser = false, personId = "8", displayName = "Кирилл Новиков")
+)
+
+private fun previewDeanonymizedAlgebraRanks(): List<AcademicClassRankItem> = listOf(
+    AcademicClassRankItem(rankPlace = 1, averageMark = 4.92, rankStatus = "up", isCurrentUser = true, personId = "4", displayName = "Артём Соколов (Вы)"),
+    AcademicClassRankItem(rankPlace = 2, averageMark = 4.80, rankStatus = "stable", isCurrentUser = false, personId = "1", displayName = "Мария Петрова"),
+    AcademicClassRankItem(rankPlace = 3, averageMark = 4.55, rankStatus = "stable", isCurrentUser = false, personId = "2", displayName = "Дмитрий Волков"),
+    AcademicClassRankItem(rankPlace = 4, averageMark = 4.30, rankStatus = "down", isCurrentUser = false, personId = "3", displayName = "Алина Морозова"),
+    AcademicClassRankItem(rankPlace = 5, averageMark = 3.95, rankStatus = "stable", isCurrentUser = false, personId = "7", displayName = "Егор Смирнов")
+)
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun RatingScreenDeanonymizedDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            RatingScreenContent(
+                rating = RatingInfo(classRank = 3, totalInClass = 10, score = 89, rankChange = 1),
+                academicRanks = previewDeanonymizedRanks(),
+                semesterAcademicRanks = emptyList(),
+                classmates = emptyList(),
+                profile = StudentProfile(firstName = "Артём", lastName = "Соколов", contingentGuid = "4"),
+                isRefreshing = false,
+                subjectSummaries = previewSampleSubjects(),
+                selectedRatingSubjectId = null,
+                subjectAcademicRanks = emptyList(),
+                isSubjectRankLoading = false,
+                ratingPeriodMode = RatingPeriodMode.YEAR,
+                onRefresh = {},
+                onSelectPeriodMode = {},
+                onSelectSubject = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun RatingScreenSubjectAlgebraDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            RatingScreenContent(
+                rating = RatingInfo(classRank = 1, totalInClass = 10, score = 95, rankChange = 2),
+                academicRanks = previewDeanonymizedRanks(),
+                semesterAcademicRanks = emptyList(),
+                classmates = emptyList(),
+                profile = StudentProfile(firstName = "Артём", lastName = "Соколов", contingentGuid = "4"),
+                isRefreshing = false,
+                subjectSummaries = previewSampleSubjects(),
+                selectedRatingSubjectId = 1L,
+                subjectAcademicRanks = previewDeanonymizedAlgebraRanks(),
+                isSubjectRankLoading = false,
+                ratingPeriodMode = RatingPeriodMode.YEAR,
+                onRefresh = {},
+                onSelectPeriodMode = {},
+                onSelectSubject = {}
+            )
+        }
+    }
+}

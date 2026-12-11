@@ -397,6 +397,8 @@ fun TopPullNavigationMenu(
         val opaqueContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
         val scrollBottomModifier = Modifier.nestedScroll(panelNestedScroll)
 
+        val isLiquidGlassMenu = LocalBlurredWallpaper.current.liquidGlass
+        val menuGlassShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -407,8 +409,8 @@ fun TopPullNavigationMenu(
                     translationY = h - maxD
                     alpha = if (state.pendingOpen && !state.hasMeasured) 0f else 1f
                 },
-            shape = panelShape,
-            color = opaqueContainerColor,
+            shape = if (isLiquidGlassMenu) menuGlassShape else panelShape,
+            color = if (isLiquidGlassMenu) Color.Transparent else opaqueContainerColor,
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
@@ -423,7 +425,15 @@ fun TopPullNavigationMenu(
                             state.hasMeasured = true
                         }
                     }
-                    .background(opaqueContainerColor)
+                    .then(
+                        if (isLiquidGlassMenu) {
+                            Modifier
+                                .cardBackdropBlur(menuGlassShape)
+                                .background(opaqueContainerColor.copy(alpha = 0.22f))
+                        } else {
+                            Modifier.background(opaqueContainerColor)
+                        }
+                    )
             ) {
                         val headerDragVelocityTracker = remember { VelocityTracker() }
                         // Шапка меню (зафиксирована сверху, удобна для тапов и мгновенного свайпа вверх)
@@ -461,7 +471,9 @@ fun TopPullNavigationMenu(
                             TopMenuProfileHeader(
                                 profile = profile,
                                 activeGpa = activeGpa,
-                                opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                                opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                    alpha = if (isLiquidGlassMenu) 0.34f else 1f
+                                ),
                                 onProfileClick = {
                                     coroutineScope.launch { state.close() }
                                     onOpenSettings()
@@ -528,14 +540,16 @@ fun TopPullNavigationMenu(
                         Spacer(modifier = Modifier.height(6.dp))
             }
         }
-        // Защитная непрозрачная шапка под статус-бар, чтобы контент при вытягивании не залезал на часы
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .windowInsetsTopHeight(WindowInsets.statusBars)
-                .background(opaqueContainerColor)
-        )
+        // Защитная непрозрачная шапка под статус-бар (только в обычном режиме без Liquid Glass)
+        if (!isLiquidGlassMenu) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(opaqueContainerColor)
+            )
+        }
     }
 }
 
@@ -553,10 +567,20 @@ fun TopPullMenuPanelBody(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val isLiquidGlass = LocalBlurredWallpaper.current.liquidGlass
+    val panelGlassShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(opaqueSurfaceColor)
+            .then(
+                if (isLiquidGlass) {
+                    Modifier
+                        .cardBackdropBlur(panelGlassShape)
+                        .background(opaqueSurfaceColor.copy(alpha = 0.30f))
+                } else {
+                    Modifier.background(opaqueSurfaceColor)
+                }
+            )
     ) {
         Box(
             modifier = Modifier
@@ -568,7 +592,9 @@ fun TopPullMenuPanelBody(
             TopMenuProfileHeader(
                 profile = profile,
                 activeGpa = activeGpa,
-                opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                    alpha = if (isLiquidGlass) 0.34f else 1f
+                ),
                 onProfileClick = onProfileClick,
                 onOpenConfig = onOpenMenuConfig,
                 onCloseClick = onCloseClick
@@ -779,11 +805,12 @@ private fun TopMenuTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // 100% непрозрачные тональные поверхности (без альфа-прозрачности)
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+    val isLiquidGlass = LocalBlurredWallpaper.current.liquidGlass
+    val containerColor = when {
+        isSelected && isLiquidGlass -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
+        isLiquidGlass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.32f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     }
     val iconBoxColor = if (isSelected) {
         MaterialTheme.colorScheme.primary.copy(alpha = 1f)

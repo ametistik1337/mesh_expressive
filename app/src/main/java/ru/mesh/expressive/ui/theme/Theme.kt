@@ -77,6 +77,7 @@ fun MeshExpressiveTheme(
     translucentCards: Boolean = false,
     cardAlpha: Float = 0.75f,
     hasWallpaper: Boolean = false,
+    liquidGlass: Boolean = false,
     fontId: String = APP_FONT_SYSTEM,
     fontScale: Float = 1.0f,
     fontWeightDelta: Int = 0,
@@ -120,7 +121,11 @@ fun MeshExpressiveTheme(
     }
 
     val translucentColorScheme = if (translucentCards) {
-        val clampedAlpha = cardAlpha.coerceIn(0.35f, 1f)
+        val clampedAlpha = if (liquidGlass && hasWallpaper) {
+            if (darkTheme) 0.14f else 0.18f
+        } else {
+            cardAlpha.coerceIn(0.35f, 1f)
+        }
         amoledColorScheme.copy(
             surfaceContainerLowest = amoledColorScheme.surfaceContainerLowest.copy(alpha = clampedAlpha),
             surfaceContainerLow = amoledColorScheme.surfaceContainerLow.copy(alpha = clampedAlpha),

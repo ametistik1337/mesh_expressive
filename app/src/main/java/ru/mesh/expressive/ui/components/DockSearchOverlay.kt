@@ -145,10 +145,9 @@ fun DockSearchBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 260.dp)
-                    .cardBackdropBlur(resultsShape)
                     .animateContentSize(animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)),
                 shape = resultsShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
                 shadowElevation = 6.dp,
                 border = borderStroke
             ) {
@@ -219,10 +218,9 @@ fun DockSearchBar(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
-                .cardBackdropBlur(CircleShape),
+                .height(58.dp),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             shadowElevation = 6.dp,
             border = borderStroke
         ) {

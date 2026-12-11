@@ -353,6 +353,8 @@ fun OnboardingGuideOverlay(
     onEnsureDashboardTab: () -> Unit = {},
     onOpenDashboardEditor: () -> Unit = {},
     initialStepIndex: Int = 0,
+    liquidGlassEnabled: Boolean = false,
+    onToggleLiquidGlass: (Boolean) -> Unit = {},
     externalStepIndex: Int? = null,
     onStepIndexChange: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit
@@ -1642,6 +1644,42 @@ fun OnboardingGuideOverlay(
                                                         }
                                                     )
                                                 }
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable { onToggleLiquidGlass(!liquidGlassEnabled) }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Liquid Glass",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = "Оптическое преломление по краям карточек и дока на обоях",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                ExpressiveSwitch(
+                                                    checked = liquidGlassEnabled,
+                                                    onCheckedChange = onToggleLiquidGlass
+                                                )
                                             }
                                         }
                                     }

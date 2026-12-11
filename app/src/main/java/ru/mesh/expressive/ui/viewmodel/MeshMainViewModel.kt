@@ -251,6 +251,9 @@ class MeshMainViewModel(
     private val _wallpaperBlur = MutableStateFlow(sessionManager.wallpaperBlur)
     val wallpaperBlur: StateFlow<Float> = _wallpaperBlur.asStateFlow()
 
+    private val _liquidGlassEnabled = MutableStateFlow(sessionManager.liquidGlassEnabled)
+    val liquidGlassEnabled: StateFlow<Boolean> = _liquidGlassEnabled.asStateFlow()
+
     private val _isTranslucentCards = MutableStateFlow(sessionManager.isTranslucentCards)
     val isTranslucentCards: StateFlow<Boolean> = _isTranslucentCards.asStateFlow()
 
@@ -884,10 +887,24 @@ class MeshMainViewModel(
         saveAuthToken(token)
     }
 
-    private fun tryCookieRefreshOrFail() {
+    private fun isNetworkException(err: Throwable?): Boolean {
+        var cur: Throwable? = err
+        while (cur != null) {
+            if (cur is java.io.IOException) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun tryCookieRefreshOrFail(networkError: Boolean = false) {
         val raw = sessionManager.authCookies
         if (raw.isNullOrBlank()) {
-            onTokenRefreshFailed()
+            if (networkError || ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken)) {
+                _isTokenRefreshing.value = false
+                repository.loadCachedData()
+            } else {
+                onTokenRefreshFailed()
+            }
             return
         }
         viewModelScope.launch {
@@ -900,6 +917,9 @@ class MeshMainViewModel(
             if (result != null) {
                 sessionManager.authCookies = CookieRefresh.jarToJson(result.jar)
                 onTokenRefreshSuccess(result.token)
+            } else if (networkError || ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken)) {
+                _isTokenRefreshing.value = false
+                repository.loadCachedData()
             } else {
                 onTokenRefreshFailed()
             }
@@ -937,8 +957,8 @@ class MeshMainViewModel(
                 } else {
                     tryCookieRefreshOrFail()
                 }
-            }.onFailure {
-                tryCookieRefreshOrFail()
+            }.onFailure { err ->
+                tryCookieRefreshOrFail(networkError = isNetworkException(err))
             }
         }
     }
@@ -955,6 +975,7 @@ class MeshMainViewModel(
 
     fun onTokenRefreshSuccess(newToken: String) {
         lastAutoRefreshSuccessMs = System.currentTimeMillis()
+        consecutivePostRefresh401Count = 0
         _isTokenRefreshing.value = false
         _isTokenRefreshOverlayDismissed.value = false
         sessionManager.authToken = newToken
@@ -991,13 +1012,16 @@ class MeshMainViewModel(
                 } else {
                     consecutivePostRefresh401Count = 0
                 }
-                if (consecutivePostRefresh401Count >= 1) {
+                if (consecutivePostRefresh401Count >= 2) {
+                    val tokenValid = ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken)
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "AUTH_LOOP_GUARD",
-                        "Suppressed repeated auto token refresh after 401 within 60s (count=$consecutivePostRefresh401Count)"
+                        "Suppressed repeated auto token refresh after 401 within 60s (count=$consecutivePostRefresh401Count, tokenValid=$tokenValid)"
                     )
                     _isTokenRefreshing.value = false
-                    _showReAuthDialog.value = true
+                    if (!tokenValid) {
+                        _showReAuthDialog.value = true
+                    }
                     return@collect
                 }
                 triggerTokenRefresh()
@@ -1644,6 +1668,21 @@ class MeshMainViewModel(
         val clamped = blur.coerceIn(0f, 50f)
         sessionManager.wallpaperBlur = clamped
         _wallpaperBlur.value = clamped
+    }
+
+    fun toggleLiquidGlass(enabled: Boolean) {
+        sessionManager.liquidGlassEnabled = enabled
+        _liquidGlassEnabled.value = enabled
+        if (enabled) {
+            if (!sessionManager.isTranslucentCards) {
+                sessionManager.isTranslucentCards = true
+                _isTranslucentCards.value = true
+            }
+            if (sessionManager.wallpaperBlur <= 0.5f) {
+                sessionManager.wallpaperBlur = 12f
+                _wallpaperBlur.value = 12f
+            }
+        }
     }
 
     fun toggleTranslucentCards(enabled: Boolean) {

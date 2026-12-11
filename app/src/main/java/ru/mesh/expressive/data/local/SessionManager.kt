@@ -598,6 +598,10 @@ class SessionManager(context: Context) {
         get() = prefs.getFloat("wallpaper_blur", 0f)
         set(value) = prefs.edit().putFloat("wallpaper_blur", value).apply()
 
+    var liquidGlassEnabled: Boolean
+        get() = prefs.getBoolean("liquid_glass_enabled", false)
+        set(value) = prefs.edit().putBoolean("liquid_glass_enabled", value).apply()
+
     var isTranslucentCards: Boolean
         get() = prefs.getBoolean("is_translucent_cards", false)
         set(value) = prefs.edit().putBoolean("is_translucent_cards", value).apply()

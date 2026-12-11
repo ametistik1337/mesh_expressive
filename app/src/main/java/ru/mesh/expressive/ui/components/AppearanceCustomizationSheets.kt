@@ -1008,6 +1008,7 @@ fun WallpaperSettingsCard(
     translucentCards: Boolean,
     cardOpacity: Float,
     dockOpacity: Float = 1f,
+    liquidGlass: Boolean = false,
     onPickWallpaper: () -> Unit,
     onRemoveWallpaper: () -> Unit,
     onDimChange: (Float) -> Unit,
@@ -1015,6 +1016,7 @@ fun WallpaperSettingsCard(
     onToggleTranslucent: (Boolean) -> Unit,
     onCardOpacityChange: (Float) -> Unit,
     onDockOpacityChange: (Float) -> Unit = {},
+    onToggleLiquidGlass: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1166,7 +1168,7 @@ fun WallpaperSettingsCard(
         }
 
         AnimatedVisibility(
-            visible = isBlurEnabled,
+            visible = isBlurEnabled && !liquidGlass,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
@@ -1178,6 +1180,36 @@ fun WallpaperSettingsCard(
                 valueLabel = { "${it.roundToInt()}" },
                 onValueChange = onBlurChange
             )
+        }
+
+        if (hasWallpaper) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onToggleLiquidGlass(!liquidGlass) }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Liquid Glass",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Оптическое преломление по краям карточек и дока",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                ExpressiveSwitch(
+                    checked = liquidGlass,
+                    onCheckedChange = onToggleLiquidGlass
+                )
+            }
         }
     }
 }

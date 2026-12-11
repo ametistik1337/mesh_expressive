@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -93,9 +94,12 @@ import kotlin.math.roundToInt
 data class BlurredWallpaperState(
     val bitmap: ImageBitmap? = null,
     val androidBitmap: Bitmap? = null,
+    val sharpAndroidBitmap: Bitmap? = null,
     val dimColor: Color = Color.Transparent,
     val screenWidthPx: Int = 1,
-    val screenHeightPx: Int = 1
+    val screenHeightPx: Int = 1,
+    val isDarkTheme: Boolean = true,
+    val liquidGlass: Boolean = false
 )
 
 val LocalBlurredWallpaper = compositionLocalOf { BlurredWallpaperState() }
@@ -170,6 +174,29 @@ fun Modifier.liveBackdropSource(state: LiveBackdropBlurState?): Modifier = compo
 
 fun Modifier.liveDockBackdropBlur(shape: Shape): Modifier = composed {
     val liveState = LocalLiveBackdropBlur.current
+    val wpState = LocalBlurredWallpaper.current
+    if (wpState.liquidGlass && wpState.androidBitmap != null) {
+        var posX by remember { mutableFloatStateOf(0f) }
+        var posY by remember { mutableFloatStateOf(0f) }
+        val glassCache = remember { LiquidGlassDrawCache() }
+        return@composed this
+            .onPlaced { coords ->
+                val p = coords.positionInRoot()
+                if (posX != p.x) posX = p.x
+                if (posY != p.y) posY = p.y
+            }
+            .clip(shape)
+            .drawBehind {
+                drawLiquidGlassBackdrop(
+                    state = wpState,
+                    shape = shape,
+                    posX = posX,
+                    posY = posY,
+                    isDarkTheme = wpState.isDarkTheme,
+                    cache = glassCache
+                )
+            }
+    }
     val base = this.cardBackdropBlur(shape)
     if (liveState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         var posInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -202,7 +229,8 @@ fun rememberBlurredWallpaperState(
     blurRadius: Float,
     isDarkTheme: Boolean,
     targetWidthPx: Int = 0,
-    targetHeightPx: Int = 0
+    targetHeightPx: Int = 0,
+    liquidGlass: Boolean = false
 ): BlurredWallpaperState {
     val context = LocalContext.current
     val dm = context.resources.displayMetrics
@@ -216,17 +244,20 @@ fun rememberBlurredWallpaperState(
     }
 
     var blurredAndroidBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sharpAndroidBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var blurredBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(wallpaperPath, blurRadius, screenW, screenH) {
-        if (wallpaperPath.isNullOrBlank() || blurRadius <= 0.5f) {
+    LaunchedEffect(wallpaperPath, blurRadius, screenW, screenH, liquidGlass) {
+        if (wallpaperPath.isNullOrBlank() || (!liquidGlass && blurRadius <= 0.5f)) {
             blurredAndroidBitmap = null
+            sharpAndroidBitmap = null
             blurredBitmap = null
             return@LaunchedEffect
         }
         val file = File(wallpaperPath)
         if (!file.exists()) {
             blurredAndroidBitmap = null
+            sharpAndroidBitmap = null
             blurredBitmap = null
             return@LaunchedEffect
         }
@@ -276,22 +307,34 @@ fun rememberBlurredWallpaperState(
                 }
                 canvas.drawBitmap(oriented, cropMatrix, Paint(Paint.FILTER_BITMAP_FLAG))
                 oriented.recycle()
-                val r = (blurRadius * (scale * 2.4f)).roundToInt().coerceIn(1, 35)
+                val sharp = if (liquidGlass) {
+                    prewarmLiquidGlassShader()
+                    cropped.copy(Bitmap.Config.ARGB_8888, false)
+                } else null
+                val r = if (liquidGlass) {
+                    6
+                } else {
+                    (blurRadius * (scale * 2.4f)).roundToInt().coerceIn(1, 35)
+                }
                 stackBlurInPlace(cropped, r)
-                cropped
+                cropped to sharp
             }.getOrNull()
         }
-        blurredAndroidBitmap = result
-        blurredBitmap = result?.asImageBitmap()
+        blurredAndroidBitmap = result?.first
+        sharpAndroidBitmap = result?.second
+        blurredBitmap = result?.first?.asImageBitmap()
     }
 
-    return remember(blurredBitmap, blurredAndroidBitmap, scrimColor, screenW, screenH) {
+    return remember(blurredBitmap, blurredAndroidBitmap, sharpAndroidBitmap, scrimColor, screenW, screenH, isDarkTheme, liquidGlass) {
         BlurredWallpaperState(
             bitmap = blurredBitmap,
             androidBitmap = blurredAndroidBitmap,
+            sharpAndroidBitmap = sharpAndroidBitmap,
             dimColor = scrimColor,
             screenWidthPx = screenW,
-            screenHeightPx = screenH
+            screenHeightPx = screenH,
+            isDarkTheme = isDarkTheme,
+            liquidGlass = liquidGlass
         )
     }
 }
@@ -306,14 +349,30 @@ fun Modifier.cardBackdropBlur(
     val bmp = state.androidBitmap ?: return@composed this
     var posX by remember { mutableFloatStateOf(0f) }
     var posY by remember { mutableFloatStateOf(0f) }
+    val glassCache = remember { LiquidGlassDrawCache() }
     this
-        .onGloballyPositioned { coords ->
+        .onPlaced { coords ->
             val p = coords.positionInRoot()
-            posX = p.x
-            posY = p.y
+            if (posX != p.x) posX = p.x
+            if (posY != p.y) posY = p.y
         }
         .clip(shape)
         .drawBehind {
+            val yTop = posY + extraOffsetY()
+            if (yTop + size.height < -32f || yTop > state.screenHeightPx + 32f) {
+                return@drawBehind
+            }
+            if (state.liquidGlass) {
+                drawLiquidGlassBackdrop(
+                    state = state,
+                    shape = shape,
+                    posX = posX,
+                    posY = yTop,
+                    isDarkTheme = state.isDarkTheme,
+                    cache = glassCache
+                )
+                return@drawBehind
+            }
             val native = drawContext.canvas.nativeCanvas
             val saveCount = native.save()
             try {
@@ -331,7 +390,7 @@ fun Modifier.cardBackdropBlur(
         }
 }
 
-private fun stackBlurInPlace(bitmap: Bitmap, radius: Int) {
+internal fun stackBlurInPlace(bitmap: Bitmap, radius: Int) {
     if (radius < 1) return
     val w = bitmap.width
     val h = bitmap.height
