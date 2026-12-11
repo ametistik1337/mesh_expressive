@@ -213,8 +213,8 @@ object WidgetThemeResolver {
         else -> if (dark) ScoreRedContainerDark to ScoreRedDark else ScoreRedContainerLight to ScoreRedLight
     }
 
-    fun gpaColors(gpa: Double, dark: Boolean): Pair<Color, Color> = when {
-        gpa >= 4.5 -> scoreColors(5, dark)
+    fun gpaColors(gpa: Double, dark: Boolean, fiveColorThreshold: Double = 4.5): Pair<Color, Color> = when {
+        gpa >= fiveColorThreshold -> scoreColors(5, dark)
         gpa >= 3.5 -> scoreColors(4, dark)
         gpa >= 2.5 -> scoreColors(3, dark)
         else -> scoreColors(2, dark)

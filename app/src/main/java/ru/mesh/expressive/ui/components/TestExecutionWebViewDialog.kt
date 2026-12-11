@@ -42,6 +42,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -117,7 +122,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                     val result = aiRepository.completeStreaming(
                         endpoint = endpoint,
                         userPrompt = extractedPrompt,
-                        systemPrompt = "Ты помогаешь ученику решить задания ЦДЗ. Дай чёткие, структурированные ответы по номерам заданий, чтобы их можно было сразу отметить на странице.",
+                        systemPrompt = "Ты помогаешь ученику решить задания ЦДЗ. Дай чёткие, структурированные ответы по номерам заданий, чтобы их можно было сразу отметить на странице. Пиши обычным читаемым текстом без Markdown-разметки (не используй #, **, __, ``` и символы $).",
                     ) { delta ->
                         aiResponseText += delta
                     }
@@ -187,6 +192,10 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                             }
                             if (aiEndpoint != null) {
                                 ExpressiveIconButton(tooltipText = "Решить с ИИ", onClick = {
+                                    if ((aiResponseText.isNotBlank() || aiErrorText != null) && !aiStreaming) {
+                                        aiSheetVisible = true
+                                        return@ExpressiveIconButton
+                                    }
                                     val wv = webViewRef ?: return@ExpressiveIconButton
                                     val nonce = UUID.randomUUID().toString()
                                     pendingAiSolveRef.set(true)
@@ -241,7 +250,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                             if (isCdzDarkTheme) android.graphics.Color.parseColor("#121318")
                             else android.graphics.Color.WHITE
                         )
-                        wv.evaluateJavascript(buildCdzDarkThemeJs(isCdzDarkTheme), null)
+                        applyWebViewDarkMode(wv, isCdzDarkTheme)
                     }
                     key(targetUrl, webViewInstanceKey) {
                     AndroidView(
@@ -249,10 +258,12 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                         factory = { ctx ->
                             WebView(ctx).apply {
                                 webViewRef = this
+                                setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                                 setBackgroundColor(
                                     if (isCdzDarkThemeState.value) android.graphics.Color.parseColor("#121318")
                                     else android.graphics.Color.WHITE
                                 )
+                                applyWebViewDarkMode(this, isCdzDarkThemeState.value)
                                 layoutParams = android.view.ViewGroup.LayoutParams(
                                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                                     android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -333,7 +344,12 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 }
                                 if (token.isNotBlank()) {
                                     val rolePair = if (activeRegion.isCollege) "2:32" else "2:1"
-                                    val cookieTargets = listOf(
+                                    val targetOrigin = Uri.parse(targetUrl).let { u ->
+                                        if (!u.scheme.isNullOrBlank() && !u.host.isNullOrBlank()) "${u.scheme}://${u.host}" else null
+                                    }
+                                    val cookieTargets = listOfNotNull(
+                                        targetOrigin,
+                                        activeRegion.authBaseUrl.takeIf { it.isNotBlank() },
                                         activeRegion.apiSchoolUrl,
                                         activeRegion.apiBaseUrl,
                                         "https://school.mos.ru",
@@ -399,13 +415,13 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                         isPageLoading = true
                                         loadErrorText = null
                                         view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
-                                        view?.evaluateJavascript(buildCdzDarkThemeJs(isCdzDarkThemeState.value), null)
+                                        view?.let { applyWebViewDarkMode(it, isCdzDarkThemeState.value) }
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         isPageLoading = false
                                         view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
-                                        view?.evaluateJavascript(buildCdzDarkThemeJs(isCdzDarkThemeState.value), null)
+                                        view?.let { applyWebViewDarkMode(it, isCdzDarkThemeState.value) }
                                     }
 
                                     override fun onReceivedHttpError(
@@ -726,6 +742,13 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                         clipboard.setPrimaryClip(ClipData.newPlainText("Ответ ИИ", aiResponseText))
                         Toast.makeText(context, "Ответ ИИ скопирован", Toast.LENGTH_SHORT).show()
                     },
+                    onRetry = {
+                        val wv = webViewRef ?: return@WebViewAiSolveBottomSheet
+                        val nonce = UUID.randomUUID().toString()
+                        pendingAiSolveRef.set(true)
+                        pendingNonceRef.set(nonce)
+                        wv.evaluateJavascript(buildCdzExtractionJs(nonce)) { _ -> }
+                    },
                     onDismiss = {
                         aiJob?.cancel()
                         aiStreaming = false
@@ -962,6 +985,7 @@ private fun WebViewAiSolveBottomSheet(
     responseText: String,
     errorText: String?,
     onCopyResponse: () -> Unit,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
@@ -1063,11 +1087,16 @@ private fun WebViewAiSolveBottomSheet(
                         .heightIn(min = 120.dp, max = 300.dp)
                 ) {
                     val scroll = rememberScrollState()
+                    val formattedResponse = remember(responseText, streaming) {
+                        if (responseText.isBlank()) {
+                            AnnotatedString(if (streaming) "ИИ анализирует задания..." else "Ответ пока пуст")
+                        } else {
+                            formatAiResponseText(responseText)
+                        }
+                    }
                     androidx.compose.foundation.text.selection.SelectionContainer {
                         Text(
-                            text = responseText.ifBlank {
-                                if (streaming) "ИИ анализирует задания..." else "Ответ пока пуст"
-                            },
+                            text = formattedResponse,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
@@ -1078,13 +1107,26 @@ private fun WebViewAiSolveBottomSheet(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Закрыть")
+                    }
+                    OutlinedButton(
+                        onClick = onRetry,
+                        enabled = !streaming,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Повторить")
                     }
                     Button(
                         onClick = onCopyResponse,
@@ -1094,10 +1136,10 @@ private fun WebViewAiSolveBottomSheet(
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Скопировать")
+                        Spacer(Modifier.width(4.dp))
+                        Text("Копировать")
                     }
                 }
             }
@@ -1486,6 +1528,101 @@ private fun formatOptionElement(opt: com.google.gson.JsonElement?): String {
     }
 }
 
+@Suppress("DEPRECATION")
+private fun applyWebViewDarkMode(webView: WebView, enabled: Boolean) {
+    when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+            webView.settings.isAlgorithmicDarkeningAllowed = enabled
+            webView.evaluateJavascript(buildCdzDarkThemeJs(false), null)
+        }
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+            webView.settings.forceDark = if (enabled) {
+                WebSettings.FORCE_DARK_ON
+            } else {
+                WebSettings.FORCE_DARK_OFF
+            }
+            webView.evaluateJavascript(buildCdzDarkThemeJs(false), null)
+        }
+        else -> {
+            webView.evaluateJavascript(buildCdzDarkThemeJs(enabled), null)
+        }
+    }
+}
+
+private fun formatAiResponseText(raw: String): AnnotatedString {
+    val cleaned = raw
+        .replace(Regex("```[a-zA-Z0-9_-]*\\r?\\n?"), "")
+        .replace("```", "")
+        .replace(Regex("\\$\\$([^$]+)\\$\\$")) { it.groupValues[1].trim() }
+        .replace(Regex("(?<!\\\\)\\$([^$\\n]+)\\$")) { it.groupValues[1].trim() }
+        .trim()
+
+    val lines = cleaned.lines()
+    return buildAnnotatedString {
+        lines.forEachIndexed { lineIdx, rawLine ->
+            val trimmedStart = rawLine.trimStart()
+            val headingMatch = Regex("^(#{1,6})\\s+(.+)$").find(trimmedStart)
+            if (headingMatch != null) {
+                val headingText = headingMatch.groupValues[2].trim()
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                appendInlineMarkdown(headingText)
+                pop()
+            } else {
+                val normalizedLine = when {
+                    trimmedStart.startsWith("- ") || trimmedStart.startsWith("* ") -> {
+                        val indent = rawLine.length - trimmedStart.length
+                        " ".repeat(indent) + "• " + trimmedStart.drop(2)
+                    }
+                    else -> rawLine
+                }
+                appendInlineMarkdown(normalizedLine)
+            }
+            if (lineIdx < lines.lastIndex) {
+                append('\n')
+            }
+        }
+    }
+}
+
+private val INLINE_MD_TOKEN_REGEX = Regex("(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|`[^`\\n]+`|\\*[^*\\n]+\\*)")
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
+    var cursor = 0
+    for (match in INLINE_MD_TOKEN_REGEX.findAll(text)) {
+        if (match.range.first > cursor) {
+            append(text.substring(cursor, match.range.first))
+        }
+        val token = match.value
+        when {
+            token.startsWith("**") && token.endsWith("**") && token.length > 4 -> {
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                append(token.substring(2, token.length - 2))
+                pop()
+            }
+            token.startsWith("__") && token.endsWith("__") && token.length > 4 -> {
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                append(token.substring(2, token.length - 2))
+                pop()
+            }
+            token.startsWith("`") && token.endsWith("`") && token.length > 2 -> {
+                pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+                append(token.substring(1, token.length - 1))
+                pop()
+            }
+            token.startsWith("*") && token.endsWith("*") && token.length > 2 -> {
+                pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                append(token.substring(1, token.length - 1))
+                pop()
+            }
+            else -> append(token)
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        append(text.substring(cursor))
+    }
+}
+
 private fun buildCdzDarkThemeJs(enabled: Boolean): String {
     if (!enabled) {
         return """
@@ -1552,7 +1689,10 @@ private fun buildCdzNetworkHookJs(): String {
                     var isChallengeApi = u.indexOf('/webtests/exam/rest/secure/challenge/') !== -1 ||
                         u.indexOf('/exam/rest/secure/challenge/') !== -1 ||
                         u.indexOf('/challenge/') !== -1;
-                    if (!isChallengeApi && trimmed.indexOf('challenge_test_groups') === -1) return;
+                    if (!isChallengeApi &&
+                        trimmed.indexOf('challenge_test_groups') === -1 &&
+                        trimmed.indexOf('challenge_tasks') === -1 &&
+                        trimmed.indexOf('test_groups') === -1) return;
                     var parsed = JSON.parse(trimmed);
                     var candidate = (parsed && parsed.data && hasChallengeTasks(parsed.data))
                         ? parsed.data
@@ -1573,7 +1713,8 @@ private fun buildCdzNetworkHookJs(): String {
                     return origFetch.apply(this, arguments).then(function(response) {
                         try {
                             var respUrl = (response && response.url) ? response.url : reqUrl;
-                            if (respUrl && respUrl.indexOf('/challenge/') !== -1 && response && response.clone) {
+                            var ct = (response && response.headers && response.headers.get) ? (response.headers.get('content-type') || '') : '';
+                            if ((respUrl && respUrl.indexOf('/challenge/') !== -1 || ct.indexOf('json') !== -1) && response && response.clone) {
                                 response.clone().text().then(function(txt) {
                                     tryCaptureChallengePayload(respUrl, txt);
                                 }).catch(function() {});
@@ -1598,7 +1739,8 @@ private fun buildCdzNetworkHookJs(): String {
                         xhr.addEventListener('load', function() {
                             try {
                                 var respUrl = xhr.responseURL || xhr.__meshReqUrl || '';
-                                if (respUrl && respUrl.indexOf('/challenge/') !== -1) {
+                                var ct = (xhr.getResponseHeader && xhr.getResponseHeader('content-type')) || '';
+                                if (respUrl && (respUrl.indexOf('/challenge/') !== -1 || ct.indexOf('json') !== -1)) {
                                     if (xhr.responseType === '' || xhr.responseType === 'text') {
                                         tryCaptureChallengePayload(respUrl, xhr.responseText);
                                     } else if (xhr.responseType === 'json' && xhr.response) {

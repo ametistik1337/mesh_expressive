@@ -1,6 +1,7 @@
 package ru.mesh.expressive.data.remote
 
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -273,33 +274,37 @@ interface MeshEjCoreExtendedApi {
 }
 
 interface MeshStudentWorkApi {
-    @POST("api/ej/attachments/v1/student_work")
+    @POST("{ejPrefix}/attachments/v1/student_work")
     suspend fun createStudentWork(
+        @Path("ejPrefix", encoded = true) ejPrefix: String = "api/ej",
         @Header("Authorization") token: String,
         @Header("Profile-id") profileId: Long,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Body body: StudentWorkCreateRequest
     ): Response<JsonElement>
 
-    @PUT("api/ej/attachments/v1/student_work/{student_work_id}/variant")
+    @PUT("{ejPrefix}/attachments/v1/student_work/{student_work_id}/variant")
     suspend fun updateStudentWorkVariant(
+        @Path("ejPrefix", encoded = true) ejPrefix: String = "api/ej",
         @Header("Authorization") token: String,
         @Header("Profile-id") profileId: Long,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Path("student_work_id") studentWorkId: Long,
-        @Body body: StudentWorkVariantRequest
+        @Body body: JsonObject
     ): Response<Unit>
 
-    @POST("api/ej/attachments/v1/files/by_student_work/{student_work_id}/storage_access")
+    @POST("{ejPrefix}/attachments/v1/files/by_student_work/{student_work_id}/storage_access")
     suspend fun getStudentWorkStorageAccess(
+        @Path("ejPrefix", encoded = true) ejPrefix: String = "api/ej",
         @Header("Authorization") token: String,
         @Header("Profile-id") profileId: Long,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Path("student_work_id") studentWorkId: Long
     ): Response<StudentWorkTokenDTO>
 
-    @POST("api/ej/attachments/v1/files/by_student_work/{student_work_id}")
+    @POST("{ejPrefix}/attachments/v1/files/by_student_work/{student_work_id}")
     suspend fun attachStudentWorkFiles(
+        @Path("ejPrefix", encoded = true) ejPrefix: String = "api/ej",
         @Header("Authorization") token: String,
         @Header("Profile-id") profileId: Long,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",

@@ -265,16 +265,44 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                         }
 
+                        val isElectronic = lesson.isElectronicLesson && !lesson.isCanceled
                         val hasTime = lesson.startTime.isNotBlank() && lesson.endTime.isNotBlank()
-                        val hasRoom = lesson.room.isNotBlank()
+                        val hasRoom = lesson.room.isNotBlank() && !(isElectronic && lesson.room == "Кабинет")
                         val hasTeacher = lesson.teacherName.isNotBlank() && lesson.teacherName != "Учитель"
                         val isControlWork = lesson.isControlWork ||
                             lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
                         val isReplaced = lesson.isReplaced && !lesson.isCanceled
                         val pairParts = lesson.mergedLessons?.takeIf { it.size > 1 }
-                        if (hasTime || hasRoom || hasTeacher || isControlWork || isReplaced || pairParts != null) {
+                        if (hasTime || hasRoom || hasTeacher || isControlWork || isReplaced || isElectronic || pairParts != null) {
                             Spacer(modifier = Modifier.height(12.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (isElectronic) {
+                                    item {
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Computer,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                                Text(
+                                                    text = "Электронный урок",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (pairParts != null) {
                                     item {
                                         val breakdown = pairParts.joinToString(" + ") { "${it.startTime}–${it.endTime}" }

@@ -10,6 +10,8 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +83,7 @@ fun MeshExpressiveTheme(
     fontId: String = APP_FONT_SYSTEM,
     fontScale: Float = 1.0f,
     fontWeightDelta: Int = 0,
+    sfProHeadings: Boolean? = null,
     content: @Composable () -> Unit
 ) {
     val baseColorScheme = when {
@@ -180,8 +183,25 @@ fun MeshExpressiveTheme(
         }
     }
 
-    val typography = androidx.compose.runtime.remember(fontId, fontScale, fontWeightDelta) {
-        buildAppTypography(fontFamilyForId(fontId, fontWeightDelta), fontScale, fontWeightDelta)
+    val themeContext = LocalContext.current
+    androidx.compose.runtime.remember(themeContext) {
+        AppFontPreferences.init(themeContext)
+    }
+    val sfProHeadingsPref by AppFontPreferences.sfProHeadings.collectAsState()
+    val effectiveSfProHeadings = sfProHeadings ?: sfProHeadingsPref
+
+    val typography = androidx.compose.runtime.remember(fontId, fontScale, fontWeightDelta, effectiveSfProHeadings) {
+        val headingFamily = if (effectiveSfProHeadings) {
+            fontFamilyForId(APP_FONT_SF_PRO, fontWeightDelta)
+        } else {
+            null
+        }
+        buildAppTypography(
+            fontFamily = fontFamilyForId(fontId, fontWeightDelta),
+            fontScale = fontScale,
+            fontWeightDelta = fontWeightDelta,
+            headingFontFamily = headingFamily
+        )
     }
 
     @Suppress("DEPRECATION")

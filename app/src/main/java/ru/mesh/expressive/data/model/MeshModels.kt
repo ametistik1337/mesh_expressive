@@ -83,6 +83,7 @@ data class LessonScheduleItem(
     val fileMaterials: List<LessonMaterialItem> = emptyList(),
     val materialsCount: Int = 0,
     val source: String? = null,
+    val lessonType: String? = null,
     val isControlWork: Boolean = false,
     val lessonFormName: String? = null,
     /** Место проведения: только адрес здания (только для региона колледжа). */
@@ -95,6 +96,12 @@ data class LessonScheduleItem(
 ) {
     val isExtraActivity: Boolean
         get() = source.equals("AE", ignoreCase = true) || source.equals("EC", ignoreCase = true)
+
+    val isElectronicLesson: Boolean
+        get() = lessonType.equals("ELECTRONIC", ignoreCase = true)
+
+    val isRemoteLesson: Boolean
+        get() = lessonType.equals("REMOTE", ignoreCase = true)
 
     val isMergedPair: Boolean
         get() = (mergedLessons?.size ?: 0) > 1
@@ -603,7 +610,8 @@ data class HomeworkItem(
     val rawDueDate: String = "",
     val rawTargetDate: String = "",
     val targetDate: String = "",
-    val assignedDate: String = ""
+    val assignedDate: String = "",
+    val type: String? = null
 )
 
 /**

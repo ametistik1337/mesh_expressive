@@ -305,6 +305,8 @@ class CdzSolveClient private constructor(
             put("X-Mes-Subsystem", "testw")
             put("Origin", BASE)
             put("Referer", referer)
+            val sharingKey = param("sharing_key")
+            if (sharingKey.isNotBlank()) put("Sharing-key", sharingKey)
             if (jar.isNotEmpty()) put("Cookie", CdzCookieJar.header(jar))
         }
         val response = api.refresh(
@@ -343,6 +345,8 @@ class CdzSolveClient private constructor(
             put("X-Mes-Subsystem", "testw")
             put("Origin", BASE)
             put("Referer", referer)
+            val sharingKey = param("sharing_key")
+            if (sharingKey.isNotBlank()) put("Sharing-key", sharingKey)
             if (jar.isNotEmpty()) put("Cookie", CdzCookieJar.header(jar))
         }
     }
@@ -437,11 +441,11 @@ class CdzSolveClient private constructor(
                     addProperty("activityIdParam", activityIdParam)
                     addProperty(
                         "resultOverviewUrl",
-                        "$BASE/exam/challenge/$challenge/attempt/{attemptId}"
+                        "$BASE/webtests/exam/challenge/$challenge/attempt/{attemptId}"
                     )
                     addProperty(
                         "resultManagementUrl",
-                        "$BASE/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
+                        "$BASE/webtests/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
                     )
                     addProperty("context", contextParam)
                     addProperty("contextCorrupted", isCorrupted)
@@ -451,11 +455,19 @@ class CdzSolveClient private constructor(
             }
 
             var response = withSessionRetry {
-                api.startAttempt(
-                    challenge = challenge,
-                    headers = headers(pageUrl, contentType = "application/json"),
-                    body = lrsBody ?: "".toRequestBody("application/json".toMediaType())
-                )
+                if (lrsBody != null) {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = "application/json"),
+                        body = lrsBody
+                    )
+                } else {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = null),
+                        body = emptyBody
+                    )
+                }
             }
             if (!response.isSuccessful && lrsBody != null && (response.code() == 422 || response.code() == 500)) {
                 response.errorBody()?.close()

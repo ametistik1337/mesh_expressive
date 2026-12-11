@@ -195,19 +195,25 @@ fun CdzNativeScreen(
     val aiRepository = remember { AiRepository() }
     var aiSolving by remember { mutableStateOf(false) }
     var aiStreaming by remember { mutableStateOf(false) }
+    var hasCachedAiResponse by remember(viewModel.attemptId) { mutableStateOf(false) }
 
     fun resultUrl(attemptId: Long) =
         "${CdzSolveClient.BASE}/exam/challenge/${viewModel.challengeCode}/attempt/$attemptId"
 
-    fun solveWithAi() {
+    fun solveWithAi(force: Boolean = false) {
         val endpoint = aiEndpoint ?: return
         if (aiSolving || viewModel.busy || viewModel.tasks.isEmpty()) return
+        if (!force && hasCachedAiResponse && aiScriptText.isNotBlank()) {
+            aiSheetVisible = true
+            return
+        }
         aiSolving = true
         aiStreaming = true
         aiSheetVisible = true
         aiScriptText = ""
         aiReport = null
         aiExportFeedback = null
+        hasCachedAiResponse = false
         coroutineScope.launch {
             try {
                 val tasks = activeAiTasks
@@ -238,6 +244,7 @@ fun CdzNativeScreen(
                 }
                 val answer = aiResult.getOrThrow()
                 aiScriptText = answer
+                hasCachedAiResponse = true
                 aiApplyingScript = true
                 val report = viewModel.applyAndSaveAiScriptAnswers(answer, tasks)
                 aiReport = report
@@ -297,7 +304,7 @@ fun CdzNativeScreen(
                         viewModel.phase == CdzPhase.Game &&
                         viewModel.tasks.isNotEmpty(),
                     solvingAi = aiSolving,
-                    onAiSolve = ::solveWithAi,
+                    onAiSolve = { solveWithAi(force = false) },
                     hasWallpaper = hasWallpaper,
                     onClose = ::requestClose,
                     onCopyForAi = {
@@ -568,10 +575,18 @@ fun CdzNativeScreen(
                 onClearScript = {
                     aiScriptText = ""
                     aiReport = null
+                    hasCachedAiResponse = false
                 },
                 applyingScript = aiApplyingScript,
                 streaming = aiStreaming,
                 delayedSendStatus = viewModel.delayedSendStatus,
+                autoSolveDurationMinutes = viewModel.autoSolveDurationMinutes,
+                onAutoSolveDurationChange = viewModel::setAutoSolveDuration,
+                onRegenerateAi = if (aiEndpoint != null) {
+                    { solveWithAi(force = true) }
+                } else {
+                    null
+                },
                 onApplyScript = {
                     if (aiApplyingScript || aiStreaming || aiScriptText.isBlank()) {
                         return@CdzAiAssistantSheet
@@ -602,10 +617,15 @@ fun CdzNativeScreen(
                     aiReport = null
                     coroutineScope.launch {
                         try {
+                            val delaySec = if (viewModel.autoSolveDurationMinutes > 0) {
+                                ((viewModel.autoSolveDurationMinutes * 60) / activeAiTasks.size.coerceAtLeast(1)).coerceAtLeast(3)
+                            } else {
+                                15
+                            }
                             val res = viewModel.applyAndSaveAiScriptAnswers(
                                 rawScript = aiScriptText,
                                 targetTasks = activeAiTasks,
-                                delayPerTaskSec = 15,
+                                delayPerTaskSec = delaySec,
                             )
                             aiReport = res
                             if (res.fatalError == null && res.savedCount > 0) {

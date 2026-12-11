@@ -68,7 +68,8 @@ data class WidgetSnapshot(
     val hideBalance: Boolean = false,
     val widgetFontId: String = ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM,
     val widgetFontScale: Float = 1.0f,
-    val widgetFontWeightDelta: Int = 0
+    val widgetFontWeightDelta: Int = 0,
+    val fiveColorThreshold: Double = 4.50
 ) {
     // Compatibility helpers for previews
     val pendingHomeworks: List<HomeworkItem> get() = tomorrowPendingHomeworks
@@ -341,7 +342,8 @@ object WidgetStateReader {
             hideBalance = session.widgetHideBalance,
             widgetFontId = session.widgetFontId,
             widgetFontScale = session.widgetFontScale,
-            widgetFontWeightDelta = session.widgetFontWeightDelta
+            widgetFontWeightDelta = session.widgetFontWeightDelta,
+            fiveColorThreshold = session.fiveColorThreshold.toDouble()
         )
     }
 

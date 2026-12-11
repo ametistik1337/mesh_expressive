@@ -427,6 +427,29 @@ object MarksNotificationManager {
         else "k:${subjName}_${mark.date}_${mark.controlFormName}_${mark.topic}"
     }
 
+    private fun scopeToActivePeriod(
+        subj: SubjectSummary,
+        referencePeriods: List<ru.mesh.expressive.data.model.SubjectPeriodInfo>,
+        todayStr: String
+    ): SubjectSummary {
+        val periods = subj.periods.ifEmpty { referencePeriods }
+        if (periods.isEmpty()) return subj
+        val activePeriod = periods.lastOrNull { p ->
+            p.startDate.isNotBlank() && p.endDate.isNotBlank() && todayStr in p.startDate..p.endDate
+        } ?: periods.lastOrNull { it.marks.isNotEmpty() } ?: return subj
+
+        val scopedMarks = if (activePeriod.startDate.isNotBlank() && activePeriod.endDate.isNotBlank()) {
+            val byDate = subj.marks.filter { m ->
+                val d = m.date.substringBefore("T").trim()
+                d.isNotBlank() && d in activePeriod.startDate..activePeriod.endDate
+            }
+            if (byDate.isNotEmpty()) byDate else activePeriod.marks
+        } else {
+            activePeriod.marks.ifEmpty { subj.marks }
+        }
+        return if (scopedMarks.isNotEmpty()) subj.copy(marks = scopedMarks) else subj
+    }
+
     fun processDiffAndNotify(
         context: Context,
         sessionManager: SessionManager,
@@ -455,14 +478,37 @@ object MarksNotificationManager {
             val oldMarksMap = oldSubj?.marks?.associateBy { markUniqueKey(newSubj.subject, it) }.orEmpty()
             val isBulkNewSubject = oldSubj == null && newSubj.marks.size > 3
 
-            val oldAvg = oldSubj?.getEffectiveAverage(showWeighted) ?: 0.0
-            val newAvg = newSubj.getEffectiveAverage(showWeighted)
-            val gpaDeltaStr = if (showGpaDelta && oldAvg > 0.0 && newAvg > 0.0 && abs(newAvg - oldAvg) >= 0.005) {
-                val sign = if (newAvg > oldAvg) "↑" else "↓"
-                " • Ср. балл: ${String.format(Locale.US, "%.2f", oldAvg)} → ${String.format(Locale.US, "%.2f", newAvg)} $sign"
-            } else if (showGpaDelta && newAvg > 0.0) {
-                " • Ср. балл: ${String.format(Locale.US, "%.2f", newAvg)}"
-            } else ""
+            val refPeriods = newSubj.periods.ifEmpty { oldSubj?.periods.orEmpty() }
+            val scopedNewSubj = scopeToActivePeriod(newSubj, refPeriods, todayKey)
+            val scopedOldSubj = oldSubj?.let { scopeToActivePeriod(it, refPeriods, todayKey) }
+
+            val oldAvg = scopedOldSubj?.getEffectiveAverage(showWeighted) ?: 0.0
+            val newAvg = scopedNewSubj.getEffectiveAverage(showWeighted)
+
+            fun formatGpaDelta(isNumericMark: Boolean, markValue: Int, isNewMark: Boolean, isPt: Boolean, markKey: String): String {
+                if (!showGpaDelta || newAvg <= 0.0) return ""
+                val newAvgFormatted = String.format(Locale.US, "%.2f", newAvg)
+                if (!isNumericMark) {
+                    return " • Ср. балл: $newAvgFormatted"
+                }
+                var effectiveOldAvg = oldAvg
+                if (isNewMark && !isPt && markValue in 2..5 && effectiveOldAvg > 0.0) {
+                    val impossibleDrop = markValue >= effectiveOldAvg && newAvg < effectiveOldAvg - 0.005
+                    val impossibleRise = markValue <= effectiveOldAvg && newAvg > effectiveOldAvg + 0.005
+                    if (impossibleDrop || impossibleRise) {
+                        val withoutNew = scopedNewSubj.marks.filter { markUniqueKey(newSubj.subject, it) != markKey }
+                        effectiveOldAvg = if (withoutNew.isNotEmpty()) {
+                            scopedNewSubj.copy(marks = withoutNew).getEffectiveAverage(showWeighted)
+                        } else 0.0
+                    }
+                }
+                return if (effectiveOldAvg > 0.0 && abs(newAvg - effectiveOldAvg) >= 0.005) {
+                    val sign = if (newAvg > effectiveOldAvg) "↑" else "↓"
+                    " • Ср. балл: ${String.format(Locale.US, "%.2f", effectiveOldAvg)} → $newAvgFormatted $sign"
+                } else {
+                    " • Ср. балл: $newAvgFormatted"
+                }
+            }
 
             // 1. Новые и исправленные/изменённые оценки
             for (mark in newSubj.marks) {
@@ -477,11 +523,23 @@ object MarksNotificationManager {
 
                 val detailPart = if (showDetails) {
                     val parts = mutableListOf<String>()
-                    mark.controlFormName?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
-                    if (mark.topic.isNotBlank()) parts.add(mark.topic)
+                    mark.controlFormName?.trim()?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+                    val topicClean = mark.topic.trim()
+                    if (topicClean.isNotBlank() && parts.none { it.equals(topicClean, ignoreCase = true) }) {
+                        parts.add(topicClean)
+                    }
                     if (mark.weight > 1.0) parts.add("вес ×${mark.weight}")
                     if (parts.isNotEmpty()) "\n${parts.joinToString(" • ")}" else ""
                 } else ""
+
+                val isNumericMark = mark.value in 2..5 || (isPt && mark.isPointExpired)
+                val markGpaStr = formatGpaDelta(
+                    isNumericMark = isNumericMark,
+                    markValue = mark.value,
+                    isNewMark = oldMark == null,
+                    isPt = isPt,
+                    markKey = key
+                )
 
                 if (oldMark == null) {
                     seen.add(diffStateKey)
@@ -494,13 +552,13 @@ object MarksNotificationManager {
                         if (sessionManager.marksNotifyPoint && (mark.value !in 2..5 || mark.value in allowedValues)) {
                             val deadline = mark.pointDate?.takeIf { it.isNotBlank() }?.let { " (до ${DateUtils.formatPointDate(it)})" } ?: ""
                             val title = "${newSubj.subject}: точка $valStr$deadline"
-                            val body = "Выставлена точка$gpaDeltaStr$detailPart"
+                            val body = "Выставлена точка$markGpaStr$detailPart"
                             events.add(Triple(CHANNEL_ALERTS, title, body))
                         }
                     } else if (sessionManager.marksNotifyNew) {
                         if (mark.value !in 2..5 || mark.value in allowedValues) {
                             val title = "${newSubj.subject}: оценка $valStr"
-                            val body = "Новая оценка$gpaDeltaStr$detailPart"
+                            val body = "Новая оценка$markGpaStr$detailPart"
                             events.add(Triple(CHANNEL_UPDATES, title, body))
                         }
                     }
@@ -521,7 +579,7 @@ object MarksNotificationManager {
                         if (mark.value !in 2..5 || mark.value in allowedValues) {
                             val oldValStr = oldMark.rawValue.ifBlank { "${oldMark.value}" }
                             val title = "${newSubj.subject}: исправлено $oldValStr → $valStr"
-                            val body = "Оценка изменена$gpaDeltaStr$detailPart"
+                            val body = "Оценка изменена$markGpaStr$detailPart"
                             events.add(Triple(CHANNEL_UPDATES, title, body))
                         }
                     }
@@ -532,8 +590,11 @@ object MarksNotificationManager {
             if (sessionManager.marksNotifyFinal && !newSubj.finalMark.isNullOrBlank() && newSubj.finalMark != oldSubj?.finalMark) {
                 val finalKey = "final:${newSubj.subject}|${newSubj.finalMark}"
                 if (seen.add(finalKey)) {
+                    val finalGpaStr = if (showGpaDelta && newAvg > 0.0) {
+                        " • Ср. балл: ${String.format(Locale.US, "%.2f", newAvg)}"
+                    } else ""
                     val title = "${newSubj.subject}: итог ${newSubj.finalMark}"
-                    val body = "Выставлена итоговая оценка за период$gpaDeltaStr"
+                    val body = "Выставлена итоговая оценка за период$finalGpaStr"
                     events.add(Triple(CHANNEL_ALERTS, title, body))
                 }
             }

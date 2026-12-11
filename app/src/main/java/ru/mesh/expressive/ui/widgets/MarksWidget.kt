@@ -74,7 +74,7 @@ fun MarksWidgetContent(
 
 @Composable
 private fun MarksCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette) {
-    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive)
+    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive, snapshot.fiveColorThreshold)
     val gpaStr = if (snapshot.gpa > 0.0) String.format(Locale.US, "%.2f", snapshot.gpa) else "—"
     val ratedCount = snapshot.subjects.count { it.getEffectiveAverage(snapshot.showWeightedGpa) > 0.0 || it.marks.isNotEmpty() }
     ExpressiveWidgetScaffold(
@@ -125,7 +125,7 @@ private fun MarksCompactRow(snapshot: WidgetSnapshot, palette: WidgetPalette) {
 
 @Composable
 private fun MarksWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
-    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive)
+    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive, snapshot.fiveColorThreshold)
     val gpaStr = if (snapshot.gpa > 0.0) String.format(Locale.US, "%.2f", snapshot.gpa) else "—"
     val subjects = snapshot.subjects
 
@@ -175,7 +175,7 @@ private fun MarksWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                 LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
                     itemsIndexed(subjects, itemId = { idx, s -> (s.subjectId.takeIf { it != 0L } ?: (s.subject.hashCode().toLong() shl 16) + idx) }) { _, subj ->
                         val avg = subj.getEffectiveAverage(snapshot.showWeightedGpa)
-                        val (sBg, sFg) = WidgetThemeResolver.gpaColors(if (avg > 0.0) avg else 4.0, palette.isDarkActive)
+                        val (sBg, sFg) = WidgetThemeResolver.gpaColors(if (avg > 0.0) avg else 4.0, palette.isDarkActive, snapshot.fiveColorThreshold)
                         Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 3.dp)) {
                             Row(
                                 modifier = GlanceModifier
@@ -226,7 +226,7 @@ private fun MarksWideStrip(snapshot: WidgetSnapshot, palette: WidgetPalette) {
 
 @Composable
 private fun MarksWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
-    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive)
+    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive, snapshot.fiveColorThreshold)
     val gpaStr = if (snapshot.gpa > 0.0) String.format(Locale.US, "%.2f", snapshot.gpa) else "—"
     val subjects = snapshot.subjects
 
@@ -278,7 +278,7 @@ private fun MarksWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
                 LazyColumn(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
                     itemsIndexed(subjects, itemId = { idx, s -> (s.subjectId.takeIf { it != 0L } ?: (s.subject.hashCode().toLong() shl 16) + idx) }) { idx, subj ->
                         val avg = subj.getEffectiveAverage(snapshot.showWeightedGpa)
-                        val (sBg, sFg) = WidgetThemeResolver.gpaColors(if (avg > 0.0) avg else 4.0, palette.isDarkActive)
+                        val (sBg, sFg) = WidgetThemeResolver.gpaColors(if (avg > 0.0) avg else 4.0, palette.isDarkActive, snapshot.fiveColorThreshold)
                         Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 3.dp)) {
                             ExpressiveSegmentedRow(
                                 index = idx,
@@ -328,7 +328,7 @@ private fun MarksWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette) {
 
 @Composable
 private fun MarksSubjectsList(snapshot: WidgetSnapshot, palette: WidgetPalette, compact: Boolean) {
-    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive)
+    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive, snapshot.fiveColorThreshold)
     val gpaStr = if (snapshot.gpa > 0.0) String.format(Locale.US, "%.2f", snapshot.gpa) else "—"
     val subjects = snapshot.subjects
 

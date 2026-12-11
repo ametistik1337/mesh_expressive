@@ -1836,6 +1836,7 @@ fun buildAllDrawerTabs(
     if (!isGosuslugiProvider) add(MainTab.WORKBOOK)
     add(MainTab.PORTFOLIO)
     add(MainTab.GIFTS)
+    add(MainTab.TOURNAMENTS)
     add(MainTab.RATING)
     add(MainTab.SETTINGS)
 }

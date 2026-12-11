@@ -200,7 +200,7 @@ private fun CdzInlineChoiceText(
         placeholders[index].id to InlineTextContent(
             placeholder = Placeholder(
                 width = data.width,
-                height = 1.65.em,
+                height = 1.45.em,
                 placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
             ),
         ) {
@@ -220,11 +220,11 @@ private fun CdzInlineChoiceText(
         CdzRichText(
             text = text,
             spans = spans,
-            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
             color = MaterialTheme.colorScheme.onSurface,
             inlineContent = inlineContent,
             placeholders = placeholders,
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
         )
     }
 }
@@ -241,9 +241,9 @@ private fun inlinePlaceholderWidth(
     measurer: TextMeasurer,
     density: Density,
 ): TextUnit {
-    val minWidth = with(density) { 68.dp.toPx() }
-    val maxWidth = with(density) { 200.dp.toPx() }
-    val chromeWidth = with(density) { 42.dp.toPx() }
+    val minWidth = with(density) { 56.dp.toPx() }
+    val maxWidth = with(density) { 188.dp.toPx() }
+    val chromeWidth = with(density) { 32.dp.toPx() }
     val textWidth = if (label.isBlank()) {
         0f
     } else {
@@ -314,7 +314,7 @@ private fun CdzInlineChoiceDropdown(
                 .clickable { expanded = true },
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {

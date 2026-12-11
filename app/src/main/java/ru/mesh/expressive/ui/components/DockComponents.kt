@@ -139,6 +139,7 @@ fun mainTabMeta(tab: MainTab): Triple<ImageVector, ImageVector, String> {
         MainTab.MARKS -> Triple(Icons.Rounded.BarChart, Icons.Rounded.BarChart, "Оценки")
         MainTab.EXAMS -> Triple(Icons.Rounded.School, Icons.Rounded.School, "Экзамены")
         MainTab.GIFTS -> Triple(Icons.Rounded.CardGiftcard, Icons.Rounded.CardGiftcard, "Подарки")
+        MainTab.TOURNAMENTS -> Triple(Icons.Rounded.EmojiEvents, Icons.Rounded.EmojiEvents, "Турниры")
         MainTab.RATING -> Triple(Icons.Rounded.EmojiEvents, Icons.Rounded.EmojiEvents, "Рейтинг")
         MainTab.CLASSMATES -> Triple(Icons.Rounded.Groups, Icons.Rounded.Groups, "Класс")
         MainTab.CIRCLES -> Triple(Icons.Rounded.Explore, Icons.Rounded.Explore, "Кружки")

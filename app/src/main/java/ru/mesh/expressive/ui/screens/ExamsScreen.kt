@@ -148,12 +148,16 @@ fun ExamsScreen(viewModel: MeshMainViewModel) {
                         viewModel.loadPrepExamTasks(exam.examId)
                     }
                 )
-                ExamsSubTab.RATING -> ExamsRatingTab(
-                    exams = govExams,
-                    subjectSummaries = subjectSummaries,
-                    academicRanks = academicRanks,
-                    ratingInfo = ratingInfo
-                )
+                ExamsSubTab.RATING -> {
+                    val fiveColorThreshold by viewModel.fiveColorThreshold.collectAsState()
+                    ExamsRatingTab(
+                        exams = govExams,
+                        subjectSummaries = subjectSummaries,
+                        academicRanks = academicRanks,
+                        ratingInfo = ratingInfo,
+                        fiveColorThreshold = fiveColorThreshold.toDouble()
+                    )
+                }
             }
         }
     }
@@ -1272,7 +1276,8 @@ private fun ExamsRatingTab(
     exams: List<GovExamItem>,
     subjectSummaries: List<SubjectSummary>,
     academicRanks: List<AcademicClassRankItem>,
-    ratingInfo: RatingInfo
+    ratingInfo: RatingInfo,
+    fiveColorThreshold: Double = 4.50
 ) {
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val myClassRank = academicRanks.find { it.isCurrentUser }?.rankPlace?.takeIf { it > 0 } ?: ratingInfo.classRank
@@ -1448,7 +1453,7 @@ private fun ExamsRatingTab(
                 items(rankedSubjects, key = { it.subjectId }) { subj ->
                     val subjFraction = (subj.averageMark.toFloat() / 5f).coerceIn(0f, 1f)
                     val subjColor = when {
-                        subj.averageMark >= 4.5 -> if (isDark) ScoreGreenDark else ScoreGreenLight
+                        subj.averageMark >= fiveColorThreshold -> if (isDark) ScoreGreenDark else ScoreGreenLight
                         subj.averageMark >= 3.5 -> if (isDark) ScoreOrangeDark else ScoreOrangeLight
                         else -> if (isDark) ScoreRedDark else ScoreRedLight
                     }

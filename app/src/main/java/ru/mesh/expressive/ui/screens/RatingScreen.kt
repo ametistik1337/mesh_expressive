@@ -211,6 +211,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
     val subjectAcademicRanks by viewModel.subjectAcademicRanks.collectAsState()
     val isSubjectRankLoading by viewModel.isSubjectRankLoading.collectAsState()
     val ratingPeriodMode by viewModel.ratingPeriodMode.collectAsState()
+    val fiveColorThreshold by viewModel.fiveColorThreshold.collectAsState()
 
     LaunchedEffect(Unit) {
         if (academicRanks.isEmpty()) {
@@ -230,6 +231,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
         subjectAcademicRanks = subjectAcademicRanks,
         isSubjectRankLoading = isSubjectRankLoading,
         ratingPeriodMode = ratingPeriodMode,
+        fiveColorThreshold = fiveColorThreshold.toDouble(),
         onRefresh = { viewModel.refreshData() },
         onSelectPeriodMode = { viewModel.selectRatingPeriodMode(it) },
         onSelectSubject = { viewModel.selectRatingSubject(it) }
@@ -249,6 +251,7 @@ internal fun RatingScreenContent(
     subjectAcademicRanks: List<AcademicClassRankItem>,
     isSubjectRankLoading: Boolean,
     ratingPeriodMode: RatingPeriodMode,
+    fiveColorThreshold: Double = 4.50,
     onRefresh: () -> Unit,
     onSelectPeriodMode: (RatingPeriodMode) -> Unit,
     onSelectSubject: (Long?) -> Unit
@@ -479,7 +482,7 @@ internal fun RatingScreenContent(
                                 key = { idx, subj -> "${idx}_${subj.subjectId}_${subj.subject}" }
                             ) { _, subj ->
                                 FilterChip(
-                                    selected = selectedRatingSubjectId == subj.subjectId,
+                                    selected = subj.subjectId > 0L && selectedRatingSubjectId == subj.subjectId,
                                     onClick = { onSelectSubject(subj.subjectId) },
                                     label = { Text(subj.subject) },
                                     shape = PillShape
@@ -600,7 +603,8 @@ internal fun RatingScreenContent(
                             StackedRankBarRow(
                                 entry = entry,
                                 index = index,
-                                totalCount = groupedRanks.size
+                                totalCount = groupedRanks.size,
+                                fiveColorThreshold = fiveColorThreshold
                             )
                         }
                     }
@@ -652,7 +656,8 @@ internal fun RatingScreenContent(
 private fun StackedRankBarRow(
     entry: GroupedRankEntry,
     index: Int,
-    totalCount: Int
+    totalCount: Int,
+    fiveColorThreshold: Double = 4.50
 ) {
     val isMe = entry.containsMe
     val rowShape = when {
@@ -834,7 +839,7 @@ private fun StackedRankBarRow(
                 Surface(
                     shape = PillShape,
                     color = when {
-                        entry.averageMark >= 4.5 -> ScoreGreenContainer
+                        entry.averageMark >= fiveColorThreshold -> ScoreGreenContainer
                         isMe -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh
                     }
@@ -848,7 +853,7 @@ private fun StackedRankBarRow(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = when {
-                            entry.averageMark >= 4.5 -> ScoreGreen
+                            entry.averageMark >= fiveColorThreshold -> ScoreGreen
                             isMe -> MaterialTheme.colorScheme.onPrimary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }

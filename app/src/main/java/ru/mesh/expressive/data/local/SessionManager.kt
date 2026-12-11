@@ -399,6 +399,10 @@ class SessionManager(context: Context) {
         get() = prefs.getFloat("gpa_target_score", 4.60f)
         set(value) = prefs.edit().putFloat("gpa_target_score", value).apply()
 
+    var fiveColorThreshold: Float
+        get() = prefs.getFloat("five_color_threshold", 4.50f).coerceIn(4.00f, 5.00f)
+        set(value) = prefs.edit().putFloat("five_color_threshold", value.coerceIn(4.00f, 5.00f)).apply()
+
     var serverRoundingLimit3: Float
         get() = prefs.getFloat("server_rounding_limit_3", 2.60f)
         set(value) = prefs.edit().putFloat("server_rounding_limit_3", value).apply()

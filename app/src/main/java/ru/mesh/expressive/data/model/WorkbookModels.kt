@@ -165,6 +165,8 @@ data class WorkbookActiveLessonItem(
     val variant: Int? = null,
     val files: List<StudentWorkAttachmentInfo> = emptyList()
 ) {
+    val removableFilesCount: Int get() = files.count { it.isRemovable }
+
     fun timerStatus(nowMs: Long): WorkbookTimerStatus = when {
         nowMs >= deadlineMs -> WorkbookTimerStatus.EXPIRED
         nowMs >= endMs -> WorkbookTimerStatus.GRACE_PERIOD
@@ -215,6 +217,7 @@ object WorkbookTimeUtils {
     const val MAX_IMAGES_AMOUNT: Int = 10
     const val MAX_FILE_SIZE_BYTES: Long = 5L * 1024L * 1024L
     const val VARIANTS_COUNT: Int = 10
+    const val MAX_VARIANT_NUMBER: Int = 99
     val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
 
     fun parseScheduleLessonId(rawId: String): Long? {

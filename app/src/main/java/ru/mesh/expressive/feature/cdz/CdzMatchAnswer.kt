@@ -208,7 +208,7 @@ fun CdzMatchAnswer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 MatchColumn(
                     options = sources,
@@ -287,7 +287,7 @@ private fun MatchColumn(
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEachIndexed { index, option ->
             val pairColor = colorForNode(option.id)
@@ -364,19 +364,19 @@ private fun MatchColumn(
                 ) {
                     Row(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 52.dp)
+                            .defaultMinSize(minHeight = 40.dp)
                             .padding(
-                                start = if (isSource) 14.dp else 18.dp,
-                                end = if (isSource) 18.dp else 10.dp,
-                                top = 11.dp,
-                                bottom = 11.dp,
+                                start = if (isSource) 12.dp else 16.dp,
+                                end = if (isSource) 16.dp else 8.dp,
+                                top = 8.dp,
+                                bottom = 8.dp,
                             ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             CdzOptionMedia(option)
                             val label = option.label()
@@ -388,7 +388,8 @@ private fun MatchColumn(
                                     } else {
                                         emptyList()
                                     },
-                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        lineHeight = 18.sp,
                                         fontWeight = if (linked) FontWeight.Medium else FontWeight.Normal,
                                     ),
                                     color = textColor,

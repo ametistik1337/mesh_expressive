@@ -126,6 +126,8 @@ class CdzSolveViewModel(
 
     var delayedSendStatus by mutableStateOf<String?>(null)
         private set
+    var autoSolveDurationMinutes by mutableIntStateOf(0)
+        private set
     var autoFinishRemainingSec by mutableLongStateOf(0L)
         private set
     var autoFinishActive by mutableStateOf(false)
@@ -133,7 +135,14 @@ class CdzSolveViewModel(
     private var autoFinishJob: Job? = null
 
     init {
+        autoSolveDurationMinutes = prefs.getInt(KEY_AUTO_SOLVE_DURATION_MIN, 0).coerceIn(0, 60)
         openChallenge()
+    }
+
+    fun setAutoSolveDuration(minutes: Int) {
+        val clamped = minutes.coerceIn(0, 60)
+        autoSolveDurationMinutes = clamped
+        prefs.edit().putInt(KEY_AUTO_SOLVE_DURATION_MIN, clamped).apply()
     }
 
     fun answerOf(taskId: Long): JSONObject = draft[taskId] ?: JSONObject()
@@ -343,8 +352,25 @@ class CdzSolveViewModel(
     fun saveCurrent() {
         val task = currentTask ?: return
         if (!isAnswered(task.id)) {
-            message = "Выберите ответ или введите текст"
-            return
+            val materializedOrder = when (task.type) {
+                "answer/order" -> {
+                    val ids = orderIds(answerOf(task.id), parseOptions(task.answer))
+                    if (ids.isEmpty()) null else JSONObject()
+                        .put("@answer_type", task.type)
+                        .put("ids_order", org.json.JSONArray(ids))
+                }
+                "answer/order/multiple" -> {
+                    val groups = parseOrderMultiple(task.answer)
+                    if (groups.isEmpty()) null else orderMultipleAnswer(orderMultipleSelections(answerOf(task.id), groups))
+                }
+                else -> null
+            }
+            if (materializedOrder != null && hasAnswer(materializedOrder)) {
+                updateAnswer(task.id, materializedOrder)
+            } else {
+                message = "Выберите ответ или введите текст"
+                return
+            }
         }
         if (busy) return
         val api = client
@@ -829,6 +855,10 @@ class CdzSolveViewModel(
             .putString(draftKey(), json.toString())
             .putString("${draftKey()}_saved", saved.joinToString(","))
             .apply()
+    }
+
+    companion object {
+        private const val KEY_AUTO_SOLVE_DURATION_MIN = "cdz_auto_solve_duration_min"
     }
 
     class Factory(

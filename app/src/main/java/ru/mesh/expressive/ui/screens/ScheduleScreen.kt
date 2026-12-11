@@ -764,6 +764,7 @@ fun DetailedLessonCard(
         lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
     val isReplacedTeacher = showReplacement && lesson.isReplaced && !lesson.isCanceled
     val isCanceled = showReplacement && lesson.isCanceled
+    val isElectronicLesson = lesson.isElectronicLesson && !lesson.isCanceled
     val displayTeacher = if (showTeacher) lesson.teacherName.takeIf { it.isNotBlank() && it != "Учитель" } else null
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val replaceOrange = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
@@ -932,6 +933,21 @@ fun DetailedLessonCard(
                                     )
                                 }
                             }
+                            if (isElectronicLesson) {
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "Эл. урок",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
                             if (isReplacedTeacher) {
                                 Surface(
                                     shape = PillShape,
@@ -1033,7 +1049,8 @@ fun DetailedLessonCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         val timeAndRoom = buildString {
                             append("${lesson.startTime} – ${lesson.endTime}")
-                            if (showRoom && lesson.room.isNotBlank() && lesson.room != "—") {
+                            val hideGenericRoom = isElectronicLesson && lesson.room == "Кабинет"
+                            if (showRoom && !hideGenericRoom && lesson.room.isNotBlank() && lesson.room != "—") {
                                 append(" • ${lesson.room}")
                             }
                         }
@@ -1222,6 +1239,33 @@ fun DetailedLessonCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+
+                if (isElectronicLesson) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Computer,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Электронный урок",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
                     }

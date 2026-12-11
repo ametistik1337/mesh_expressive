@@ -34,19 +34,25 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
@@ -62,16 +68,20 @@ import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,6 +101,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -207,6 +218,9 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
     var pendingDetailRequest by remember { mutableStateOf<WorkbookOpenRequest?>(null) }
     var activeUploadLessonId by remember { mutableStateOf<Long?>(null) }
     var pendingCameraUriStr by remember { mutableStateOf<String?>(null) }
+    var replaceTarget by remember { mutableStateOf<Pair<WorkbookActiveLessonItem, StudentWorkAttachmentInfo>?>(null) }
+    var editingFileTarget by remember { mutableStateOf<Pair<WorkbookActiveLessonItem, StudentWorkAttachmentInfo>?>(null) }
+    var pendingReplaceCameraUriStr by remember { mutableStateOf<String?>(null) }
     var fullscreenPhoto by remember { mutableStateOf<WorkbookPhotoPreviewTarget?>(null) }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -228,9 +242,12 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
             Toast.makeText(context, "Достигнут лимит в 10 файлов", Toast.LENGTH_SHORT).show()
             return@rememberLauncherForActivityResult
         }
-        uris.take(availableSlots).forEach { uri ->
-            viewModel.uploadWorkbookPhoto(targetLessonId, uri, context, activeLesson?.variant)
-        }
+        viewModel.uploadWorkbookPhotos(
+            lessonId = targetLessonId,
+            uris = uris.take(availableSlots),
+            context = context,
+            variant = activeLesson?.variant
+        )
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -242,6 +259,46 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
         if (success && targetLessonId != null && !uriStr.isNullOrBlank()) {
             val activeLesson = state.activeLessons.firstOrNull { it.lessonScheduleItemId == targetLessonId }
             viewModel.uploadWorkbookPhoto(targetLessonId, Uri.parse(uriStr), context, activeLesson?.variant)
+        }
+    }
+
+    val replaceGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = replaceTarget
+        replaceTarget = null
+        if (uri != null && target != null) {
+            val (lesson, file) = target
+            val swId = lesson.studentWorkId ?: return@rememberLauncherForActivityResult
+            viewModel.replaceWorkbookFile(
+                lessonId = lesson.lessonScheduleItemId,
+                studentWorkId = swId,
+                oldFileUuid = file.id,
+                oldOrderNumber = file.ordinal,
+                uri = uri,
+                context = context
+            )
+        }
+    }
+
+    val replaceCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val target = replaceTarget
+        val uriStr = pendingReplaceCameraUriStr
+        replaceTarget = null
+        pendingReplaceCameraUriStr = null
+        if (success && target != null && !uriStr.isNullOrBlank()) {
+            val (lesson, file) = target
+            val swId = lesson.studentWorkId ?: return@rememberLauncherForActivityResult
+            viewModel.replaceWorkbookFile(
+                lessonId = lesson.lessonScheduleItemId,
+                studentWorkId = swId,
+                oldFileUuid = file.id,
+                oldOrderNumber = file.ordinal,
+                uri = Uri.parse(uriStr),
+                context = context
+            )
         }
     }
 
@@ -320,6 +377,9 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
             val swId = lesson.studentWorkId ?: return@WorkbookScreenContent
             viewModel.deleteWorkbookFile(lesson.lessonScheduleItemId, swId, file.id)
         },
+        onEditFile = { lesson, file ->
+            editingFileTarget = lesson to file
+        },
         onPreviewAttachment = { att ->
             if (att.isImage && att.fileUrl.isNotBlank()) {
                 fullscreenPhoto = WorkbookPhotoPreviewTarget(att.fileName, att.fileUrl)
@@ -336,6 +396,9 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
     val activeRequest = pendingDetailRequest
     if (activeRequest != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val matchingActiveLesson = state.activeLessons.firstOrNull {
+            it.lessonScheduleItemId == activeRequest.lessonScheduleItemId
+        }
         ModalBottomSheet(
             onDismissRequest = {
                 pendingDetailRequest = null
@@ -359,6 +422,42 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
                 isFileDownloaded = { fileName ->
                     downloadedFiles.contains(fileName) || MeshFileDownloader.isDownloaded(context, fileName)
                 },
+                activeLesson = matchingActiveLesson,
+                nowMs = nowMs,
+                isUploading = matchingActiveLesson != null && state.uploadingLessonId == matchingActiveLesson.lessonScheduleItemId,
+                onSelectVariant = { variant ->
+                    matchingActiveLesson?.let {
+                        viewModel.updateWorkbookVariant(it.lessonScheduleItemId, it.studentWorkId, variant)
+                    }
+                },
+                onAttachGallery = {
+                    matchingActiveLesson?.let { lesson ->
+                        activeUploadLessonId = lesson.lessonScheduleItemId
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                },
+                onAttachCamera = {
+                    matchingActiveLesson?.let { lesson ->
+                        activeUploadLessonId = lesson.lessonScheduleItemId
+                        val tempFile = File(context.cacheDir, "WORK_${System.currentTimeMillis()}.jpg")
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tempFile)
+                        pendingCameraUriStr = uri.toString()
+                        cameraLauncher.launch(uri)
+                    }
+                },
+                onEditFile = { file ->
+                    matchingActiveLesson?.let { lesson ->
+                        editingFileTarget = lesson to file
+                    }
+                },
+                onDeleteFile = { file ->
+                    matchingActiveLesson?.let { lesson ->
+                        val swId = lesson.studentWorkId ?: return@let
+                        viewModel.deleteWorkbookFile(lesson.lessonScheduleItemId, swId, file.id)
+                    }
+                },
                 onRetry = {
                     viewModel.loadWorkbookWorkDetail(activeRequest.lessonScheduleItemId, activeRequest.workType)
                 },
@@ -372,6 +471,78 @@ fun WorkbookScreen(viewModel: MeshMainViewModel) {
                 },
                 onDownloadFile = { file ->
                     viewModel.downloadAttachment(context, file.fileLink, file.fileName, openAfterDownload = false)
+                }
+            )
+        }
+    }
+
+    val editTarget = editingFileTarget
+    if (editTarget != null) {
+        val (editLesson, editFile) = editTarget
+        val currentLesson = state.activeLessons.firstOrNull {
+            it.lessonScheduleItemId == editLesson.lessonScheduleItemId
+        } ?: editLesson
+        val removableFiles = currentLesson.files.filter { it.isRemovable }
+        val fileIndex = removableFiles.indexOfFirst { it.id == editFile.id }
+        val editSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { editingFileTarget = null },
+            sheetState = editSheetState,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+        ) {
+            WorkbookFileEditSheetContent(
+                file = editFile,
+                canMoveLeft = fileIndex > 0,
+                canMoveRight = fileIndex >= 0 && fileIndex < removableFiles.lastIndex,
+                onReplaceGallery = {
+                    editingFileTarget = null
+                    replaceTarget = currentLesson to editFile
+                    replaceGalleryLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onReplaceCamera = {
+                    editingFileTarget = null
+                    replaceTarget = currentLesson to editFile
+                    val tempFile = File(context.cacheDir, "WORK_REPLACE_${System.currentTimeMillis()}.jpg")
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tempFile)
+                    pendingReplaceCameraUriStr = uri.toString()
+                    replaceCameraLauncher.launch(uri)
+                },
+                onMoveLeft = {
+                    if (fileIndex > 0) {
+                        val swId = currentLesson.studentWorkId ?: return@WorkbookFileEditSheetContent
+                        val reordered = removableFiles.toMutableList()
+                        val item = reordered.removeAt(fileIndex)
+                        reordered.add(fileIndex - 1, item)
+                        editingFileTarget = null
+                        viewModel.reorderWorkbookFiles(
+                            currentLesson.lessonScheduleItemId,
+                            swId,
+                            reordered.map { it.id }
+                        )
+                    }
+                },
+                onMoveRight = {
+                    if (fileIndex >= 0 && fileIndex < removableFiles.lastIndex) {
+                        val swId = currentLesson.studentWorkId ?: return@WorkbookFileEditSheetContent
+                        val reordered = removableFiles.toMutableList()
+                        val item = reordered.removeAt(fileIndex)
+                        reordered.add(fileIndex + 1, item)
+                        editingFileTarget = null
+                        viewModel.reorderWorkbookFiles(
+                            currentLesson.lessonScheduleItemId,
+                            swId,
+                            reordered.map { it.id }
+                        )
+                    }
+                },
+                onDelete = {
+                    editingFileTarget = null
+                    val swId = currentLesson.studentWorkId ?: return@WorkbookFileEditSheetContent
+                    viewModel.deleteWorkbookFile(currentLesson.lessonScheduleItemId, swId, editFile.id)
                 }
             )
         }
@@ -406,6 +577,7 @@ internal fun WorkbookScreenContent(
     onAttachCamera: (WorkbookActiveLessonItem) -> Unit = {},
     onSelectVariant: (WorkbookActiveLessonItem, Int?) -> Unit = { _, _ -> },
     onDeleteFile: (WorkbookActiveLessonItem, StudentWorkAttachmentInfo) -> Unit = { _, _ -> },
+    onEditFile: (WorkbookActiveLessonItem, StudentWorkAttachmentInfo) -> Unit = { _, _ -> },
     onPreviewAttachment: (StudentWorkAttachmentInfo) -> Unit = {},
     onOpenWork: (WorkbookOpenRequest) -> Unit
 ) {
@@ -468,6 +640,7 @@ internal fun WorkbookScreenContent(
                         onAttachCamera = { onAttachCamera(activeLesson) },
                         onSelectVariant = { variant -> onSelectVariant(activeLesson, variant) },
                         onDeleteFile = { file -> onDeleteFile(activeLesson, file) },
+                        onEditFile = { file -> onEditFile(activeLesson, file) },
                         onPreviewFile = onPreviewAttachment
                     )
                 }
@@ -666,6 +839,7 @@ private fun WorkbookActiveLessonCard(
     onAttachCamera: () -> Unit,
     onSelectVariant: (Int?) -> Unit,
     onDeleteFile: (StudentWorkAttachmentInfo) -> Unit,
+    onEditFile: (StudentWorkAttachmentInfo) -> Unit = {},
     onPreviewFile: (StudentWorkAttachmentInfo) -> Unit
 ) {
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
@@ -773,41 +947,17 @@ private fun WorkbookActiveLessonCard(
             )
 
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "ВАРИАНТ",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            WorkbookVariantSelectorSection(
+                selectedVariant = lesson.variant,
+                enabled = status != WorkbookTimerStatus.EXPIRED && !isUploading,
+                onSelectVariant = onSelectVariant
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item(key = "var_none") {
-                    WorkbookVariantChip(
-                        label = "Не выбран",
-                        selected = lesson.variant == null,
-                        enabled = status != WorkbookTimerStatus.EXPIRED && !isUploading,
-                        onClick = { onSelectVariant(null) }
-                    )
-                }
-                items(
-                    count = WorkbookTimeUtils.VARIANTS_COUNT,
-                    key = { idx -> "var_${idx + 1}" }
-                ) { idx ->
-                    val num = idx + 1
-                    WorkbookVariantChip(
-                        label = "$num",
-                        selected = lesson.variant == num,
-                        enabled = status != WorkbookTimerStatus.EXPIRED && !isUploading,
-                        onClick = { onSelectVariant(num) }
-                    )
-                }
-            }
 
             if (lesson.files.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 WorkbookPhotoPreviewGrid(
                     items = lesson.files.map { f ->
+                        val canEdit = f.isRemovable && status != WorkbookTimerStatus.EXPIRED && !isUploading
                         WorkbookPreviewGridItem(
                             id = f.id,
                             title = f.fileName,
@@ -815,8 +965,10 @@ private fun WorkbookActiveLessonCard(
                             extension = f.extension,
                             isImage = f.isImage,
                             badgeText = if (!f.isRemovable) "Учитель" else null,
-                            canDelete = f.isRemovable && status != WorkbookTimerStatus.EXPIRED && !isUploading,
+                            canDelete = canEdit,
+                            canEdit = canEdit,
                             onClick = { onPreviewFile(f) },
+                            onEdit = { onEditFile(f) },
                             onDelete = { onDeleteFile(f) }
                         )
                     }
@@ -851,7 +1003,11 @@ private fun WorkbookActiveLessonCard(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isUploading) "Загрузка..." else "Прикрепить фото",
+                        text = when {
+                            isUploading -> "Загрузка..."
+                            lesson.files.isNotEmpty() -> "Добавить ещё фото"
+                            else -> "Прикрепить фото"
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -875,6 +1031,140 @@ private fun WorkbookActiveLessonCard(
             }
         }
     }
+}
+
+@Composable
+private fun WorkbookVariantSelectorSection(
+    selectedVariant: Int?,
+    enabled: Boolean,
+    onSelectVariant: (Int?) -> Unit
+) {
+    var showCustomDialog by remember { mutableStateOf(false) }
+    val variantLabel = if (selectedVariant != null && selectedVariant > 0) {
+        "ВАРИАНТ · №$selectedVariant"
+    } else {
+        "ВАРИАНТ · Не выбран"
+    }
+    Text(
+        text = variantLabel,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        item(key = "var_none") {
+            WorkbookVariantChip(
+                label = "Не выбран",
+                selected = selectedVariant == null,
+                enabled = enabled,
+                onClick = { onSelectVariant(null) }
+            )
+        }
+        items(
+            count = WorkbookTimeUtils.VARIANTS_COUNT,
+            key = { idx -> "var_${idx + 1}" }
+        ) { idx ->
+            val num = idx + 1
+            WorkbookVariantChip(
+                label = "$num",
+                selected = selectedVariant == num,
+                enabled = enabled,
+                onClick = { onSelectVariant(num) }
+            )
+        }
+        if (selectedVariant != null && selectedVariant > WorkbookTimeUtils.VARIANTS_COUNT) {
+            item(key = "var_custom_$selectedVariant") {
+                WorkbookVariantChip(
+                    label = "$selectedVariant",
+                    selected = true,
+                    enabled = enabled,
+                    onClick = { showCustomDialog = true }
+                )
+            }
+        }
+        item(key = "var_other") {
+            WorkbookVariantChip(
+                label = "Другой",
+                selected = false,
+                enabled = enabled,
+                onClick = { showCustomDialog = true }
+            )
+        }
+    }
+
+    if (showCustomDialog) {
+        WorkbookCustomVariantDialog(
+            initialVariant = selectedVariant,
+            onConfirm = { custom ->
+                showCustomDialog = false
+                onSelectVariant(custom)
+            },
+            onDismiss = { showCustomDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun WorkbookCustomVariantDialog(
+    initialVariant: Int?,
+    onConfirm: (Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember { mutableStateOf(initialVariant?.toString().orEmpty()) }
+    val parsed = text.trim().toIntOrNull()
+    val isValid = text.isBlank() || (parsed != null && parsed in 1..WorkbookTimeUtils.MAX_VARIANT_NUMBER)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+        title = {
+            Text(
+                text = "Номер варианта",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Введите номер варианта от 1 до ${WorkbookTimeUtils.MAX_VARIANT_NUMBER} или оставьте пустым.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { input ->
+                        if (input.length <= 2 && input.all { it.isDigit() }) {
+                            text = input
+                        }
+                    },
+                    label = { Text("Вариант") },
+                    singleLine = true,
+                    isError = !isValid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = {
+                    val value = text.trim().toIntOrNull()?.takeIf { it in 1..WorkbookTimeUtils.MAX_VARIANT_NUMBER }
+                    onConfirm(value)
+                },
+                enabled = isValid
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        }
+    )
 }
 
 @Composable
@@ -907,7 +1197,9 @@ private data class WorkbookPreviewGridItem(
     val isImage: Boolean,
     val badgeText: String? = null,
     val canDelete: Boolean = false,
+    val canEdit: Boolean = false,
     val onClick: () -> Unit,
+    val onEdit: (() -> Unit)? = null,
     val onDelete: (() -> Unit)? = null
 )
 
@@ -1036,23 +1328,46 @@ private fun WorkbookPreviewTile(
                 }
             }
 
-            if (item.canDelete && item.onDelete != null) {
-                Surface(
-                    onClick = item.onDelete,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.65f),
+            if (item.canEdit && item.onEdit != null || item.canDelete && item.onDelete != null) {
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(26.dp)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Удалить",
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp)
-                        )
+                    if (item.canEdit && item.onEdit != null) {
+                        Surface(
+                            onClick = item.onEdit,
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.65f),
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Изменить",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (item.canDelete && item.onDelete != null) {
+                        Surface(
+                            onClick = item.onDelete,
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.65f),
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Удалить",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1596,6 +1911,14 @@ internal fun WorkbookWorkDetailContent(
     downloadedFiles: Set<String> = emptySet(),
     downloadingUrl: String? = null,
     isFileDownloaded: (String) -> Boolean = { it in downloadedFiles },
+    activeLesson: WorkbookActiveLessonItem? = null,
+    nowMs: Long = 0L,
+    isUploading: Boolean = false,
+    onSelectVariant: (Int?) -> Unit = {},
+    onAttachGallery: () -> Unit = {},
+    onAttachCamera: () -> Unit = {},
+    onEditFile: (StudentWorkAttachmentInfo) -> Unit = {},
+    onDeleteFile: (StudentWorkAttachmentInfo) -> Unit = {},
     onRetry: () -> Unit = {},
     onPreviewImage: (WorkbookFileItem) -> Unit = {},
     onOpenFile: (WorkbookFileItem) -> Unit = {},
@@ -1749,6 +2072,258 @@ internal fun WorkbookWorkDetailContent(
                         )
                     }
                 }
+            }
+        }
+
+        if (activeLesson != null && activeLesson.timerStatus(nowMs) != WorkbookTimerStatus.EXPIRED) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ExpressiveSheetCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "РЕДАКТИРОВАНИЕ РАБОТЫ",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    WorkbookVariantSelectorSection(
+                        selectedVariant = activeLesson.variant,
+                        enabled = !isUploading,
+                        onSelectVariant = onSelectVariant
+                    )
+                    if (activeLesson.files.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        WorkbookPhotoPreviewGrid(
+                            items = activeLesson.files.map { f ->
+                                WorkbookPreviewGridItem(
+                                    id = f.id,
+                                    title = f.fileName,
+                                    url = f.fileUrl,
+                                    extension = f.extension,
+                                    isImage = f.isImage,
+                                    badgeText = if (!f.isRemovable) "Учитель" else null,
+                                    canDelete = f.isRemovable && !isUploading,
+                                    canEdit = f.isRemovable && !isUploading,
+                                    onClick = {
+                                        if (f.fileUrl.isNotBlank()) {
+                                            onPreviewImage(
+                                                WorkbookFileItem(
+                                                    fileUuid = f.id,
+                                                    fileName = f.fileName,
+                                                    size = f.size,
+                                                    extension = f.extension,
+                                                    orderNumber = f.ordinal,
+                                                    fileLink = f.fileUrl,
+                                                    createdAt = "",
+                                                    isArchived = false
+                                                )
+                                            )
+                                        }
+                                    },
+                                    onEdit = { onEditFile(f) },
+                                    onDelete = { onDeleteFile(f) }
+                                )
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val canAttach = activeLesson.files.size < WorkbookTimeUtils.MAX_IMAGES_AMOUNT && !isUploading
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            onClick = onAttachGallery,
+                            enabled = canAttach,
+                            shape = PillShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    isUploading -> "Загрузка..."
+                                    activeLesson.files.isNotEmpty() -> "Добавить ещё фото"
+                                    else -> "Прикрепить фото"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        ExpressiveIconButton(
+                            tooltipText = "Сфотографировать",
+                            onClick = onAttachCamera,
+                            enabled = canAttach,
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CameraAlt,
+                                contentDescription = "Сфотографировать",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkbookFileEditSheetContent(
+    file: StudentWorkAttachmentInfo,
+    canMoveLeft: Boolean,
+    canMoveRight: Boolean,
+    onReplaceGallery: () -> Unit,
+    onReplaceCamera: () -> Unit,
+    onMoveLeft: () -> Unit,
+    onMoveRight: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(top = 6.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Изменить прикреплённый файл",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = file.fileName,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+
+        WorkbookEditActionRow(
+            icon = Icons.Rounded.PhotoLibrary,
+            title = "Заменить из галереи",
+            subtitle = "Выбрать новое фото вместо текущего",
+            onClick = onReplaceGallery
+        )
+        WorkbookEditActionRow(
+            icon = Icons.Rounded.CameraAlt,
+            title = "Переснять на камеру",
+            subtitle = "Сделать новый снимок вместо текущего",
+            onClick = onReplaceCamera
+        )
+        if (canMoveLeft || canMoveRight) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onMoveLeft,
+                    enabled = canMoveLeft,
+                    shape = PillShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Раньше")
+                }
+                FilledTonalButton(
+                    onClick = onMoveRight,
+                    enabled = canMoveRight,
+                    shape = PillShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Позже")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+        WorkbookEditActionRow(
+            icon = Icons.Rounded.DeleteOutline,
+            title = "Удалить файл",
+            subtitle = "Убрать вложение из работы",
+            isDestructive = true,
+            onClick = onDelete
+        )
+    }
+}
+
+@Composable
+private fun WorkbookEditActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val containerColor = if (isDestructive) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 1f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+    }
+    val contentColor = if (isDestructive) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Surface(
+        onClick = onClick,
+        shape = ExpressiveSheetCardShape,
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor.copy(alpha = 0.78f)
+                )
             }
         }
     }

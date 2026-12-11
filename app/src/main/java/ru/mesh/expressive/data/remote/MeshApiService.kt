@@ -629,7 +629,8 @@ interface MeshFamilyMobileApi {
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
-        @Path("homework_entry_student_id") homeworkId: Long
+        @Path("homework_entry_student_id") homeworkId: Long,
+        @Query("type") type: String = "OO"
     ): Response<Unit>
 
     @DELETE("homeworks/{homework_entry_student_id}/done")
@@ -638,7 +639,8 @@ interface MeshFamilyMobileApi {
         @Header("Profile-Id") profileId: Long,
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
-        @Path("homework_entry_student_id") homeworkId: Long
+        @Path("homework_entry_student_id") homeworkId: Long,
+        @Query("type") type: String = "OO"
     ): Response<Unit>
 
     @GET("marks")
@@ -876,7 +878,7 @@ interface MeshRatingApi {
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("personId") personId: String,
-        @Query("classUnitId") classUnitId: Long,
+        @Query("classUnitId") classUnitId: Long?,
         @Query("date") date: String,
         @Query("subjectId") subjectId: Long? = null
     ): Response<List<ClassRankPersonItem>>

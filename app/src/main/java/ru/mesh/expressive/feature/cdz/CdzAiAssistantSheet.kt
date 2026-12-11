@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -110,6 +112,9 @@ internal fun CdzAiAssistantSheet(
     applyingScript: Boolean,
     streaming: Boolean = false,
     delayedSendStatus: String? = null,
+    autoSolveDurationMinutes: Int = 0,
+    onAutoSolveDurationChange: ((Int) -> Unit)? = null,
+    onRegenerateAi: (() -> Unit)? = null,
     onApplyScript: () -> Unit,
     onApplyScriptDelayed: () -> Unit = {},
     report: CdzAiBatchSaveReport?,
@@ -239,6 +244,9 @@ internal fun CdzAiAssistantSheet(
                         applyingScript = applyingScript,
                         streaming = streaming,
                         delayedSendStatus = delayedSendStatus,
+                        autoSolveDurationMinutes = autoSolveDurationMinutes,
+                        onAutoSolveDurationChange = onAutoSolveDurationChange,
+                        onRegenerateAi = onRegenerateAi,
                         onApplyScript = onApplyScript,
                         onApplyScriptDelayed = onApplyScriptDelayed,
                         report = report,
@@ -269,6 +277,9 @@ internal fun CdzAiAssistantSheetContent(
     applyingScript: Boolean,
     streaming: Boolean = false,
     delayedSendStatus: String? = null,
+    autoSolveDurationMinutes: Int = 0,
+    onAutoSolveDurationChange: ((Int) -> Unit)? = null,
+    onRegenerateAi: (() -> Unit)? = null,
     onApplyScript: () -> Unit,
     onApplyScriptDelayed: () -> Unit = {},
     report: CdzAiBatchSaveReport?,
@@ -504,6 +515,22 @@ internal fun CdzAiAssistantSheetContent(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onRegenerateAi != null && scriptText.isNotBlank()) {
+                    FilledTonalButton(
+                        onClick = onRegenerateAi,
+                        enabled = !applyingScript && !streaming,
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Повторить")
+                    }
+                }
                 if (scriptText.isNotBlank()) {
                     TextButton(
                         onClick = onClearScript,
@@ -624,6 +651,50 @@ internal fun CdzAiAssistantSheetContent(
             }
         }
 
+        if (onAutoSolveDurationChange != null) {
+            val presets = listOf(0, 2, 5, 10, 15, 30)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Время прохождения теста при отложенной отправке",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.forEach { mins ->
+                        val selected = autoSolveDurationMinutes == mins
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onAutoSolveDurationChange(mins) },
+                            enabled = !applyingScript && !streaming,
+                            shape = PillShape,
+                            label = {
+                                Text(
+                                    text = if (mins == 0) "Авто (~15с/зад)" else "$mins мин",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            },
+                            leadingIcon = if (selected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         FilledTonalButton(
             onClick = onApplyScriptDelayed,
             enabled = scriptText.isNotBlank() && !applyingScript && !streaming,
@@ -651,8 +722,18 @@ internal fun CdzAiAssistantSheetContent(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
+                val effectivePerTaskSec = if (autoSolveDurationMinutes > 0) {
+                    ((autoSolveDurationMinutes * 60) / taskCount.coerceAtLeast(1)).coerceAtLeast(3)
+                } else {
+                    15
+                }
+                val buttonLabel = if (autoSolveDurationMinutes > 0) {
+                    "Отправить за $autoSolveDurationMinutes мин (~${effectivePerTaskSec}с/зад)"
+                } else {
+                    "Отправить с задержкой (~15с/задание)"
+                }
                 Text(
-                    text = "Отправить с задержкой (~15с/задание)",
+                    text = buttonLabel,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

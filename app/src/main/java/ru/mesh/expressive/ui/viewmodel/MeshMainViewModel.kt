@@ -40,9 +40,10 @@ import ru.mesh.expressive.data.repository.MeshRepository
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
 import ru.mesh.expressive.data.repository.MoskvenokUiState
+import ru.mesh.expressive.data.repository.TournamentsRepository
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, TOURNAMENTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
 
 data class CdzSolveLaunch(
@@ -127,6 +128,9 @@ class MeshMainViewModel(
 
     private val _gpaTargetScore = MutableStateFlow(sessionManager.gpaTargetScore)
     val gpaTargetScore: StateFlow<Float> = _gpaTargetScore.asStateFlow()
+
+    private val _fiveColorThreshold = MutableStateFlow(sessionManager.fiveColorThreshold)
+    val fiveColorThreshold: StateFlow<Float> = _fiveColorThreshold.asStateFlow()
 
     private val _autoRefreshMinutes = MutableStateFlow(sessionManager.autoRefreshIntervalMinutes)
     val autoRefreshMinutes: StateFlow<Int> = _autoRefreshMinutes.asStateFlow()
@@ -535,6 +539,29 @@ class MeshMainViewModel(
     val epguSyncError: StateFlow<String?> = repository.epguSyncError
     val rewards: StateFlow<List<RewardItem>> = repository.rewards
     val profileRewards: StateFlow<List<ProfileRewardItem>> = repository.profileRewards
+
+    private val tournamentsRepository = TournamentsRepository(sessionManager)
+
+    private val _tournaments = MutableStateFlow<List<TournamentUiItem>>(emptyList())
+    val tournaments: StateFlow<List<TournamentUiItem>> = _tournaments.asStateFlow()
+
+    private val _selectedTournamentDetail = MutableStateFlow<TournamentUiItem?>(null)
+    val selectedTournamentDetail: StateFlow<TournamentUiItem?> = _selectedTournamentDetail.asStateFlow()
+
+    private val _selectedTournamentParticipants = MutableStateFlow<List<TournamentParticipantUiItem>>(emptyList())
+    val selectedTournamentParticipants: StateFlow<List<TournamentParticipantUiItem>> = _selectedTournamentParticipants.asStateFlow()
+
+    private val _isTournamentsLoading = MutableStateFlow(false)
+    val isTournamentsLoading: StateFlow<Boolean> = _isTournamentsLoading.asStateFlow()
+
+    private val _isTournamentDetailLoading = MutableStateFlow(false)
+    val isTournamentDetailLoading: StateFlow<Boolean> = _isTournamentDetailLoading.asStateFlow()
+
+    private val _isTournamentActionBusy = MutableStateFlow(false)
+    val isTournamentActionBusy: StateFlow<Boolean> = _isTournamentActionBusy.asStateFlow()
+
+    private val _tournamentsError = MutableStateFlow<String?>(null)
+    val tournamentsError: StateFlow<String?> = _tournamentsError.asStateFlow()
     val works: StateFlow<List<WorkItem>> = repository.works
     val ratingInfo: StateFlow<RatingInfo> = repository.ratingInfo
     val academicClassRanks: StateFlow<List<AcademicClassRankItem>> = repository.academicClassRanks
@@ -1381,45 +1408,96 @@ class MeshMainViewModel(
         }
     }
 
+    private suspend fun readWorkbookUploadFile(
+        uri: android.net.Uri,
+        context: android.content.Context
+    ): Triple<String, ByteArray, String> {
+        val resolver = context.contentResolver
+        val mimeType = resolver.getType(uri) ?: "image/jpeg"
+        val fileName = run {
+            var name = "work_${System.currentTimeMillis()}.jpg"
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) {
+                    name = cursor.getString(idx) ?: name
+                }
+            }
+            name
+        }
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            resolver.openInputStream(uri)?.use { it.readBytes() }
+        } ?: throw IllegalStateException("Не удалось прочитать файл")
+        return Triple(fileName, bytes, mimeType)
+    }
+
+    fun uploadWorkbookPhotos(
+        lessonId: Long,
+        uris: List<android.net.Uri>,
+        context: android.content.Context,
+        variant: Int? = null
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val files = uris.map { uri -> readWorkbookUploadFile(uri, context) }
+                val res = repository.uploadWorkbookPhotos(
+                    lessonScheduleItemId = lessonId,
+                    files = files,
+                    variant = variant
+                )
+                res.onSuccess { uploadedNames ->
+                    val current = _uploadedWorkPhotos.value.toMutableMap()
+                    current[lessonId] = (current[lessonId] ?: emptyList()) + uploadedNames
+                    _uploadedWorkPhotos.value = current
+                }
+            } catch (e: Exception) {
+                repository.reportWorkbookUploadError(e.localizedMessage ?: "Ошибка чтения файла")
+            }
+        }
+    }
+
     fun uploadWorkbookPhoto(
         lessonId: Long,
         uri: android.net.Uri,
         context: android.content.Context,
         variant: Int? = null
     ) {
+        uploadWorkbookPhotos(lessonId, listOf(uri), context, variant)
+    }
+
+    fun replaceWorkbookFile(
+        lessonId: Long,
+        studentWorkId: Long,
+        oldFileUuid: String,
+        oldOrderNumber: Int,
+        uri: android.net.Uri,
+        context: android.content.Context
+    ) {
         viewModelScope.launch {
             try {
-                val resolver = context.contentResolver
-                val mimeType = resolver.getType(uri) ?: "image/jpeg"
-                val fileName = run {
-                    var name = "work_${System.currentTimeMillis()}.jpg"
-                    resolver.query(uri, null, null, null, null)?.use { cursor ->
-                        val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0 && cursor.moveToFirst()) {
-                            name = cursor.getString(idx) ?: name
-                        }
-                    }
-                    name
-                }
-                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    resolver.openInputStream(uri)?.use { it.readBytes() }
-                } ?: throw IllegalStateException("Не удалось прочитать файл")
-
-                val res = repository.uploadWorkbookPhoto(
+                val (fileName, bytes, mimeType) = readWorkbookUploadFile(uri, context)
+                repository.replaceWorkbookFile(
                     lessonScheduleItemId = lessonId,
+                    studentWorkId = studentWorkId,
+                    oldFileUuid = oldFileUuid,
+                    oldOrderNumber = oldOrderNumber,
                     fileName = fileName,
                     bytes = bytes,
-                    mimeType = mimeType,
-                    variant = variant
+                    mimeType = mimeType
                 )
-                res.onSuccess { uploadedName ->
-                    val current = _uploadedWorkPhotos.value.toMutableMap()
-                    current[lessonId] = (current[lessonId] ?: emptyList()) + uploadedName
-                    _uploadedWorkPhotos.value = current
-                }
             } catch (e: Exception) {
                 repository.reportWorkbookUploadError(e.localizedMessage ?: "Ошибка чтения файла")
             }
+        }
+    }
+
+    fun reorderWorkbookFiles(
+        lessonId: Long,
+        studentWorkId: Long,
+        orderedFileUuids: List<String>
+    ) {
+        viewModelScope.launch {
+            repository.reorderWorkbookFiles(lessonId, studentWorkId, orderedFileUuids)
         }
     }
 
@@ -1508,6 +1586,15 @@ class MeshMainViewModel(
     fun setGpaTargetScore(target: Float) {
         sessionManager.gpaTargetScore = target
         _gpaTargetScore.value = target
+    }
+
+    fun setFiveColorThreshold(threshold: Float) {
+        val clamped = threshold.coerceIn(4.00f, 5.00f)
+        sessionManager.fiveColorThreshold = clamped
+        _fiveColorThreshold.value = clamped
+        MeshApplication.appContext?.let { ctx ->
+            ru.mesh.expressive.ui.widgets.WidgetUpdateManager.triggerAsyncUpdate(ctx)
+        }
     }
 
     fun setAutoRefreshMinutes(minutes: Int) {
@@ -1913,6 +2000,7 @@ class MeshMainViewModel(
             Triple(MainTab.MARKS, "Оценки", "Успеваемость, средний балл, GPA"),
             Triple(MainTab.EXAMS, "Экзамены", "ЕГЭ, ОГЭ, подготовка"),
             Triple(MainTab.GIFTS, "Награды и подарки", "Звезды, квесты, магазин"),
+            Triple(MainTab.TOURNAMENTS, "Турниры на звёзды", "Соревнования, рейтинг, задания"),
             Triple(MainTab.RATING, "Рейтинг", "Класс, топ, лидеры"),
             Triple(MainTab.CLASSMATES, "Одноклассники", "Класс, ученики, дни рождения"),
             Triple(MainTab.CIRCLES, "Кружки и секции", "Кружки, секции, доп образование, занятия, id кружка, спорт, программирование"),
@@ -2219,6 +2307,7 @@ class MeshMainViewModel(
             MainTab.WORKBOOK,
             MainTab.PORTFOLIO,
             MainTab.GIFTS,
+            MainTab.TOURNAMENTS,
             MainTab.RATING,
             MainTab.GRADEBOOK,
             MainTab.STUDENT_CARD,
@@ -3306,6 +3395,109 @@ class MeshMainViewModel(
             }.onFailure { err ->
                 onResult(false, err.message ?: "Не удалось начислить звезды. Попробуй позже")
             }
+        }
+    }
+
+    fun loadTournaments() {
+        if (_isTournamentsLoading.value) return
+        viewModelScope.launch {
+            _isTournamentsLoading.value = true
+            _tournamentsError.value = null
+            val classLevelId = studentProfile.value.classLevelId
+            tournamentsRepository.loadTournaments(classLevelId, isFemale = false)
+                .onSuccess { list ->
+                    _tournaments.value = list
+                }
+                .onFailure { err ->
+                    _tournamentsError.value = err.message ?: "Ошибка загрузки турниров"
+                }
+            _isTournamentsLoading.value = false
+        }
+    }
+
+    fun openTournamentDetail(item: TournamentUiItem) {
+        _selectedTournamentDetail.value = item
+        viewModelScope.launch {
+            _isTournamentDetailLoading.value = true
+            tournamentsRepository.loadTournamentDetail(item.id, isFemale = false)
+                .onSuccess { payload ->
+                    _selectedTournamentDetail.value = payload.tournament
+                    _selectedTournamentParticipants.value = payload.participants
+                    _tournaments.value = _tournaments.value.map {
+                        if (it.id == payload.tournament.id) payload.tournament else it
+                    }
+                }
+            _isTournamentDetailLoading.value = false
+        }
+    }
+
+    fun clearSelectedTournament() {
+        _selectedTournamentDetail.value = null
+        _selectedTournamentParticipants.value = emptyList()
+    }
+
+    fun signUpTournament(workId: String, onResult: (Boolean, String) -> Unit) {
+        if (_isTournamentActionBusy.value) return
+        viewModelScope.launch {
+            _isTournamentActionBusy.value = true
+            tournamentsRepository.signUpTournament(workId)
+                .onSuccess {
+                    onResult(true, "Ты участвуешь в турнире")
+                    val current = _selectedTournamentDetail.value
+                    if (current != null && current.id == workId) {
+                        openTournamentDetail(current)
+                    } else {
+                        loadTournaments()
+                    }
+                }
+                .onFailure { err ->
+                    onResult(false, err.message ?: "Не удалось принять участие в турнире")
+                }
+            _isTournamentActionBusy.value = false
+        }
+    }
+
+    fun claimTournamentPoints(workId: String, onResult: (Boolean, String) -> Unit) {
+        if (_isTournamentActionBusy.value) return
+        viewModelScope.launch {
+            _isTournamentActionBusy.value = true
+            tournamentsRepository.claimTournamentPoints(workId)
+                .onSuccess {
+                    onResult(true, "Звёзды начислены")
+                    val current = _selectedTournamentDetail.value
+                    if (current != null && current.id == workId) {
+                        openTournamentDetail(current)
+                    } else {
+                        loadTournaments()
+                    }
+                }
+                .onFailure { err ->
+                    onResult(false, err.message ?: "Не удалось начислить звёзды")
+                }
+            _isTournamentActionBusy.value = false
+        }
+    }
+
+    fun startTournamentTask(
+        task: TournamentTaskUiItem,
+        tournamentId: String,
+        onError: (String) -> Unit
+    ) {
+        if (_isTournamentActionBusy.value) return
+        viewModelScope.launch {
+            _isTournamentActionBusy.value = true
+            tournamentsRepository.launchTournamentTask(task, tournamentId)
+                .onSuccess { url ->
+                    openTestExecution(
+                        url = url,
+                        title = task.title.ifBlank { "Задание турнира" },
+                        fromGamificationWork = true
+                    )
+                }
+                .onFailure { err ->
+                    onError(err.message ?: "Не удалось открыть задание")
+                }
+            _isTournamentActionBusy.value = false
         }
     }
 
