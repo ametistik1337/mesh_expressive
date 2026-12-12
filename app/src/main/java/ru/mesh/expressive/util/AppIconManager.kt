@@ -19,13 +19,6 @@ enum class AppIconOption(
         aliasClassName = "ru.mesh.expressive.MainActivityAliasDefault",
         iconRes = R.mipmap.ic_launcher
     ),
-    MONO(
-        id = "MONO",
-        title = "Чёрно-белая",
-        subtitle = "Минимализм",
-        aliasClassName = "ru.mesh.expressive.MainActivityAliasMono",
-        iconRes = R.mipmap.ic_launcher_mono
-    ),
     MESH(
         id = "MESH",
         title = "Обычный МЭШ",
