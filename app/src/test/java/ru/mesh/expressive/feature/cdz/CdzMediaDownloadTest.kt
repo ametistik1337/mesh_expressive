@@ -72,4 +72,33 @@ class CdzMediaDownloadTest {
             cdzVideoDownloadName(block, "https://uchebnik.mos.ru/storage/lesson.webm")
         )
     }
+
+    @Test
+    fun `atomic sound option is parsed as audio and hides fallback label`() {
+        val answer = JSONObject().put(
+            "options",
+            org.json.JSONArray().put(
+                JSONObject()
+                    .put("id", "opt1")
+                    .put("type", "option_type/match/source")
+                    .put(
+                        "content",
+                        org.json.JSONArray().put(
+                            JSONObject()
+                                .put("type", "content/atomic")
+                                .put("atomic_type", "sound")
+                                .put("atomic_id", "123456")
+                                .put("relative_url", "/cms/uploads/romance.mp3")
+                        )
+                    )
+            )
+        )
+
+        val options = parseOptions(answer)
+        assertEquals(1, options.size)
+        val opt = options[0]
+        assertEquals("audio", cdzAtomicMediaType(opt.audio!!))
+        assertEquals("https://uchebnik.mos.ru/cms/uploads/romance.mp3", cdzDirectAudioUrl(opt.audio!!))
+        assertEquals("", opt.label())
+    }
 }

@@ -123,6 +123,8 @@ import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.theme.ScoreGreen
 import ru.mesh.expressive.util.DateUtils
 import ru.mesh.expressive.util.ProfileNameFormatter
+import ru.mesh.expressive.data.model.PrivacyMaskCategory
+import ru.mesh.expressive.ui.components.privacyCategoryBlur
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -1138,14 +1140,24 @@ private fun DashboardBlockMiniPreview(
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.privacyCategoryBlur(
+                                category = PrivacyMaskCategory.NAME,
+                                shape = RoundedCornerShape(6.dp),
+                                blurRadius = 8.dp
+                            )
                         )
                         Text(
                             text = profile.className.ifBlank { "10 «А» · Школа МЭШ" },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.privacyCategoryBlur(
+                                category = PrivacyMaskCategory.SCHOOL,
+                                shape = RoundedCornerShape(5.dp),
+                                blurRadius = 8.dp
+                            )
                         )
                     }
                 }

@@ -109,7 +109,7 @@ class HomeworkMaterialsParserTest {
     }
 
     @Test
-    fun `isDigitalTestMaterial classifies any test or kratkovremennyi test as cdz even with learn or izuchit`() {
+    fun `isDigitalTestMaterial classifies homework tests as cdz but excludes lesson materials`() {
         assertTrue(
             isDigitalTestMaterial(
                 isHomeworkMaterial = true,
@@ -122,6 +122,26 @@ class HomeworkMaterialsParserTest {
         )
         assertTrue(
             isDigitalTestMaterial(
+                isHomeworkMaterial = true,
+                selectedMode = "execute",
+                type = "test_specification",
+                typeName = "ЕГЭ",
+                actionName = "Пройти",
+                title = "Практикум ЕГЭ-2023"
+            )
+        )
+        assertFalse(
+            isDigitalTestMaterial(
+                isHomeworkMaterial = false,
+                selectedMode = "learn",
+                type = "test_specification",
+                typeName = "Тест",
+                actionName = "Пройти",
+                title = "Gerund or Infinitive"
+            )
+        )
+        assertFalse(
+            isDigitalTestMaterial(
                 isHomeworkMaterial = false,
                 selectedMode = "homework_creation",
                 type = "test_specification",
@@ -130,7 +150,7 @@ class HomeworkMaterialsParserTest {
                 title = "СПО. Расширенный"
             )
         )
-        assertTrue(
+        assertFalse(
             isDigitalTestMaterial(
                 isHomeworkMaterial = false,
                 selectedMode = "learn",
@@ -151,6 +171,31 @@ class HomeworkMaterialsParserTest {
                 title = "А. А. Фет. Стихотворения"
             )
         )
+    }
+
+    @Test
+    fun `partitionTestAndFileMaterials keeps lesson materials in files and never promotes them to cdz`() {
+        val lessonTest = LessonMaterialItem(
+            title = "Word Formation. Task 25 - 29",
+            typeName = "Тест",
+            url = "https://uchebnik.mos.ru/cms/materials/xyz/view",
+            isFile = true,
+            isLessonMaterial = true
+        )
+        val cachedGhostInTests = LessonMaterialItem(
+            title = "Gerund or Infinitive",
+            typeName = "Тест",
+            url = "https://uchebnik.mos.ru/cms/materials/abc/view",
+            isFile = false,
+            isLessonMaterial = true
+        )
+        val (files, tests) = partitionTestAndFileMaterials(
+            files = listOf(lessonTest),
+            tests = listOf(cachedGhostInTests)
+        )
+        assertEquals(2, files.size)
+        assertTrue(files.all { it.isFile && it.isLessonMaterial })
+        assertTrue(tests.isEmpty())
     }
 
     @Test

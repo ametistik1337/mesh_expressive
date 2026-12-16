@@ -189,6 +189,8 @@ class MainActivity : ComponentActivity() {
 
             val enableSpringPhysics by mainViewModel.enableSpringPhysics.collectAsState()
             val hapticFeedbackEnabled by mainViewModel.hapticFeedbackEnabled.collectAsState()
+            val privacyMode by mainViewModel.privacyMode.collectAsState()
+            var showPrivacyModeSheet by remember { mutableStateOf(false) }
             val accentPresetId by mainViewModel.accentPresetId.collectAsState()
             val customAccentArgb by mainViewModel.customAccentArgb.collectAsState()
             val wallpaperAccentArgb by mainViewModel.wallpaperAccentArgb.collectAsState()
@@ -233,7 +235,9 @@ class MainActivity : ComponentActivity() {
                         ru.mesh.expressive.ui.components.LocalSpringPhysicsEnabled provides enableSpringPhysics,
                         ru.mesh.expressive.ui.components.LocalHapticFeedbackEnabled provides hapticFeedbackEnabled,
                         ru.mesh.expressive.ui.components.LocalBlurredWallpaper provides blurredWallpaperState,
-                        ru.mesh.expressive.ui.components.LocalLiveBackdropBlur provides liveBackdropBlurState
+                        ru.mesh.expressive.ui.components.LocalLiveBackdropBlur provides liveBackdropBlurState,
+                        ru.mesh.expressive.ui.components.LocalPrivacyMode provides privacyMode,
+                        ru.mesh.expressive.ui.components.LocalOpenPrivacyModeSheet provides { showPrivacyModeSheet = true }
                     ) {
                         Surface(
                             modifier = Modifier.fillMaxSize(),
@@ -259,6 +263,14 @@ class MainActivity : ComponentActivity() {
                                         isMonetEnabled = it
                                         sessionManager.isMonetEnabled = it
                                     }
+                                )
+                                ru.mesh.expressive.ui.components.PrivacyModeBottomSheet(
+                                    visible = showPrivacyModeSheet,
+                                    config = privacyMode,
+                                    onDismiss = { showPrivacyModeSheet = false },
+                                    onSetEnabled = { mainViewModel.setPrivacyModeEnabled(it) },
+                                    onToggleCategory = { category, hidden -> mainViewModel.setPrivacyCategory(category, hidden) },
+                                    onSelectPreset = { preset -> mainViewModel.applyPrivacyPreset(preset) }
                                 )
                             }
                         }
@@ -1118,6 +1130,14 @@ fun MeshMainApp(
                                             onSelectMenuStyle = { viewModel.setMenuStyle(it) }
                                         )
                                     }
+                                    val privacyModeState = ru.mesh.expressive.ui.components.LocalPrivacyMode.current
+                                    val openPrivacySheet = ru.mesh.expressive.ui.components.LocalOpenPrivacyModeSheet.current
+                                    ru.mesh.expressive.ui.components.PrivacyModeQuickOffButton(
+                                        visible = privacyModeState.isEnabled,
+                                        floatingStyle = true,
+                                        onDisable = { viewModel.disablePrivacyMode() },
+                                        onOpenSettings = openPrivacySheet
+                                    )
                                     if (searchPlacement == "HEADER_LEFT") {
                                         Box(
                                             modifier = Modifier
@@ -1379,6 +1399,14 @@ fun MeshMainApp(
                                             onSelectMenuStyle = { viewModel.setMenuStyle(it) }
                                         )
                                     }
+                                    val privacyModeState = ru.mesh.expressive.ui.components.LocalPrivacyMode.current
+                                    val openPrivacySheet = ru.mesh.expressive.ui.components.LocalOpenPrivacyModeSheet.current
+                                    ru.mesh.expressive.ui.components.PrivacyModeQuickOffButton(
+                                        visible = privacyModeState.isEnabled,
+                                        floatingStyle = false,
+                                        onDisable = { viewModel.disablePrivacyMode() },
+                                        onOpenSettings = openPrivacySheet
+                                    )
                                     if (searchPlacement == "HEADER_LEFT") {
                                         IconButton(
                                             onClick = {

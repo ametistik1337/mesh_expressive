@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Notifications
@@ -81,6 +82,7 @@ import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +93,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -1521,6 +1524,12 @@ fun OnboardingGuideOverlay(
                                         }
 
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            val fontContext = androidx.compose.ui.platform.LocalContext.current
+                                            LaunchedEffect(fontContext) {
+                                                ru.mesh.expressive.ui.theme.DownloadableFontManager.init(fontContext)
+                                            }
+                                            val fontDownloadStates by ru.mesh.expressive.ui.theme.DownloadableFontManager.states.collectAsState()
+                                            val fontVersion by ru.mesh.expressive.ui.theme.DownloadableFontManager.fontVersion.collectAsState()
                                             Text(
                                                 text = "Шрифт",
                                                 style = MaterialTheme.typography.labelMedium,
@@ -1531,14 +1540,29 @@ fun OnboardingGuideOverlay(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 items(APP_FONT_OPTIONS, key = { it.id }) { fontOpt ->
-                                                    val isFontSelected = selectedFontId == fontOpt.id
-                                                    val previewFamily = remember(fontOpt.id) {
-                                                        fontFamilyForId(fontOpt.id)
+                                                    val dlState = if (fontOpt.isDownloadable) {
+                                                        fontDownloadStates[fontOpt.id]
+                                                            ?: ru.mesh.expressive.ui.theme.FontDownloadState.NotDownloaded
+                                                    } else null
+                                                    val isReady = !fontOpt.isDownloadable ||
+                                                        dlState is ru.mesh.expressive.ui.theme.FontDownloadState.Downloaded
+                                                    val isFontSelected = selectedFontId == fontOpt.id && isReady
+                                                    val previewFamily = remember(fontOpt.id, fontVersion, dlState) {
+                                                        if (isReady) fontFamilyForId(fontOpt.id) else null
                                                     }
                                                     Surface(
                                                         onClick = {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            onSelectFont(fontOpt.id)
+                                                            if (isReady) {
+                                                                onSelectFont(fontOpt.id)
+                                                            } else if (dlState !is ru.mesh.expressive.ui.theme.FontDownloadState.Downloading) {
+                                                                ru.mesh.expressive.ui.theme.DownloadableFontManager.downloadFont(
+                                                                    fontContext,
+                                                                    fontOpt
+                                                                ) {
+                                                                    onSelectFont(fontOpt.id)
+                                                                }
+                                                            }
                                                         },
                                                         shape = PillShape,
                                                         color = if (isFontSelected) {
@@ -1560,16 +1584,36 @@ fun OnboardingGuideOverlay(
                                                             verticalAlignment = Alignment.CenterVertically,
                                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                         ) {
-                                                            if (isFontSelected) {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.Check,
-                                                                    contentDescription = null,
-                                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                                    modifier = Modifier.size(14.dp)
-                                                                )
+                                                            when {
+                                                                isFontSelected -> {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.Check,
+                                                                        contentDescription = null,
+                                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                        modifier = Modifier.size(14.dp)
+                                                                    )
+                                                                }
+                                                                dlState is ru.mesh.expressive.ui.theme.FontDownloadState.Downloading -> {
+                                                                    CircularProgressIndicator(
+                                                                        modifier = Modifier.size(14.dp),
+                                                                        strokeWidth = 2.dp
+                                                                    )
+                                                                }
+                                                                !isReady -> {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.Download,
+                                                                        contentDescription = null,
+                                                                        tint = MaterialTheme.colorScheme.primary,
+                                                                        modifier = Modifier.size(14.dp)
+                                                                    )
+                                                                }
                                                             }
                                                             Text(
-                                                                text = fontOpt.displayName,
+                                                                text = if (!isReady && fontOpt.approxSizeLabel != null) {
+                                                                    "${fontOpt.displayName} (${fontOpt.approxSizeLabel})"
+                                                                } else {
+                                                                    fontOpt.displayName
+                                                                },
                                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                                     fontFamily = previewFamily
                                                                 ),

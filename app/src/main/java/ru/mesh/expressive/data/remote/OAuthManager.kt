@@ -503,10 +503,11 @@ class OAuthManager(
             val state = uri.getQueryParameter("state")
             val savedState = sessionManager.oauthState
 
-            if (savedState != null && state != null && savedState != state) {
-                RegionDiagnosticsLog.log("OAUTH_REDIRECT", "State mismatch")
-                return@withContext Result.failure(IllegalStateException("Несовпадение параметра state (CSRF защита)"))
+            if (savedState.isNullOrBlank() || state.isNullOrBlank() || savedState != state) {
+                RegionDiagnosticsLog.log("OAUTH_REDIRECT", "State mismatch or missing (saved=${!savedState.isNullOrBlank()}, returned=${!state.isNullOrBlank()})")
+                return@withContext Result.failure(IllegalStateException("Несовпадение или отсутствие параметра state (CSRF защита)"))
             }
+            sessionManager.oauthState = null
 
             val region = sessionManager.getActiveRegion()
             val isRegionalRedirect = uri.host == "authRegionRedirect" ||
@@ -514,7 +515,7 @@ class OAuthManager(
                 !region.usesMosRuOAuth
 
             if (isRegionalRedirect) {
-                val effectiveState = state ?: savedState ?: ""
+                val effectiveState = state
                 val tokenUrl = Uri.parse("${region.apiSchoolUrl.trimEnd('/')}/v3/auth/token").buildUpon()
                     .appendQueryParameter("code", code)
                     .appendQueryParameter("state", effectiveState)

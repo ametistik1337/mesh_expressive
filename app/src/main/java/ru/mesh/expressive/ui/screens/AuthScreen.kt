@@ -1369,13 +1369,18 @@ private fun InAppAuthWebView(
                             cookieManager.setAcceptThirdPartyCookies(this, true)
 
                             webViewClient = object : WebViewClient() {
+                                private var deepLinkCaptured = false
+
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val reqUri = request?.url ?: return false
                                     if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "diary-po" || reqUri.scheme == "gosuslugi-school") {
-                                        onDeepLinkCaptured(reqUri)
+                                        if (!deepLinkCaptured) {
+                                            deepLinkCaptured = true
+                                            onDeepLinkCaptured(reqUri)
+                                        }
                                         return true
                                     }
                                     if (reqUri.scheme != "http" && reqUri.scheme != "https") {

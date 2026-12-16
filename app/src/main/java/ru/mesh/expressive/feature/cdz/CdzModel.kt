@@ -32,7 +32,7 @@ data class CdzTextSpan(
     val tokens: Set<String>,
 )
 
-/** Один вариант ответа: текст, картинка, видео и роль в сопоставлении. */
+/** Один вариант ответа: текст, картинка, видео, аудио и роль в сопоставлении. */
 data class CdzOption(
     val id: String,
     val text: String,
@@ -44,6 +44,7 @@ data class CdzOption(
     val video: JSONObject? = null,
     /** Заголовок группы в `answer/groups` (`option_type/group`), а не элемент. */
     val isGroup: Boolean = false,
+    val audio: JSONObject? = null,
 )
 
 /**
@@ -363,6 +364,7 @@ fun parseOptions(answer: JSONObject): List<CdzOption> {
         var image = ""
         var description = ""
         var video: JSONObject? = null
+        var audio: JSONObject? = null
         val contentText = mutableListOf<String>()
         if (content != null) {
             for (j in 0 until content.length()) {
@@ -382,6 +384,12 @@ fun parseOptions(answer: JSONObject): List<CdzOption> {
                     }
                     media == "video" -> {
                         video = JSONObject(item.toString())
+                        if (description.isBlank()) {
+                            description = item.optString("description").trim()
+                        }
+                    }
+                    media == "audio" -> {
+                        audio = JSONObject(item.toString())
                         if (description.isBlank()) {
                             description = item.optString("description").trim()
                         }
@@ -416,6 +424,7 @@ fun parseOptions(answer: JSONObject): List<CdzOption> {
             textSpans = styled.spans,
             video = video,
             isGroup = option.optString("type") == "option_type/group",
+            audio = audio,
         )
     }
     return result
@@ -580,6 +589,8 @@ fun cdzAtomicMediaType(block: JSONObject): String {
         .ifBlank { block.optString("url") }
     if (contentType.startsWith("image")) return "image"
     if (contentType.startsWith("video")) return "video"
+    if (contentType.startsWith("audio")) return "audio"
+    if (atomic == "sound" || atomic == "audio" || type == "content/sound" || type == "content/audio" || cdzLooksLikeAudioUrl(url)) return "audio"
     if (atomic == "image" || type == "content/image" || looksLikeImage(url)) return "image"
     if (atomic == "video" || type == "content/video" || looksLikeVideo(url)) return "video"
     // У фото/таблиц atomic_type иногда отсутствует, но URL уже есть.

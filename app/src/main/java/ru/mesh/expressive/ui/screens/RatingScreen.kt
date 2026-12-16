@@ -37,10 +37,12 @@ import ru.mesh.expressive.data.model.ClassmateItem
 import ru.mesh.expressive.data.model.RatingInfo
 import ru.mesh.expressive.data.model.StudentProfile
 import ru.mesh.expressive.data.model.SubjectSummary
+import ru.mesh.expressive.data.model.PrivacyMaskCategory
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.cardBackdropBlur
+import ru.mesh.expressive.ui.components.privacyCategoryBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.ui.viewmodel.RatingPeriodMode
@@ -765,7 +767,16 @@ private fun StackedRankBarRow(
                             fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
                             color = primaryTextColor,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (isMe) {
+                                Modifier.privacyCategoryBlur(
+                                    category = PrivacyMaskCategory.NAME,
+                                    shape = RoundedCornerShape(6.dp),
+                                    blurRadius = 9.dp
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
 
                         if (isMe) {
@@ -842,6 +853,15 @@ private fun StackedRankBarRow(
                         entry.averageMark >= fiveColorThreshold -> ScoreGreenContainer
                         isMe -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = if (isMe) {
+                        Modifier.privacyCategoryBlur(
+                            category = PrivacyMaskCategory.MARKS,
+                            shape = PillShape,
+                            blurRadius = 8.dp
+                        )
+                    } else {
+                        Modifier
                     }
                 ) {
                     val markFormatted = if (entry.averageMark > 0.0) {

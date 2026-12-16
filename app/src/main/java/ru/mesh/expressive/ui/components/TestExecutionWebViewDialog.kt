@@ -93,6 +93,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
         var webViewInstanceKey by remember(targetUrl) { mutableIntStateOf(0) }
         var loadErrorText by remember(targetUrl) { mutableStateOf<String?>(null) }
+        var autoDnsProxyRetried by remember(targetUrl) { mutableStateOf(false) }
         val coroutineScope = rememberCoroutineScope()
         val pendingNonceRef = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
         val pendingAiSolveRef = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
@@ -143,6 +144,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
 
         DisposableEffect(targetUrl, webViewInstanceKey) {
             onDispose {
+                ru.mesh.expressive.util.WebViewDnsProxy.disable()
                 val wv = webViewRef
                 webViewRef = null
                 runCatching {
@@ -450,15 +452,37 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                         if (request?.isForMainFrame == true) {
                                             isPageLoading = false
                                             val desc = error?.description?.toString().orEmpty()
+                                            val code = error?.errorCode ?: -1
+                                            val host = request.url?.host.orEmpty()
+                                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                                "CDZ_WEBVIEW",
+                                                "onReceivedError code=$code desc=$desc host=$host"
+                                            )
+                                            val isNameLookupErr = code == ERROR_HOST_LOOKUP ||
+                                                desc.contains("ERR_NAME_NOT_RESOLVED", ignoreCase = true)
+                                            if (isNameLookupErr && !autoDnsProxyRetried) {
+                                                autoDnsProxyRetried = true
+                                                if (viewModel.sessionManager.bypassVpnForNetwork) {
+                                                    ru.mesh.expressive.MeshApplication.bindPhysicalNetwork(ctx.applicationContext)
+                                                }
+                                                if (ru.mesh.expressive.util.WebViewDnsProxy.enableIfSupported(ctx)) {
+                                                    loadErrorText = null
+                                                    isPageLoading = true
+                                                    view?.post { view.reload() }
+                                                    return
+                                                }
+                                            }
                                             loadErrorText = when {
+                                                isNameLookupErr ->
+                                                    "Не удалось разрешить адрес $host ($desc). Если включён VPN или «Частный DNS» (DoT), добавьте приложение в исключения VPN или временно отключите Частный DNS в настройках Android."
                                                 desc.contains("ERR_ACCESS_DENIED", ignoreCase = true) ||
                                                     desc.contains("ERR_TIMED_OUT", ignoreCase = true) ||
                                                     desc.contains("ERR_CONNECTION", ignoreCase = true) ->
-                                                    "Нет доступа к ${request.url.host ?: "серверу МЭШ"} ($desc). Если включён VPN или блокировщик сети, добавьте приложение в исключения и повторите попытку."
+                                                    "Нет доступа к ${host.ifBlank { "серверу МЭШ" }} ($desc). Если включён VPN или блокировщик сети, добавьте приложение в исключения и повторите попытку."
                                                 desc.isNotBlank() ->
                                                     "Не удалось открыть страницу: $desc"
                                                 else ->
-                                                    "Не удалось открыть страницу (код ${error?.errorCode ?: -1})"
+                                                    "Не удалось открыть страницу (код $code)"
                                             }
                                         }
                                     }

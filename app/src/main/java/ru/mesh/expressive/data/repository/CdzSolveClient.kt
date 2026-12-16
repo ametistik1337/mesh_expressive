@@ -50,7 +50,19 @@ class CdzSolveClient private constructor(
         private const val UA =
             "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
 
-        private val CHALLENGE = Regex("/exam/challenge/([0-9]+)")
+        private val CHALLENGE = Regex("""(?:/webtests)?(?:/exam)?/challenge/([0-9]+)""")
+        private val SPEC_OR_TASK = Regex("""/(specification|task)/([0-9]+)""")
+        private val CMS_MATERIAL_UUID = Regex("""/cms/materials/([0-9a-fA-F-]{8,})(?:/(view|launch))?""")
+        private val BODY_CHALLENGE_URL = Regex(
+            """https?://[^\s"'<>]+(?:/webtests)?(?:/exam)?/challenge/[0-9]+[^\s"'<>]*"""
+        )
+        private val BODY_REL_CHALLENGE_URL = Regex(
+            """(?:/webtests)?(?:/exam)?/challenge/[0-9]+[^\s"'<>]*"""
+        )
+        private val BODY_FIZIKON_URL = Regex(
+            """https?://[^\s"'<>]*(?:fizikon|physicon|oblakoznanij|cloud\.fizikon)[^\s"'<>]*""",
+            RegexOption.IGNORE_CASE
+        )
 
         /** Достаёт UUID/страницу ЦДЗ из launcher-ссылки `activity_url`. */
         fun derivePageUrl(startUrl: String): String? {
@@ -72,50 +84,360 @@ class CdzSolveClient private constructor(
             val rest = params.entries.joinToString("&") { (key, value) ->
                 "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value, "UTF-8")}"
             }
-            return activity + if (rest.isBlank()) "" else "?$rest"
+            if (rest.isBlank()) return activity
+            val sep = if ('?' in activity) '&' else '?'
+            return "$activity$sep$rest"
         }
 
         fun challengeOf(url: String): String? =
             CHALLENGE.find(url)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
 
-        private suspend fun resolveLauncherRedirect(
+        internal fun cmsMaterialLaunchCandidate(url: String): String? {
+            val m = CMS_MATERIAL_UUID.find(url) ?: return null
+            val uuid = m.groupValues[1]
+            val suffix = m.groupValues.getOrNull(2).orEmpty()
+            if (suffix.equals("view", ignoreCase = true) || suffix.isEmpty()) {
+                val query = url.substringAfter('?', "")
+                val qSuffix = if (query.isNotBlank()) "?$query" else ""
+                return "$BASE/cms/materials/$uuid/launch$qSuffix"
+            }
+            return null
+        }
+
+        internal fun previewEndpointForSpecOrTask(url: String): String? {
+            val m = SPEC_OR_TASK.find(url) ?: return null
+            val type = m.groupValues[1].lowercase()
+            val id = m.groupValues[2]
+            return "$SECURE/challenge/$type/$id/preview?mode=default"
+        }
+
+        internal fun isResolvableNativeUrl(url: String): Boolean {
+            val target = derivePageUrl(url) ?: url
+            return challengeOf(url) != null ||
+                challengeOf(target) != null ||
+                CdzFizikonClient.isFizikonUrl(target) ||
+                url.contains("/launcher/", ignoreCase = true) ||
+                target.contains("/cms/materials/", ignoreCase = true) ||
+                SPEC_OR_TASK.containsMatchIn(target) ||
+                target.contains("webtests/exam", ignoreCase = true) ||
+                target.contains("/test_by_binding/", ignoreCase = true) ||
+                target.contains("/task_by_binding/", ignoreCase = true)
+        }
+
+        internal fun extractNativeTargetFromBody(body: String, currentUrl: String): String? {
+            val trimmed = body.trim()
+            if (trimmed.isEmpty()) return null
+
+            if (trimmed.startsWith("{")) {
+                runCatching {
+                    val obj = JsonParser.parseString(trimmed).asJsonObject
+                    for (key in listOf("challenge_running_url", "url", "link", "launch_url", "activity_url")) {
+                        val candidate = obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()
+                        if (!candidate.isNullOrBlank()) {
+                            val abs = resolveRelativeUrl(currentUrl, candidate)
+                            if (abs != null && (challengeOf(abs) != null ||
+                                    CdzFizikonClient.isFizikonUrl(abs) ||
+                                    SPEC_OR_TASK.containsMatchIn(abs) ||
+                                    abs.contains("/cms/materials/", ignoreCase = true))
+                            ) {
+                                return abs
+                            }
+                        }
+                    }
+                    val challengeId = obj.get("challenge_id")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+                    if (challengeId != null) {
+                        return "$BASE/exam/challenge/$challengeId"
+                    }
+                    val metaObj = obj.getAsJsonObject("custom_meta") ?: obj
+                    val specId = (metaObj.get("test_specification_id") ?: obj.get("test_specification_id"))
+                        ?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+                    if (specId != null) {
+                        return "$SECURE/challenge/specification/$specId/preview?mode=default"
+                    }
+                }
+            }
+
+            BODY_CHALLENGE_URL.find(trimmed)?.value?.let { return it }
+            BODY_FIZIKON_URL.find(trimmed)?.value?.let { return it }
+            BODY_REL_CHALLENGE_URL.find(trimmed)?.value?.let { rel ->
+                resolveRelativeUrl(currentUrl, rel)?.let { return it }
+            }
+            return null
+        }
+
+        private fun resolveRelativeUrl(baseUrl: String, candidate: String): String? = runCatching {
+            val trimmed = candidate.trim()
+            if (trimmed.isBlank()) return@runCatching null
+            when {
+                trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+                trimmed.startsWith("//") -> "https:$trimmed"
+                else -> java.net.URL(java.net.URL(baseUrl), trimmed).toString()
+            }
+        }.getOrNull()
+
+        internal fun mergeQueryParamsIfMissing(targetUrl: String, sourceUrl: String?): String {
+            if (sourceUrl.isNullOrBlank()) return targetUrl
+            val sourceQuery = sourceUrl.substringAfter('?', "")
+            if (sourceQuery.isBlank()) return targetUrl
+            val targetQuery = targetUrl.substringAfter('?', "")
+            val existingKeys = targetQuery.split('&')
+                .mapNotNull { it.substringBefore('=').takeIf { k -> k.isNotBlank() }?.lowercase() }
+                .toSet()
+            val toAppend = sourceQuery.split('&').filter { pair ->
+                val key = pair.substringBefore('=').lowercase()
+                key.isNotBlank() &&
+                    key != "activity_url" &&
+                    key !in existingKeys
+            }
+            if (toAppend.isEmpty()) return targetUrl
+            val sep = if ('?' in targetUrl) '&' else '?'
+            return "$targetUrl$sep${toAppend.joinToString("&")}"
+        }
+
+        private fun hasFullLrsParams(url: String): Boolean =
+            url.contains("context=", ignoreCase = true) &&
+                url.contains("registration=", ignoreCase = true) &&
+                url.contains("actor=", ignoreCase = true) &&
+                url.contains("activityId=", ignoreCase = true)
+
+        /**
+         * Пытается довести ссылку запуска теста (launcher / CMS / specification) до прямого
+         * URL нативного ЦДЗ (`/exam/challenge/{id}`) или Облака знаний.
+         * Возвращает `null`, если материал не является нативно поддерживаемым тестом.
+         */
+        suspend fun resolveNativeTargetUrl(
+            context: Context?,
             sessionManager: SessionManager,
             startUrl: String
         ): String? = withContext(Dispatchers.IO) {
-            if (!startUrl.contains("/launcher/", ignoreCase = true)) return@withContext null
-            val rawToken = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
-            if (rawToken.isBlank()) return@withContext null
+            val trimmedStart = startUrl.trim()
+            if (trimmedStart.isBlank()) return@withContext null
+
+            val derived = derivePageUrl(trimmedStart)
+            if (challengeOf(trimmedStart) != null) return@withContext trimmedStart
+            if (derived != null && challengeOf(derived) != null) {
+                val isLauncher = trimmedStart.contains("/launcher/", ignoreCase = true)
+                if (!isLauncher || hasFullLrsParams(derived)) {
+                    return@withContext derived
+                }
+            }
+            if (CdzFizikonClient.isFizikonUrl(trimmedStart)) return@withContext trimmedStart
+            if (derived != null && CdzFizikonClient.isFizikonUrl(derived)) return@withContext derived
+
+            if (!isResolvableNativeUrl(trimmedStart)) return@withContext null
+
+            val jar = LinkedHashMap<String, String>()
+            if (context != null) {
+                runCatching { jar.putAll(CookieJarStore.collect(context.applicationContext, sessionManager)) }
+            }
             val region = RegionRegistry.currentRegion
             val pid = sessionManager.profileId.takeIf { it.isNotBlank() }
                 ?: sessionManager.studentId.takeIf { it > 0L }?.toString()
                 ?: ""
-            runCatching {
-                val req = okhttp3.Request.Builder()
-                    .url(startUrl)
+            var rawToken = sessionManager.authToken?.removePrefix("Bearer ")?.trim().orEmpty()
+            var refreshedToken = false
+            var bootstrappedEom = false
+            var triedCmsApi = false
+            val visited = HashSet<String>()
+
+            val firstHop = when {
+                trimmedStart.contains("/launcher/", ignoreCase = true) -> trimmedStart
+                derived != null -> cmsMaterialLaunchCandidate(derived) ?: previewEndpointForSpecOrTask(derived) ?: derived
+                else -> cmsMaterialLaunchCandidate(trimmedStart) ?: previewEndpointForSpecOrTask(trimmedStart) ?: trimmedStart
+            }
+            var currentUrl = firstHop
+            val lrsParamDonor = derived ?: trimmedStart
+
+            fun buildCookieHeader(url: String): String {
+                val merged = LinkedHashMap<String, String>()
+                runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }
+                    .getOrNull()
+                    ?.split(';')
+                    ?.forEach { part ->
+                        val eq = part.indexOf('=')
+                        if (eq > 0) {
+                            merged[part.substring(0, eq).trim()] = part.substring(eq + 1).trim()
+                        }
+                    }
+                jar.forEach { (k, v) -> if (v.isNotBlank()) merged[k] = v }
+                if (merged["aupd_token"].isNullOrBlank() && rawToken.isNotBlank() &&
+                    url.contains("uchebnik.mos.ru", ignoreCase = true)
+                ) {
+                    merged["aupd_token"] = rawToken
+                }
+                return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            }
+
+            fun executeHop(targetUrl: String): Triple<Int, String?, String?> {
+                val specPreview = previewEndpointForSpecOrTask(targetUrl)
+                val urlToCall = specPreview ?: targetUrl
+                val cookieStr = buildCookieHeader(urlToCall)
+                val isUchebnik = urlToCall.contains("uchebnik.mos.ru", ignoreCase = true)
+                val reqBuilder = okhttp3.Request.Builder()
+                    .url(urlToCall)
                     .get()
                     .addHeader("User-Agent", UA)
-                    .addHeader("Authorization", "Bearer $rawToken")
-                    .addHeader("Auth-Token", rawToken)
-                    .apply { if (pid.isNotBlank()) addHeader("Profile-Id", pid) }
-                    .addHeader("x-mes-subsystem", region.mesSubsystem)
-                    .addHeader("client-type", "diary-mobile")
-                    .addHeader("x-mes-role", "student")
-                    .build()
+                    .addHeader("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+                if (!isUchebnik && rawToken.isNotBlank()) {
+                    reqBuilder
+                        .addHeader("Authorization", "Bearer $rawToken")
+                        .addHeader("Auth-Token", rawToken)
+                        .apply { if (pid.isNotBlank()) addHeader("Profile-Id", pid) }
+                        .addHeader("x-mes-subsystem", region.mesSubsystem)
+                        .addHeader("client-type", "diary-mobile")
+                        .addHeader("x-mes-role", "student")
+                }
+                if (isUchebnik) {
+                    reqBuilder
+                        .addHeader("Referer", "$BASE/")
+                        .addHeader("Origin", BASE)
+                    if (urlToCall.contains("/webtests/exam/rest/secure/", ignoreCase = true)) {
+                        reqBuilder.addHeader("X-Mes-Subsystem", "testw")
+                    }
+                }
+                if (cookieStr.isNotBlank()) {
+                    reqBuilder.addHeader("Cookie", cookieStr)
+                }
                 val http = ru.mesh.expressive.data.remote.MeshNetworkClient.noRedirectOkHttpClient
-                val direct = http.newCall(req).execute().use { resp ->
+                return http.newCall(reqBuilder.build()).execute().use { resp ->
+                    CdzCookieJar.store(resp.headers.values("Set-Cookie"), jar)
+                    val code = resp.code
                     val loc = resp.header("Location")?.trim()
-                    if (!loc.isNullOrBlank() && challengeOf(loc) != null) loc else null
+                    val body = if (code in 200..299) {
+                        runCatching { resp.body?.string()?.take(200_000) }.getOrNull()
+                    } else {
+                        null
+                    }
+                    Triple(code, loc, body)
                 }
-                if (direct != null) return@runCatching direct
-                if (!startUrl.contains("/v1/launch", ignoreCase = true)) return@runCatching null
-                val urlEndpoint = startUrl.replace("/v1/launch", "/v1/url", ignoreCase = true)
-                val urlReq = req.newBuilder().url(urlEndpoint).build()
-                http.newCall(urlReq).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    val target = resp.body?.string()?.trim().orEmpty()
-                    if (target.startsWith("http") && challengeOf(target) != null) target else null
+            }
+
+            fun persistJar() {
+                if (jar.isNotEmpty()) {
+                    runCatching {
+                        sessionManager.authCookies = ru.mesh.expressive.data.local.CookieRefresh.jarToJson(jar)
+                    }
                 }
-            }.getOrNull()
+            }
+
+            val http = ru.mesh.expressive.data.remote.MeshNetworkClient.noRedirectOkHttpClient
+            for (hop in 0 until 7) {
+                if (challengeOf(currentUrl) != null || CdzFizikonClient.isFizikonUrl(currentUrl)) {
+                    persistJar()
+                    return@withContext mergeQueryParamsIfMissing(currentUrl, lrsParamDonor)
+                }
+                if (!visited.add(currentUrl)) break
+
+                val (code, loc, body) = try {
+                    executeHop(currentUrl)
+                } catch (_: Exception) {
+                    null
+                } ?: break
+
+                if (code in 300..399 && !loc.isNullOrBlank()) {
+                    val nextUrl = resolveRelativeUrl(currentUrl, loc) ?: break
+                    if (challengeOf(nextUrl) != null || CdzFizikonClient.isFizikonUrl(nextUrl)) {
+                        persistJar()
+                        return@withContext mergeQueryParamsIfMissing(nextUrl, lrsParamDonor)
+                    }
+                    val isAuthRedirect = nextUrl.contains("login.mos.ru", ignoreCase = true) ||
+                        nextUrl.contains("/sudir", ignoreCase = true) ||
+                        nextUrl.contains("/oauth", ignoreCase = true) ||
+                        nextUrl.contains("/acl/api/", ignoreCase = true)
+                    if (isAuthRedirect && !bootstrappedEom) {
+                        bootstrappedEom = true
+                        val boot = runCatching {
+                            CdzSessionBootstrap.bootstrap(
+                                cookies = jar,
+                                client = http,
+                                schoolBaseUrl = region.authBaseUrl.ifBlank { "https://school.mos.ru" }.trimEnd('/'),
+                                rgn = region.rgn.takeIf { it > 0 }?.toString() ?: "77"
+                            )
+                        }.getOrNull()
+                        if (boot != null) {
+                            jar.putAll(boot.cookies)
+                            visited.remove(currentUrl)
+                            continue
+                        }
+                    }
+                    currentUrl = cmsMaterialLaunchCandidate(nextUrl) ?: nextUrl
+                    continue
+                }
+
+                if ((code == 401 || code == 403)) {
+                    if (!currentUrl.contains("uchebnik.mos.ru", ignoreCase = true) && !refreshedToken) {
+                        refreshedToken = true
+                        val refreshed = runCatching {
+                            ru.mesh.expressive.data.remote.OAuthManager(sessionManager)
+                                .refreshTokens()
+                                .getOrNull()
+                                ?.removePrefix("Bearer ")
+                                ?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                        }.getOrNull()
+                        if (!refreshed.isNullOrBlank()) {
+                            rawToken = refreshed
+                            visited.remove(currentUrl)
+                            continue
+                        }
+                    } else if (!bootstrappedEom) {
+                        bootstrappedEom = true
+                        val boot = runCatching {
+                            CdzSessionBootstrap.bootstrap(
+                                cookies = jar,
+                                client = http,
+                                schoolBaseUrl = region.authBaseUrl.ifBlank { "https://school.mos.ru" }.trimEnd('/'),
+                                rgn = region.rgn.takeIf { it > 0 }?.toString() ?: "77"
+                            )
+                        }.getOrNull()
+                        if (boot != null) {
+                            jar.putAll(boot.cookies)
+                            visited.remove(currentUrl)
+                            continue
+                        }
+                    }
+                }
+
+                if (!body.isNullOrBlank()) {
+                    val bodyTarget = extractNativeTargetFromBody(body, currentUrl)
+                    if (!bodyTarget.isNullOrBlank()) {
+                        if (challengeOf(bodyTarget) != null || CdzFizikonClient.isFizikonUrl(bodyTarget)) {
+                            persistJar()
+                            return@withContext mergeQueryParamsIfMissing(bodyTarget, lrsParamDonor)
+                        }
+                        if (bodyTarget != currentUrl) {
+                            currentUrl = cmsMaterialLaunchCandidate(bodyTarget) ?: bodyTarget
+                            continue
+                        }
+                    }
+                }
+
+                // Fallback 1: метаданные CMS v5 для /cms/materials/{uuid}/...
+                val cmsUuid = CMS_MATERIAL_UUID.find(currentUrl)?.groupValues?.getOrNull(1)
+                if (!triedCmsApi && !cmsUuid.isNullOrBlank()) {
+                    triedCmsApi = true
+                    currentUrl = "$BASE/cms/api/v5/materials/$cmsUuid"
+                    continue
+                }
+
+                // Fallback 2: старый /v1/url на /launcher/.../v1/launch
+                if (currentUrl.contains("/launcher/", ignoreCase = true) &&
+                    currentUrl.contains("/v1/launch", ignoreCase = true)
+                ) {
+                    val urlEndpoint = currentUrl.replace("/v1/launch", "/v1/url", ignoreCase = true)
+                    val (_, _, fallbackBody) = runCatching { executeHop(urlEndpoint) }.getOrDefault(Triple(0, null, null))
+                    val target = fallbackBody?.trim().orEmpty()
+                    if (target.startsWith("http") && (challengeOf(target) != null || CdzFizikonClient.isFizikonUrl(target))) {
+                        return@withContext mergeQueryParamsIfMissing(target, lrsParamDonor)
+                    }
+                }
+                break
+            }
+
+            // Последний шанс: если исходная ссылка содержала /exam/challenge/ внутри derived
+            derived?.takeIf { challengeOf(it) != null || CdzFizikonClient.isFizikonUrl(it) }
         }
 
         suspend fun create(
@@ -123,16 +445,7 @@ class CdzSolveClient private constructor(
             sessionManager: SessionManager,
             startUrl: String,
         ): CdzSolveClient {
-            val derived = derivePageUrl(startUrl)
-            val needsLauncherResolve = derived != null &&
-                (!derived.contains("context=", ignoreCase = true) ||
-                    !derived.contains("registration=", ignoreCase = true))
-            val resolvedLauncher = if (needsLauncherResolve) {
-                resolveLauncherRedirect(sessionManager, startUrl)
-            } else null
-            val pageUrl = resolvedLauncher
-                ?: derived
-                ?: startUrl.takeIf { challengeOf(it) != null }
+            val pageUrl = resolveNativeTargetUrl(context, sessionManager, startUrl)
                 ?: throw CdzSolveException("В ссылке запуска нет задания ЦДЗ.")
             if (challengeOf(pageUrl) == null) {
                 throw CdzSolveException("В ссылке запуска нет задания ЦДЗ.")
@@ -441,11 +754,11 @@ class CdzSolveClient private constructor(
                     addProperty("activityIdParam", activityIdParam)
                     addProperty(
                         "resultOverviewUrl",
-                        "$BASE/webtests/exam/challenge/$challenge/attempt/{attemptId}"
+                        "$BASE/exam/challenge/$challenge/attempt/{attemptId}"
                     )
                     addProperty(
                         "resultManagementUrl",
-                        "$BASE/webtests/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
+                        "$BASE/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
                     )
                     addProperty("context", contextParam)
                     addProperty("contextCorrupted", isCorrupted)
@@ -469,17 +782,7 @@ class CdzSolveClient private constructor(
                     )
                 }
             }
-            if (!response.isSuccessful && lrsBody != null && (response.code() == 422 || response.code() == 500)) {
-                response.errorBody()?.close()
-                response = withSessionRetry {
-                    api.startAttempt(
-                        challenge = challenge,
-                        headers = headers(pageUrl, contentType = null),
-                        body = emptyBody
-                    )
-                }
-            }
-            if (!response.isSuccessful && (response.code() == 422 || response.code() == 500)) {
+            if (!response.isSuccessful && lrsBody == null && (response.code() == 422 || response.code() == 500)) {
                 response.errorBody()?.close()
                 response = withSessionRetry {
                     api.startAttempt(
@@ -494,9 +797,14 @@ class CdzSolveClient private constructor(
                 throw CdzEomAuthRequiredException("Требуется повторная авторизация в Библиотеке МЭШ (HTTP ${response.code()}).")
             }
             if (!response.isSuccessful) {
-                val errDetail = runCatching { response.errorBody()?.string() }.getOrNull()
-                    ?.take(180)?.takeIf { it.isNotBlank() }
+                val rawErr = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
                 response.errorBody()?.close()
+                val errDetail = rawErr.take(180).takeIf { it.isNotBlank() }
+                if (response.code() == 422 && rawErr.contains("Ссылка", ignoreCase = true)) {
+                    throw CdzSolveException(
+                        "Ссылка для запуска ЦДЗ устарела или неполная (HTTP 422). Обновите страницу ДЗ и попробуйте снова или откройте тест в браузере."
+                    )
+                }
                 throw CdzSolveException(
                     "Не удалось начать попытку (HTTP ${response.code()})." +
                         (errDetail?.let { " $it" } ?: "")

@@ -20,8 +20,10 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.ai.AiEndpoint
 import ru.mesh.expressive.data.ai.AiEndpointStore
+import ru.mesh.expressive.data.model.PrivacyMaskCategory
 import ru.mesh.expressive.ui.components.*
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
@@ -70,7 +73,7 @@ import ru.mesh.expressive.util.ProfileNameFormatter
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: MeshMainViewModel,
@@ -282,6 +285,8 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val display = ProfileNameFormatter.resolve(profile)
+                        val openPrivacySheet = LocalOpenPrivacyModeSheet.current
+                        val settingsHaptic = LocalHapticFeedback.current
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
@@ -292,6 +297,11 @@ fun SettingsScreen(
                                     .size(56.dp)
                                     .align(Alignment.Center)
                                     .clip(CircleShape)
+                                    .privacyCategoryBlur(
+                                        category = PrivacyMaskCategory.NAME,
+                                        shape = CircleShape,
+                                        blurRadius = 10.dp
+                                    )
                                     .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -359,14 +369,37 @@ fun SettingsScreen(
                                     MaterialTheme.colorScheme.error
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
-                                }
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onDoubleClick = {
+                                            settingsHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            openPrivacySheet()
+                                        }
+                                    )
+                                    .privacyCategoryBlur(
+                                        category = PrivacyMaskCategory.NAME,
+                                        shape = RoundedCornerShape(8.dp),
+                                        blurRadius = 10.dp
+                                    )
                             )
                             Text(
                                 text = if (viewModel.isLoggedIn) "${profile.className} • ${profile.schoolName}" else "Локальные демо-данные",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = if (viewModel.isLoggedIn) {
+                                    Modifier.privacyCategoryBlur(
+                                        category = PrivacyMaskCategory.SCHOOL,
+                                        shape = RoundedCornerShape(6.dp),
+                                        blurRadius = 9.dp
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             )
                             if (viewModel.isLoggedIn && isParentAccount) {
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -550,7 +583,12 @@ fun SettingsScreen(
                                         text = child.fullName,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.privacyCategoryBlur(
+                                            category = PrivacyMaskCategory.NAME,
+                                            shape = RoundedCornerShape(6.dp),
+                                            blurRadius = 9.dp
+                                        )
                                     )
                                     val sub = listOf(child.className, child.schoolName)
                                         .filter { it.isNotBlank() }
@@ -559,7 +597,12 @@ fun SettingsScreen(
                                         Text(
                                             text = sub,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.privacyCategoryBlur(
+                                                category = PrivacyMaskCategory.SCHOOL,
+                                                shape = RoundedCornerShape(6.dp),
+                                                blurRadius = 9.dp
+                                            )
                                         )
                                     }
                                 }
@@ -686,26 +729,67 @@ fun SettingsScreen(
                         ru.mesh.expressive.ui.theme.findFontOption(appFontId)
                     }
                     val sfProHeadings by ru.mesh.expressive.ui.theme.AppFontPreferences.sfProHeadings.collectAsState()
+                    val fontStates by ru.mesh.expressive.ui.theme.DownloadableFontManager.states.collectAsState()
+                    val fontVersion by ru.mesh.expressive.ui.theme.DownloadableFontManager.fontVersion.collectAsState()
                     LaunchedEffect(context) {
                         ru.mesh.expressive.ui.theme.AppFontPreferences.init(context)
+                        ru.mesh.expressive.ui.theme.DownloadableFontManager.init(context)
+                    }
+                    val sfProOption = remember {
+                        ru.mesh.expressive.ui.theme.findFontOption(ru.mesh.expressive.ui.theme.APP_FONT_SF_PRO)
+                    }
+                    val sfProDownloadState = fontStates[ru.mesh.expressive.ui.theme.APP_FONT_SF_PRO]
+                        ?: ru.mesh.expressive.ui.theme.FontDownloadState.NotDownloaded
+                    val currentFontAvailable = remember(appFontId, fontVersion, fontStates) {
+                        ru.mesh.expressive.ui.theme.DownloadableFontManager.isFontAvailable(context, appFontId)
+                    }
+                    val currentFontSubtitle = if (currentFont.isDownloadable && !currentFontAvailable) {
+                        "${currentFont.displayName} · Не скачан (${currentFont.approxSizeLabel.orEmpty()})"
+                    } else {
+                        "${currentFont.displayName} · ${currentFont.subtitle}"
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SettingsActionRow(
                             icon = Icons.Rounded.TextFields,
                             title = "Шрифт приложения",
-                            subtitle = "${currentFont.displayName} · ${currentFont.subtitle}",
+                            subtitle = currentFontSubtitle,
                             onClick = { showAppFontDialog = true }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        val sfProSubtitle = when (sfProDownloadState) {
+                            is ru.mesh.expressive.ui.theme.FontDownloadState.Downloading -> {
+                                val pct = if (sfProDownloadState.progress >= 0f) {
+                                    " ${(sfProDownloadState.progress * 100f).roundToInt()}%"
+                                } else ""
+                                "Загрузка SF Pro$pct..."
+                            }
+                            is ru.mesh.expressive.ui.theme.FontDownloadState.Error ->
+                                "Ошибка загрузки SF Pro: ${sfProDownloadState.message}"
+                            is ru.mesh.expressive.ui.theme.FontDownloadState.NotDownloaded ->
+                                "Потребуется скачать SF Pro (${sfProOption.approxSizeLabel ?: "5.9 МБ"})"
+                            is ru.mesh.expressive.ui.theme.FontDownloadState.Downloaded ->
+                                "Использовать SF Pro для заголовков поверх основного шрифта"
+                        }
                         SettingsToggleRow(
                             icon = Icons.Rounded.Title,
                             title = "SF Pro для заголовков",
-                            subtitle = "Использовать SF Pro для заголовков поверх основного шрифта",
+                            subtitle = sfProSubtitle,
                             isChecked = sfProHeadings,
                             onCheckedChange = { enabled ->
                                 ru.mesh.expressive.ui.theme.AppFontPreferences.setSfProHeadings(context, enabled)
+                                if (enabled && sfProDownloadState !is ru.mesh.expressive.ui.theme.FontDownloadState.Downloaded) {
+                                    ru.mesh.expressive.ui.theme.DownloadableFontManager.downloadFont(context, sfProOption)
+                                }
                             }
                         )
+                        if (sfProDownloadState is ru.mesh.expressive.ui.theme.FontDownloadState.Downloading &&
+                            sfProDownloadState.progress >= 0f
+                        ) {
+                            ru.mesh.expressive.ui.components.M3WavyProgressIndicator(
+                                progress = sfProDownloadState.progress,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
@@ -1797,7 +1881,12 @@ fun SettingsScreen(
                         text = display.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.privacyCategoryBlur(
+                            category = PrivacyMaskCategory.NAME,
+                            shape = RoundedCornerShape(8.dp),
+                            blurRadius = 10.dp
+                        )
                     )
                     Text(
                         text = if (profile.className.isNotBlank()) {
@@ -1808,7 +1897,16 @@ fun SettingsScreen(
                             ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = if (profile.className.isNotBlank()) {
+                            Modifier.privacyCategoryBlur(
+                                category = PrivacyMaskCategory.SCHOOL,
+                                shape = RoundedCornerShape(6.dp),
+                                blurRadius = 8.dp
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))

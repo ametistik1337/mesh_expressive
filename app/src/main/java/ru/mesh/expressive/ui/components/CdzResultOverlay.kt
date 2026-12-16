@@ -933,7 +933,7 @@ private fun OptionLine(
 ) {
     if (option == null) return
     val text = option.label()
-    if (text.isBlank() && option.imageUrl.isBlank() && option.video == null) return
+    if (text.isBlank() && option.imageUrl.isBlank() && option.video == null && option.audio == null) return
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -134,6 +134,7 @@ private fun CdzAtomicMedia(
 ) {
     when (cdzAtomicMediaType(block)) {
         "image" -> CdzAtomicImage(block, modifier)
+        "audio" -> CdzAtomicAudio(block, modifier)
         // Media3-плеер в expressive не подключён. Видео не открываем, а
         // сохраняем в «Загрузки» — ровно то, что нужно без встроенного плеера.
         "video" -> CdzAtomicVideo(block, modifier, onDownloadVideo)

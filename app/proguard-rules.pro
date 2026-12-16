@@ -1,0 +1,49 @@
+# Keep Kotlin metadata and runtime annotations
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class kotlin.Metadata { *; }
+
+# Gson
+-keep class com.google.gson.** { *; }
+-keep class sun.misc.Unsafe { *; }
+-keep class com.google.gson.stream.** { *; }
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+
+# Keep all data models, AI models, remote DTOs and local cached structures used by Gson/TypeToken
+-keep class ru.mesh.expressive.data.model.** { *; }
+-keep class ru.mesh.expressive.data.ai.** { *; }
+-keep class ru.mesh.expressive.data.remote.** { *; }
+-keep class ru.mesh.expressive.data.local.** { *; }
+-keep class ru.mesh.expressive.data.repository.** { *; }
+
+# Retrofit 2
+-keepattributes Exceptions
+-keepclasseswithmembers interface * {
+    @retrofit2.http.* <methods>;
+}
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+-dontwarn retrofit2.**
+-keep class retrofit2.** { *; }
+
+# OkHttp 3 / Okio
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase
+
+# Coroutines
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.**
+
+# Security Crypto / Tink
+-dontwarn com.google.crypto.tink.**
+-keep class com.google.crypto.tink.** { *; }
+
+# Coil / Glance / ZXing
+-dontwarn coil.**
+-dontwarn com.google.zxing.**

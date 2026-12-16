@@ -53,10 +53,46 @@ class MeshApplication : Application() {
         @Volatile
         private var activeCallback: ConnectivityManager.NetworkCallback? = null
 
+        @Volatile
+        private var boundNetwork: Network? = null
+
+        private fun transportPriority(caps: NetworkCapabilities): Int = when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 0
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 1
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+            else -> 3
+        }
+
+        private fun isUsablePhysicalNetwork(cm: ConnectivityManager, network: Network): Boolean {
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return false
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
+            val dns = cm.getLinkProperties(network)?.dnsServers
+            return !dns.isNullOrEmpty()
+        }
+
+        fun selectBestPhysicalNetwork(cm: ConnectivityManager): Network? {
+            val active = cm.activeNetwork
+            val activeCaps = active?.let { cm.getNetworkCapabilities(it) }
+            // Если системная активная сеть уже не VPN (работает split tunneling), привязка не нужна.
+            if (active != null && activeCaps != null && !activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && isUsablePhysicalNetwork(cm, active)) {
+                return null
+            }
+            return cm.allNetworks
+                .filter { isUsablePhysicalNetwork(cm, it) }
+                .minByOrNull { net ->
+                    val caps = cm.getNetworkCapabilities(net)!!
+                    transportPriority(caps)
+                }
+        }
+
         private fun safeBindProcessToNetwork(cm: ConnectivityManager, network: Network?): Boolean {
             return try {
                 val bound = cm.bindProcessToNetwork(network)
-                if (!bound) {
+                if (bound) {
+                    boundNetwork = network
+                } else {
                     Log.w("MeshApp", "bindProcessToNetwork($network) returned false")
                 }
                 bound
@@ -69,39 +105,48 @@ class MeshApplication : Application() {
         fun bindPhysicalNetwork(context: Context) {
             try {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-
-                val physicalNetwork = cm.allNetworks.firstOrNull { net ->
-                    val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                }
-
-                if (physicalNetwork != null && safeBindProcessToNetwork(cm, physicalNetwork)) {
-                    Log.i("MeshApp", "Process bound to direct physical network: $physicalNetwork")
+                val best = selectBestPhysicalNetwork(cm)
+                if (best != null) {
+                    if (safeBindProcessToNetwork(cm, best)) {
+                        Log.i("MeshApp", "Process bound to direct physical network: $best")
+                    }
+                } else if (boundNetwork != null) {
+                    safeBindProcessToNetwork(cm, null)
                 }
 
                 if (activeCallback != null) return
 
                 val request = NetworkRequest.Builder()
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                     .build()
 
                 val callback = object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        if (safeBindProcessToNetwork(cm, network)) {
-                            Log.i("MeshApp", "Switched process binding to physical network: $network")
+                        val candidate = selectBestPhysicalNetwork(cm)
+                        val cur = boundNetwork
+                        val curCaps = cur?.let { cm.getNetworkCapabilities(it) }
+                        val candCaps = candidate?.let { cm.getNetworkCapabilities(it) }
+                        if (candidate == null) {
+                            if (cur != null) safeBindProcessToNetwork(cm, null)
+                            return
+                        }
+                        val shouldSwitch = cur == null ||
+                            curCaps == null ||
+                            !isUsablePhysicalNetwork(cm, cur) ||
+                            (candCaps != null && transportPriority(candCaps) < transportPriority(curCaps))
+                        if (shouldSwitch && safeBindProcessToNetwork(cm, candidate)) {
+                            Log.i("MeshApp", "Switched process binding to physical network: $candidate")
                         }
                     }
 
                     override fun onLost(network: Network) {
                         try {
-                            val fallback = cm.allNetworks.firstOrNull { net ->
-                                val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
-                                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                            if (boundNetwork == network || boundNetwork == null) {
+                                val fallback = selectBestPhysicalNetwork(cm)
+                                safeBindProcessToNetwork(cm, fallback)
                             }
-                            safeBindProcessToNetwork(cm, fallback)
                         } catch (e: Exception) {
                             Log.w("MeshApp", "Failed fallback network bind", e)
                         }

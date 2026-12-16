@@ -407,8 +407,13 @@ class SessionManager(context: Context) {
             remove("selected_child_id")
             remove("is_parent_account")
             remove("cached_children_list")
+            remove("epgu_student_id")
+            remove("epgu_mdm_id")
+            remove("epgu_role")
+            remove("epgu_is_college")
         }.apply()
         RegionRegistry.setCollegeRoleId("32")
+        ru.mesh.expressive.data.remote.GosuslugiApiClient.clearCookies()
     }
 
     val isLoggedIn: Boolean
@@ -522,6 +527,26 @@ class SessionManager(context: Context) {
     var hideCompletedHomework: Boolean
         get() = prefs.getBoolean("hide_completed_homework", false)
         set(value) = prefs.edit().putBoolean("hide_completed_homework", value).apply()
+
+    var privacyModeConfig: ru.mesh.expressive.data.model.PrivacyModeConfig
+        get() = ru.mesh.expressive.data.model.PrivacyModeConfig(
+            isEnabled = prefs.getBoolean("privacy_mode_enabled", false),
+            hideName = prefs.getBoolean("privacy_hide_name", true),
+            hideSchool = prefs.getBoolean("privacy_hide_school", true),
+            hideLessons = prefs.getBoolean("privacy_hide_lessons", false),
+            hideHomework = prefs.getBoolean("privacy_hide_homework", false),
+            hideMarks = prefs.getBoolean("privacy_hide_marks", false)
+        )
+        set(value) {
+            prefs.edit()
+                .putBoolean("privacy_mode_enabled", value.isEnabled)
+                .putBoolean("privacy_hide_name", value.hideName)
+                .putBoolean("privacy_hide_school", value.hideSchool)
+                .putBoolean("privacy_hide_lessons", value.hideLessons)
+                .putBoolean("privacy_hide_homework", value.hideHomework)
+                .putBoolean("privacy_hide_marks", value.hideMarks)
+                .apply()
+        }
 
     var themeMode: String
         get() = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM"

@@ -77,8 +77,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import ru.mesh.expressive.data.model.PrivacyMaskCategory
 import ru.mesh.expressive.data.model.StudentProfile
 import ru.mesh.expressive.ui.theme.PillShape
+import androidx.compose.foundation.combinedClickable
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.util.ProfileNameFormatter
 import kotlin.math.abs
@@ -661,6 +663,7 @@ fun TopPullMenuPanelBody(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TopMenuProfileHeader(
     profile: StudentProfile,
@@ -682,10 +685,17 @@ private fun TopMenuProfileHeader(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val openPrivacySheet = LocalOpenPrivacyModeSheet.current
+            val profileHaptic = LocalHapticFeedback.current
             Box(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
+                    .privacyCategoryBlur(
+                        category = PrivacyMaskCategory.NAME,
+                        shape = CircleShape,
+                        blurRadius = 8.dp
+                    )
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -733,14 +743,47 @@ private fun TopMenuProfileHeader(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                    color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .combinedClickable(
+                            onClick = onProfileClick,
+                            onDoubleClick = {
+                                profileHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                openPrivacySheet()
+                            }
+                        )
+                        .privacyCategoryBlur(
+                            category = PrivacyMaskCategory.NAME,
+                            shape = RoundedCornerShape(6.dp),
+                            blurRadius = 9.dp
+                        )
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (profile.className.isNotBlank()) {
+                        Text(
+                            text = profile.className,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.privacyCategoryBlur(
+                                category = PrivacyMaskCategory.SCHOOL,
+                                shape = RoundedCornerShape(5.dp),
+                                blurRadius = 8.dp
+                            )
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Text(
-                        text = if (profile.className.isNotBlank()) "${profile.className} • $regionLabel" else regionLabel,
+                        text = regionLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -749,7 +792,12 @@ private fun TopMenuProfileHeader(
                     if (activeGpa > 0.0) {
                         Surface(
                             shape = PillShape,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f),
+                            modifier = Modifier.privacyCategoryBlur(
+                                category = PrivacyMaskCategory.MARKS,
+                                shape = PillShape,
+                                blurRadius = 8.dp
+                            )
                         ) {
                             Text(
                                 text = String.format(java.util.Locale.US, "%.2f", activeGpa),

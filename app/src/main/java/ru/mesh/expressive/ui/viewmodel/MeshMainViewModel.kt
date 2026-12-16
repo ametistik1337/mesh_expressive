@@ -24,6 +24,7 @@ import ru.mesh.expressive.util.CollegeScheduleUtils
 import ru.mesh.expressive.data.local.CookieRefresh
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
+import ru.mesh.expressive.data.repository.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
 import ru.mesh.expressive.data.remote.CampusCardKind
 import ru.mesh.expressive.data.remote.CdzResultUrl
@@ -144,6 +145,9 @@ class MeshMainViewModel(
 
     private val _hapticFeedbackEnabled = MutableStateFlow(sessionManager.hapticFeedbackEnabled)
     val hapticFeedbackEnabled: StateFlow<Boolean> = _hapticFeedbackEnabled.asStateFlow()
+
+    private val _privacyMode = MutableStateFlow(sessionManager.privacyModeConfig)
+    val privacyMode: StateFlow<ru.mesh.expressive.data.model.PrivacyModeConfig> = _privacyMode.asStateFlow()
 
     private val gitHubUpdateManager = GitHubUpdateManager()
 
@@ -902,6 +906,7 @@ class MeshMainViewModel(
             res.onSuccess { token ->
                 val safeToken = token?.takeIf { it.isNotBlank() }
                 if (safeToken != null) {
+                    sessionManager.clearSessionIdentity(clearProfileId = true)
                     setCookieSessionLogin(false)
                     saveAuthToken(safeToken)
                     onSuccess()
@@ -936,10 +941,10 @@ class MeshMainViewModel(
         return false
     }
 
-    private fun tryCookieRefreshOrFail(networkError: Boolean = false) {
+    private fun tryCookieRefreshOrFail(networkError: Boolean = false, forceFailOnUnauth: Boolean = false) {
         val raw = sessionManager.authCookies
         if (raw.isNullOrBlank()) {
-            if (networkError || ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken)) {
+            if (networkError || (!forceFailOnUnauth && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))) {
                 _isTokenRefreshing.value = false
                 repository.loadCachedData()
             } else {
@@ -957,7 +962,7 @@ class MeshMainViewModel(
             if (result != null) {
                 sessionManager.authCookies = CookieRefresh.jarToJson(result.jar)
                 onTokenRefreshSuccess(result.token)
-            } else if (networkError || ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken)) {
+            } else if (networkError || (!forceFailOnUnauth && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))) {
                 _isTokenRefreshing.value = false
                 repository.loadCachedData()
             } else {
@@ -980,7 +985,7 @@ class MeshMainViewModel(
     @Volatile
     private var consecutivePostRefresh401Count: Int = 0
 
-    fun triggerTokenRefresh() {
+    fun triggerTokenRefresh(fromUnauthorizedEvent: Boolean = false) {
         if (!sessionManager.isLoggedIn || _isTokenRefreshing.value) return
         _isTokenRefreshing.value = true
         _isTokenRefreshOverlayDismissed.value = false
@@ -995,10 +1000,13 @@ class MeshMainViewModel(
                 if (safeToken != null) {
                     onTokenRefreshSuccess(safeToken)
                 } else {
-                    tryCookieRefreshOrFail()
+                    tryCookieRefreshOrFail(forceFailOnUnauth = fromUnauthorizedEvent)
                 }
             }.onFailure { err ->
-                tryCookieRefreshOrFail(networkError = isNetworkException(err))
+                tryCookieRefreshOrFail(
+                    networkError = isNetworkException(err),
+                    forceFailOnUnauth = fromUnauthorizedEvent
+                )
             }
         }
     }
@@ -1059,12 +1067,10 @@ class MeshMainViewModel(
                         "Suppressed repeated auto token refresh after 401 within 60s (count=$consecutivePostRefresh401Count, tokenValid=$tokenValid)"
                     )
                     _isTokenRefreshing.value = false
-                    if (!tokenValid) {
-                        _showReAuthDialog.value = true
-                    }
+                    _showReAuthDialog.value = true
                     return@collect
                 }
-                triggerTokenRefresh()
+                triggerTokenRefresh(fromUnauthorizedEvent = true)
             }
         }
         viewModelScope.launch {
@@ -1859,6 +1865,31 @@ class MeshMainViewModel(
                 _wallpaperBlur.value = 12f
             }
         }
+    }
+
+    private fun updatePrivacyMode(transform: (ru.mesh.expressive.data.model.PrivacyModeConfig) -> ru.mesh.expressive.data.model.PrivacyModeConfig) {
+        val next = transform(_privacyMode.value)
+        sessionManager.privacyModeConfig = next
+        _privacyMode.value = next
+    }
+
+    fun setPrivacyModeEnabled(enabled: Boolean) {
+        updatePrivacyMode { it.withEnabled(enabled) }
+    }
+
+    fun disablePrivacyMode() {
+        updatePrivacyMode { it.withEnabled(false) }
+    }
+
+    fun setPrivacyCategory(
+        category: ru.mesh.expressive.data.model.PrivacyMaskCategory,
+        hidden: Boolean
+    ) {
+        updatePrivacyMode { it.withCategory(category, hidden) }
+    }
+
+    fun applyPrivacyPreset(preset: ru.mesh.expressive.data.model.PrivacyPreset) {
+        updatePrivacyMode { it.withPreset(preset) }
     }
 
     fun toggleTranslucentCards(enabled: Boolean) {
@@ -2972,7 +3003,12 @@ class MeshMainViewModel(
                         val detailed = repository.fetchLessonDetails(lessonId)
                         if (detailed != null) {
                             fetchedFromServer = true
-                            resolvedFiles = detailed.fileMaterials
+                            resolvedFiles = detailed.fileMaterials.filterNot { mat ->
+                                mat.isLessonMaterial && ru.mesh.expressive.data.repository.isExplicitDigitalTest(
+                                    type = null,
+                                    typeName = mat.typeName
+                                )
+                            }
                             if (detailed.testMaterials.isNotEmpty()) resolvedTests = detailed.testMaterials
                         }
                     }
@@ -3371,8 +3407,14 @@ class MeshMainViewModel(
         viewModelScope.launch {
             val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
             val effectiveUrl = resolvedUrl.ifBlank { url }
-            val derivedPage = ru.mesh.expressive.data.repository.CdzSolveClient.derivePageUrl(effectiveUrl)
-            val inspectionUrl = derivedPage ?: effectiveUrl
+            val nativeTargetUrl = ru.mesh.expressive.data.repository.CdzSolveClient.resolveNativeTargetUrl(
+                context = ru.mesh.expressive.MeshApplication.appContext,
+                sessionManager = sessionManager,
+                startUrl = effectiveUrl
+            )
+            val inspectionUrl = nativeTargetUrl
+                ?: ru.mesh.expressive.data.repository.CdzSolveClient.derivePageUrl(effectiveUrl)
+                ?: effectiveUrl
             val isChallenge = ru.mesh.expressive.data.repository.CdzSolveClient.challengeOf(inspectionUrl) != null
             val isFizikon = ru.mesh.expressive.data.repository.CdzFizikonClient.isFizikonUrl(inspectionUrl)
             if (!isChallenge && !isFizikon) {
@@ -3381,7 +3423,7 @@ class MeshMainViewModel(
             } else {
                 cdzSolveNonce += 1
                 _activeCdzSolve.value = CdzSolveLaunch(
-                    url = effectiveUrl,
+                    url = nativeTargetUrl ?: effectiveUrl,
                     title = title,
                     nonce = cdzSolveNonce
                 )

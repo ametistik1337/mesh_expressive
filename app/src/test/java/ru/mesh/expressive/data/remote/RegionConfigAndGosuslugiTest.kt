@@ -332,5 +332,24 @@ class RegionConfigAndGosuslugiTest {
         assertEquals("familyweb", collegeWebOut.header("X-Mes-Subsystem"))
         assertNull(collegeWebOut.header("X-Mes-RoleId"))
         assertNull(collegeWebOut.header("X-Skip-Unauth-Notify"))
+
+        // Пустой POST (как markHomeworkDone) не должен получать Content-Type: application/json
+        val emptyPost = Request.Builder()
+            .url("https://school.mos.ru/api/family/mobile/v1/homeworks/101/done")
+            .post(okhttp3.RequestBody.create(null, ByteArray(0)))
+            .header("Authorization", "Bearer jwt-token")
+            .build()
+        val emptyPostOut = MeshNetworkClient.applyRegionAndAuthHeaders(emptyPost, RegionRegistry.MOSCOW, "1")
+        assertNull(emptyPostOut.header("Content-Type"))
+
+        // Флаг X-Skip-Profeducation-Rewrite оставляет прямой /api/family/mobile/v1/ в колледже
+        val directCollegeReq = Request.Builder()
+            .url("https://school.mos.ru/api/family/mobile/v1/schedule/short")
+            .header("Authorization", "Bearer jwt-token")
+            .header("X-Skip-Profeducation-Rewrite", "1")
+            .build()
+        val directCollegeOut = MeshNetworkClient.applyRegionAndAuthHeaders(directCollegeReq, college, "32")
+        assertEquals("/api/family/mobile/v1/schedule/short", directCollegeOut.url.encodedPath)
+        assertNull(directCollegeOut.header("X-Skip-Profeducation-Rewrite"))
     }
 }

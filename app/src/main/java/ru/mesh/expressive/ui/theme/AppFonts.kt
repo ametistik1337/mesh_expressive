@@ -16,25 +16,59 @@ import kotlinx.coroutines.flow.asStateFlow
 import ru.mesh.expressive.R
 
 const val APP_FONT_SYSTEM = "SYSTEM"
+const val APP_FONT_GOOGLE_SANS_FLEX = "GOOGLE_SANS_FLEX"
 const val APP_FONT_SF_PRO = "SF_PRO"
 const val APP_FONT_IMPACT = "IMPACT"
+
+private const val FONTS_RELEASE_BASE =
+    "https://github.com/ametistik1337/mesh_expressive/releases/download/fonts-pack-v1"
 
 data class AppFontOption(
     val id: String,
     val displayName: String,
     val subtitle: String,
-    val resId: Int?
-)
+    val resId: Int?,
+    val downloadFileName: String? = null,
+    val downloadUrl: String? = null,
+    val approxSizeLabel: String? = null
+) {
+    val isDownloadable: Boolean
+        get() = resId == null && !downloadUrl.isNullOrBlank() && !downloadFileName.isNullOrBlank()
+}
 
 val APP_FONT_OPTIONS: List<AppFontOption> = listOf(
     AppFontOption(APP_FONT_SYSTEM, "Системный", "Стандартный шрифт устройства", null),
-    AppFontOption("GOOGLE_SANS_FLEX", "Google Sans Flex", "Фирменный выразительный гротеск", R.font.google_sans_flex),
+    AppFontOption(
+        id = APP_FONT_GOOGLE_SANS_FLEX,
+        displayName = "Google Sans Flex",
+        subtitle = "Фирменный выразительный гротеск",
+        resId = null,
+        downloadFileName = "google_sans_flex.ttf",
+        downloadUrl = "$FONTS_RELEASE_BASE/google_sans_flex.ttf",
+        approxSizeLabel = "8.4 МБ"
+    ),
     AppFontOption("NUNITO", "Nunito", "Мягкий округлый гротеск", R.font.nunito),
     AppFontOption("NOTHING_NDOT", "Nothing Ndot", "Точечный матричный с кириллицей", R.font.nothing_ndot),
     AppFontOption("JETBRAINS_MONO", "JetBrains Mono", "Моноширинный терминальный", R.font.jetbrains_mono),
     AppFontOption("INTER", "Inter", "Чистый экранный гротеск", R.font.inter),
-    AppFontOption(APP_FONT_SF_PRO, "SF Pro", "Системный гротеск Apple", R.font.sf_pro),
-    AppFontOption(APP_FONT_IMPACT, "Impact", "Плотный акцентный", R.font.impact),
+    AppFontOption(
+        id = APP_FONT_SF_PRO,
+        displayName = "SF Pro",
+        subtitle = "Системный гротеск Apple",
+        resId = null,
+        downloadFileName = "sf_pro.ttf",
+        downloadUrl = "$FONTS_RELEASE_BASE/sf_pro.ttf",
+        approxSizeLabel = "5.9 МБ"
+    ),
+    AppFontOption(
+        id = APP_FONT_IMPACT,
+        displayName = "Impact",
+        subtitle = "Плотный акцентный",
+        resId = null,
+        downloadFileName = "impact.ttf",
+        downloadUrl = "$FONTS_RELEASE_BASE/impact.ttf",
+        approxSizeLabel = "305 КБ"
+    ),
     AppFontOption("MANROPE", "Manrope", "Современный геометрический", R.font.manrope),
     AppFontOption("MONTSERRAT", "Montserrat", "Выразительный геометрический", R.font.montserrat),
     AppFontOption("RUBIK", "Rubik", "Дружелюбный полуокруглый", R.font.rubik),
@@ -83,55 +117,68 @@ object AppFontPreferences {
     }
 }
 
+fun invalidateFontCache(fontId: String) {
+    val prefix = "${fontId}_"
+    fontFamilyCache.keys.removeAll { it.startsWith(prefix) }
+}
+
 fun findFontOption(fontId: String): AppFontOption =
     APP_FONT_OPTIONS.firstOrNull { it.id == fontId } ?: APP_FONT_OPTIONS.first()
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 fun fontFamilyForId(fontId: String, fontWeightDelta: Int = 0): FontFamily? {
     val option = findFontOption(fontId)
-    val resId = option.resId ?: return null
+    val resId = option.resId
+    val downloadedFile = if (resId == null && option.isDownloadable) {
+        DownloadableFontManager.resolveDownloadedFile(option.id)
+    } else {
+        null
+    }
+    if (resId == null && downloadedFile == null) return null
+
     val clampedDelta = fontWeightDelta.coerceIn(-100, 200)
     val cacheKey = "${option.id}_$clampedDelta"
     return fontFamilyCache.getOrPut(cacheKey) {
-        if (option.id in STATIC_FONT_IDS) {
-            FontFamily(
-                Font(resId = resId, weight = FontWeight.Light),
-                Font(resId = resId, weight = FontWeight.Normal),
-                Font(resId = resId, weight = FontWeight.Medium),
-                Font(resId = resId, weight = FontWeight.SemiBold),
-                Font(resId = resId, weight = FontWeight.Bold),
-                Font(resId = resId, weight = FontWeight.ExtraBold),
-                Font(resId = resId, weight = FontWeight.Black)
-            )
-        } else {
-            val weights = listOf(
-                FontWeight.Light,
-                FontWeight.Normal,
-                FontWeight.Medium,
-                FontWeight.SemiBold,
-                FontWeight.Bold,
-                FontWeight.ExtraBold,
-                FontWeight.Black
-            )
-            FontFamily(
-                weights.map { slotWeight ->
+        val weights = listOf(
+            FontWeight.Light,
+            FontWeight.Normal,
+            FontWeight.Medium,
+            FontWeight.SemiBold,
+            FontWeight.Bold,
+            FontWeight.ExtraBold,
+            FontWeight.Black
+        )
+        val isStatic = option.id in STATIC_FONT_IDS
+        FontFamily(
+            weights.map { slotWeight ->
+                if (isStatic) {
+                    if (resId != null) {
+                        Font(resId = resId, weight = slotWeight)
+                    } else {
+                        Font(file = downloadedFile!!, weight = slotWeight)
+                    }
+                } else {
                     val targetWght = (slotWeight.weight + clampedDelta).coerceIn(100, 900)
-                    Font(
-                        resId = resId,
-                        weight = slotWeight,
-                        variationSettings = FontVariation.Settings(
-                            FontVariation.weight(targetWght)
-                        )
-                    )
+                    val settings = FontVariation.Settings(FontVariation.weight(targetWght))
+                    if (resId != null) {
+                        Font(resId = resId, weight = slotWeight, variationSettings = settings)
+                    } else {
+                        Font(file = downloadedFile!!, weight = slotWeight, variationSettings = settings)
+                    }
                 }
-            )
-        }
+            }
+        )
     }
 }
 
 fun typefaceForId(context: Context, fontId: String): Typeface? {
-    val resId = findFontOption(fontId).resId ?: return null
-    return runCatching { ResourcesCompat.getFont(context, resId) }.getOrNull()
+    val option = findFontOption(fontId)
+    val resId = option.resId
+    if (resId != null) {
+        return runCatching { ResourcesCompat.getFont(context, resId) }.getOrNull()
+    }
+    val file = DownloadableFontManager.getDownloadedFontFile(context, option) ?: return null
+    return runCatching { Typeface.createFromFile(file) }.getOrNull()
 }
 
 fun glanceFontFamilyForId(fontId: String): androidx.glance.text.FontFamily = when (fontId) {

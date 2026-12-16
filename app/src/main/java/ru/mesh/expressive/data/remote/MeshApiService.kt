@@ -571,7 +571,8 @@ interface MeshFamilyMobileApi {
         @Header("client-type") clientType: String = "diary-mobile",
         @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
         @Header("X-Force-Auth-Token") forceAuthToken: String? = null,
-        @Header("X-Force-Subsystem") forceSubsystem: String? = null
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null,
+        @Header("X-Skip-Profeducation-Rewrite") skipProfeducationRewrite: String? = null
     ): Response<WebProfileResponse>
 
     @GET("attendance")
@@ -789,7 +790,10 @@ interface MeshFamilyMobileApi {
         @Header("x-mes-subsystem") subsystem: String = "familymp",
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("student_id") studentId: Long,
-        @Query("dates") dates: String
+        @Query("dates") dates: String,
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null,
+        @Header("X-Skip-Profeducation-Rewrite") skipProfeducationRewrite: String? = null
     ): Response<com.google.gson.JsonElement>
 
     @GET("school_info")
@@ -1260,6 +1264,9 @@ object MeshNetworkClient {
             urlChanged = true
         }
 
+        val skipProfeducationRewrite = request.header("X-Skip-Profeducation-Rewrite") == "1" ||
+            RegionRegistry.collegeUseDirectFamilyMobile
+
         if (region.isCollege) {
             val encodedPath = url.encodedPath
             when {
@@ -1267,7 +1274,7 @@ object MeshNetworkClient {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/ej/", "/api/profeducation/"))
                     urlChanged = true
                 }
-                encodedPath.startsWith("/api/family/mobile/") -> {
+                encodedPath.startsWith("/api/family/mobile/") && !skipProfeducationRewrite -> {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/family/mobile/", "/api/profeducation/family/mobile/"))
                     urlChanged = true
                 }
@@ -1303,6 +1310,10 @@ object MeshNetworkClient {
             reqChanged = true
         }
 
+        if (request.header("X-Skip-Profeducation-Rewrite") != null) {
+            reqBuilder.removeHeader("X-Skip-Profeducation-Rewrite")
+            reqChanged = true
+        }
         val forceAuthTokenHeader = request.header("X-Force-Auth-Token")
         val forceSubsystemHeader = request.header("X-Force-Subsystem")
         if (forceAuthTokenHeader != null) {
@@ -1350,7 +1361,11 @@ object MeshNetworkClient {
         }
 
         if (isFamilyMobilePath) {
-            if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
+            val reqBody = request.body
+            // Не ставим Content-Type: application/json на не-null пустой POST (например, markHomeworkDone), иначе бэкенд падает с 400/500 при разборе JSON.
+            val hasJsonCandidateBody = reqBody == null ||
+                (reqBody !is okhttp3.MultipartBody && reqBody.contentLength() != 0L)
+            if (request.header("Content-Type") == null && hasJsonCandidateBody) {
                 reqBuilder.addHeader("Content-Type", "application/json")
                 reqChanged = true
             }
@@ -1422,13 +1437,14 @@ object MeshNetworkClient {
         if (response.code == 401 && request.tag(SkipUnauthNotifyTag::class.java) == null) {
             val auth = request.header("Authorization") ?: request.header("Auth-Token")
             val path = request.url.encodedPath
-            val isCoreDiaryEndpoint = path.startsWith("/api/family/mobile/v1/profile") ||
-                path.startsWith("/api/family/web/v1/profile") ||
-                path.startsWith("/api/family/mobile/v1/marks") ||
-                path.startsWith("/api/family/mobile/v1/schedule") ||
-                path.startsWith("/api/family/mobile/v1/homeworks") ||
-                path.startsWith("/api/family/mobile/v1/lesson_schedule_items") ||
-                path.startsWith("/api/family/mobile/v1/subject_marks")
+            val normalizedPath = path.removePrefix("/api/profeducation")
+            val isCoreDiaryEndpoint = normalizedPath.startsWith("/api/family/mobile/v1/profile") ||
+                normalizedPath.startsWith("/api/family/web/v1/profile") ||
+                normalizedPath.startsWith("/api/family/mobile/v1/marks") ||
+                normalizedPath.startsWith("/api/family/mobile/v1/schedule") ||
+                normalizedPath.startsWith("/api/family/mobile/v1/homeworks") ||
+                normalizedPath.startsWith("/api/family/mobile/v1/lesson_schedule_items") ||
+                normalizedPath.startsWith("/api/family/mobile/v1/subject_marks")
             if (!auth.isNullOrBlank() && isCoreDiaryEndpoint) {
                 val now = System.currentTimeMillis()
                 if (now - lastUnauthorizedNotifyMs > 30_000L) {

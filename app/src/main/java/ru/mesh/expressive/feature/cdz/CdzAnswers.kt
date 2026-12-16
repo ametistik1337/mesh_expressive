@@ -1062,6 +1062,12 @@ private fun UnsupportedAnswer(
 @Composable
 internal fun CdzOptionMedia(option: CdzOption) {
     CdzRemoteImage(option.imageUrl, option.description)
+    if (option.audio != null) {
+        CdzAtomicAudio(
+            block = option.audio,
+            fallbackTitle = option.description,
+        )
+    }
     if (option.video != null) {
         Text(
             text = "Видео в варианте — откройте во встроенном браузере",
@@ -1073,7 +1079,8 @@ internal fun CdzOptionMedia(option: CdzOption) {
 
 internal fun CdzOption.label(): String =
     text.ifBlank {
-        description.ifBlank {
+        if (audio != null) ""
+        else description.ifBlank {
             if (imageUrl.isNotBlank() || video != null) "" else "Вариант"
         }
     }

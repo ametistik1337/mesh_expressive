@@ -9,6 +9,8 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,6 +27,7 @@ class GosuslugiAuthManager(
     private val okHttpClient: OkHttpClient = OkHttpClient()
 ) {
     private val gson = Gson()
+    private val refreshMutex = Mutex()
 
     companion object {
         const val CLIENT_ID = "PGU"
@@ -208,13 +211,13 @@ class GosuslugiAuthManager(
 
             val state = uri.getQueryParameter("state")
             val savedState = sessionManager.oauthState
-            if (savedState != null && state != null && savedState != state) {
+            if (savedState.isNullOrBlank() || state.isNullOrBlank() || savedState != state) {
                 return@withContext Result.failure(
-                    IllegalStateException("Несовпадение параметра state (CSRF защита)")
+                    IllegalStateException("Несовпадение или отсутствие параметра state (CSRF защита)")
                 )
             }
 
-            val effectiveState = state ?: savedState ?: ""
+            val effectiveState = state
             val codeVerifier = sessionManager.oauthCodeVerifier
                 ?: return@withContext Result.failure(IllegalStateException("Параметр code_verifier отсутствует в сессии"))
             val clientSecret = sessionManager.epguClientSecret
@@ -313,12 +316,13 @@ class GosuslugiAuthManager(
     }
 
     suspend fun refreshSession(forceEsiaRefresh: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
+        refreshMutex.withLock {
         try {
             val accessToken = sessionManager.epguAccessToken?.takeIf { it.isNotBlank() }
-                ?: return@withContext Result.failure(IllegalStateException("Отсутствует epguAccessToken для обновления сессии"))
+                ?: return@withLock Result.failure(IllegalStateException("Отсутствует epguAccessToken для обновления сессии"))
             val userId = sessionManager.epguUserId?.takeIf { it.isNotBlank() }
                 ?: extractOidFromJwt(accessToken)?.also { sessionManager.epguUserId = it }
-                ?: return@withContext Result.failure(IllegalStateException("Отсутствует epguUserId для обновления сессии"))
+                ?: return@withLock Result.failure(IllegalStateException("Отсутствует epguUserId для обновления сессии"))
             val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
                 ?: UUID.randomUUID().toString().also { sessionManager.epguDeviceId = it }
             val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
@@ -328,7 +332,7 @@ class GosuslugiAuthManager(
             if (forceEsiaRefresh && refreshToken != null) {
                 val refreshed = refreshEsiaAndCreateSession(userId, refreshToken, deviceId, entToken)
                 if (refreshed != null) {
-                    return@withContext Result.success(refreshed)
+                    return@withLock Result.success(refreshed)
                 }
             }
 
@@ -354,14 +358,14 @@ class GosuslugiAuthManager(
                 val respJson = response.body?.string() ?: ""
                 val parsed = gson.fromJson(respJson, EpguSessionResponse::class.java)
                 val newSessionId = parsed.sessionId
-                    ?: return@withContext Result.failure(IllegalStateException("Сервер не вернул новый sessionId"))
+                    ?: return@withLock Result.failure(IllegalStateException("Сервер не вернул новый sessionId"))
                 val newAccessToken = parsed.accessToken?.takeIf { it.isNotBlank() } ?: accessToken
 
                 sessionManager.epguSessionId = newSessionId
                 sessionManager.epguAccessToken = newAccessToken
                 sessionManager.authToken = newAccessToken
 
-                return@withContext Result.success(newAccessToken)
+                return@withLock Result.success(newAccessToken)
             }
 
             val errCode = response.code
@@ -371,7 +375,7 @@ class GosuslugiAuthManager(
             if ((errCode == 401 || errCode == 403 || errCode == 400) && refreshToken != null) {
                 val refreshed = refreshEsiaAndCreateSession(userId, refreshToken, deviceId, entToken)
                 if (refreshed != null) {
-                    return@withContext Result.success(refreshed)
+                    return@withLock Result.success(refreshed)
                 }
             }
 
@@ -380,6 +384,7 @@ class GosuslugiAuthManager(
             )
         } catch (e: Exception) {
             Result.failure(e)
+        }
         }
     }
 
@@ -390,9 +395,22 @@ class GosuslugiAuthManager(
         entToken: String
     ): String? {
         return try {
-            val clientSecret = sessionManager.epguClientSecret ?: return null
-            val timeMarker = sessionManager.epguTimeMarker ?: return null
-            val state = sessionManager.oauthState ?: UUID.randomUUID().toString()
+            // Запрашиваем свежие sign-параметры вместо протухших от первичного входа
+            val signBody = gson.toJson(SignRequest(scope = SCOPE, clientId = CLIENT_ID))
+                .toRequestBody("application/json".toMediaType())
+            val signReq = Request.Builder()
+                .url(SIGN_ENDPOINT)
+                .post(signBody)
+                .addHeader("User-Agent", USER_AGENT)
+                .addHeader("Content-Type", "application/json")
+                .build()
+            val signData = okHttpClient.newCall(signReq).execute().use { sResp ->
+                if (!sResp.isSuccessful) null
+                else gson.fromJson(sResp.body?.string().orEmpty(), SignResponse::class.java)
+            }
+            val clientSecret = signData?.secret ?: sessionManager.epguClientSecret ?: return null
+            val timeMarker = signData?.time ?: sessionManager.epguTimeMarker ?: return null
+            val state = signData?.stateMarker ?: sessionManager.oauthState ?: UUID.randomUUID().toString()
             val form = FormBody.Builder()
                 .add("client_id", CLIENT_ID)
                 .add("client_secret", clientSecret)

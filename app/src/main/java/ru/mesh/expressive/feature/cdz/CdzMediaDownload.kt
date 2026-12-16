@@ -28,6 +28,46 @@ internal fun cdzDirectVideoUrl(block: JSONObject): String {
     return ""
 }
 
+internal fun cdzDirectAudioUrl(block: JSONObject): String {
+    val file = block.optString("file_url")
+        .ifBlank { block.optString("audio_url") }
+        .trim()
+    if (file.isNotBlank()) return cdzAbsoluteUrl(file)
+    for (key in listOf("url", "relative_url", "preview_url")) {
+        val value = block.optString(key).trim()
+        if (cdzLooksLikeAudioUrl(value)) return cdzAbsoluteUrl(value)
+    }
+    return ""
+}
+
+internal fun cdzLooksLikeAudioUrl(value: String): Boolean {
+    val lower = value.substringBefore('?').lowercase()
+    return lower.endsWith(".mp3") ||
+        lower.endsWith(".m4a") ||
+        lower.endsWith(".aac") ||
+        lower.endsWith(".ogg") ||
+        lower.endsWith(".opus") ||
+        lower.endsWith(".wav") ||
+        lower.endsWith(".flac") ||
+        lower.contains("/audio/") ||
+        lower.contains("/sound/")
+}
+
+internal fun cdzAudioUrlFromMetadata(json: JSONObject): String? {
+    val meta = json.optJSONObject("custom_meta") ?: JSONObject()
+    val url = cdzAbsoluteUrl(
+        meta.optString("file_url").ifBlank { json.optString("file_url") }
+    )
+    if (url.isBlank()) return null
+    val contentType = meta.optString("content_type")
+        .ifBlank { json.optString("content_type") }
+        .trim()
+        .lowercase()
+    if (contentType.startsWith("image") || cdzLooksLikeImageUrl(url)) return null
+    if (contentType.startsWith("audio") || contentType == "sound" || cdzLooksLikeAudioUrl(url)) return url
+    return null
+}
+
 internal fun cdzLooksLikeVideoUrl(value: String): Boolean {
     val lower = value.substringBefore('?').lowercase()
     return lower.endsWith(".mp4") ||
@@ -53,6 +93,7 @@ internal fun cdzMediaIdCandidates(block: JSONObject): List<String> {
         "card_url",
         "file_url",
         "video_url",
+        "audio_url",
     ).forEach { key ->
         MEDIA_UUID.find(block.optString(key))?.value?.let(candidates::add)
     }

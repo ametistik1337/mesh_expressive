@@ -880,22 +880,27 @@ interface EsiaProfileApiService {
 object GosuslugiApiClient {
     private const val BASE_URL = "https://www.gosuslugi.ru/"
     private const val USER_AGENT = "mp_gosuslugi_android_school/5.3.0.486"
+    private val dynamicCookies = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun clearCookies() {
+        dynamicCookies.clear()
+    }
 
     fun create(sessionManager: SessionManager): GosuslugiApiService {
-        val dynamicCookies = java.util.concurrent.ConcurrentHashMap<String, String>()
         val okHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .addInterceptor { chain ->
-                val userId = sessionManager.epguUserId.orEmpty()
-                val sessionId = sessionManager.epguSessionId.orEmpty()
-                val accessToken = sessionManager.epguAccessToken.orEmpty()
+                val userId = sessionManager.epguUserId?.trim().orEmpty()
+                val sessionId = sessionManager.epguSessionId?.trim().orEmpty()
+                val accessToken = sessionManager.epguAccessToken?.trim().orEmpty()
 
                 val cookieMap = LinkedHashMap<String, String>(dynamicCookies)
-                if (userId.isNotBlank()) cookieMap["u"] = userId
-                if (sessionId.isNotBlank()) cookieMap["sp_session"] = sessionId
-                if (accessToken.isNotBlank()) cookieMap["acc_t"] = accessToken
+                // Строго передаём только актуальные u, sp_session, acc_t из SessionManager (как EpguCookieJar в ru.gosuslugi.school)
+                if (userId.isNotBlank()) cookieMap["u"] = userId else cookieMap.remove("u")
+                if (sessionId.isNotBlank()) cookieMap["sp_session"] = sessionId else cookieMap.remove("sp_session")
+                if (accessToken.isNotBlank()) cookieMap["acc_t"] = accessToken else cookieMap.remove("acc_t")
 
                 val origReq = chain.request()
                 val builder = origReq.newBuilder()
@@ -916,14 +921,11 @@ object GosuslugiApiClient {
                     val eqIdx = pair.indexOf('=')
                     if (eqIdx > 0) {
                         val cName = pair.substring(0, eqIdx).trim()
-                        val cVal = pair.substring(eqIdx + 1).trim()
-                        if (cName.isNotEmpty() && cVal.isNotEmpty()) {
+                        val cVal = pair.substring(eqIdx + 1).trim().removeSurrounding("\"")
+                        val isDeleted = cVal.isEmpty() || cVal.equals("deleted", ignoreCase = true) || cVal.equals("null", ignoreCase = true)
+                        // Никогда не затираем sp_session и acc_t из Set-Cookie (балансировщик при 401/редиректе шлёт пустой sp_session="")
+                        if (cName.isNotEmpty() && cName != "sp_session" && cName != "acc_t" && !isDeleted) {
                             dynamicCookies[cName] = cVal
-                            if (cName == "sp_session") sessionManager.epguSessionId = cVal
-                            if (cName == "acc_t") {
-                                sessionManager.epguAccessToken = cVal
-                                sessionManager.authToken = cVal
-                            }
                         }
                     }
                 }
