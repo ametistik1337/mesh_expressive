@@ -22,6 +22,9 @@ import java.util.Locale
 import ru.mesh.expressive.MeshApplication
 import ru.mesh.expressive.util.CollegeScheduleUtils
 import ru.mesh.expressive.data.local.CookieRefresh
+import ru.mesh.expressive.data.local.GlassStyle
+import ru.mesh.expressive.data.local.MaterialColorScope
+import ru.mesh.expressive.data.local.MaterialColorsConfig
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.repository.*
@@ -285,8 +288,14 @@ class MeshMainViewModel(
     private val _wallpaperBlur = MutableStateFlow(sessionManager.wallpaperBlur)
     val wallpaperBlur: StateFlow<Float> = _wallpaperBlur.asStateFlow()
 
+    private val _glassStyle = MutableStateFlow(sessionManager.glassStyle)
+    val glassStyle: StateFlow<GlassStyle> = _glassStyle.asStateFlow()
+
     private val _liquidGlassEnabled = MutableStateFlow(sessionManager.liquidGlassEnabled)
     val liquidGlassEnabled: StateFlow<Boolean> = _liquidGlassEnabled.asStateFlow()
+
+    private val _frostedGlassEnabled = MutableStateFlow(sessionManager.frostedGlassEnabled)
+    val frostedGlassEnabled: StateFlow<Boolean> = _frostedGlassEnabled.asStateFlow()
 
     private val _isTranslucentCards = MutableStateFlow(sessionManager.isTranslucentCards)
     val isTranslucentCards: StateFlow<Boolean> = _isTranslucentCards.asStateFlow()
@@ -296,6 +305,23 @@ class MeshMainViewModel(
 
     private val _dockOpacity = MutableStateFlow(sessionManager.dockOpacity)
     val dockOpacity: StateFlow<Float> = _dockOpacity.asStateFlow()
+
+    private fun readMaterialColorsConfig(): MaterialColorsConfig = MaterialColorsConfig(
+        enabled = sessionManager.materialColorsEnabled,
+        scopes = MaterialColorScope.fromIds(sessionManager.materialColorsScopes),
+        customEnabled = sessionManager.materialColorsCustomEnabled,
+        gradeBrightness = (2..5).associateWith { sessionManager.materialGradeBrightness(it) },
+        averageBrightness = (2..5).associateWith { sessionManager.materialAverageBrightness(it) },
+        gradeColors = (2..5).mapNotNull { grade ->
+            sessionManager.materialGradeColor(grade)?.let { grade to it }
+        }.toMap(),
+        averageColors = (2..5).mapNotNull { point ->
+            sessionManager.materialAverageColor(point)?.let { point to it }
+        }.toMap()
+    )
+
+    private val _materialColors = MutableStateFlow(readMaterialColorsConfig())
+    val materialColors: StateFlow<MaterialColorsConfig> = _materialColors.asStateFlow()
 
     val isCollegeRegion: StateFlow<Boolean> = RegionRegistry.activeRegionFlow
         .map { it.isCollege }
@@ -1203,6 +1229,50 @@ class MeshMainViewModel(
     val isLoggedIn: Boolean
         get() = sessionManager.isLoggedIn
 
+    // --- Экран блокировки (пароль / отпечаток) ---
+
+    private val _hasAppLock = MutableStateFlow(sessionManager.appLockEnabled)
+    val hasAppLock: StateFlow<Boolean> = _hasAppLock.asStateFlow()
+
+    private val _pinPromptDone = MutableStateFlow(sessionManager.pinPromptDone)
+    val pinPromptDone: StateFlow<Boolean> = _pinPromptDone.asStateFlow()
+
+    private val _pinSetupRequested = MutableStateFlow(false)
+    val pinSetupRequested: StateFlow<Boolean> = _pinSetupRequested.asStateFlow()
+
+    private val _pinChangeRequested = MutableStateFlow(false)
+    val pinChangeRequested: StateFlow<Boolean> = _pinChangeRequested.asStateFlow()
+
+    fun requestPinSetup() {
+        _pinChangeRequested.value = false
+        _pinSetupRequested.value = true
+    }
+
+    fun requestPinChange() {
+        _pinSetupRequested.value = false
+        _pinChangeRequested.value = true
+    }
+
+    fun cancelPinSetup() {
+        _pinSetupRequested.value = false
+        _pinChangeRequested.value = false
+    }
+
+    fun dismissPinPrompt() {
+        sessionManager.pinPromptDone = true
+        _pinPromptDone.value = true
+    }
+
+    fun setAppLockPin(pin: String) {
+        sessionManager.setAppLockPin(pin)
+        _hasAppLock.value = true
+        _pinPromptDone.value = true
+        _pinSetupRequested.value = false
+        _pinChangeRequested.value = false
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean = sessionManager.verifyAppLockPin(pin)
+
     val currentAuthToken: String?
         get() = sessionManager.authToken
 
@@ -1886,10 +1956,12 @@ class MeshMainViewModel(
         _wallpaperBlur.value = clamped
     }
 
-    fun toggleLiquidGlass(enabled: Boolean) {
-        sessionManager.liquidGlassEnabled = enabled
-        _liquidGlassEnabled.value = enabled
-        if (enabled) {
+    fun setGlassStyle(style: GlassStyle) {
+        sessionManager.glassStyle = style
+        _glassStyle.value = style
+        _liquidGlassEnabled.value = style != GlassStyle.OFF
+        _frostedGlassEnabled.value = style == GlassStyle.FROSTED
+        if (style != GlassStyle.OFF) {
             if (!sessionManager.isTranslucentCards) {
                 sessionManager.isTranslucentCards = true
                 _isTranslucentCards.value = true
@@ -1926,6 +1998,21 @@ class MeshMainViewModel(
         updatePrivacyMode { it.withPreset(preset) }
     }
 
+    fun toggleLiquidGlass(enabled: Boolean) {
+        if (enabled) {
+            if (_glassStyle.value == GlassStyle.OFF) setGlassStyle(GlassStyle.LIQUID)
+        } else {
+            setGlassStyle(GlassStyle.OFF)
+        }
+    }
+
+    fun toggleFrostedGlass(enabled: Boolean) {
+        when {
+            enabled -> setGlassStyle(GlassStyle.FROSTED)
+            _glassStyle.value == GlassStyle.FROSTED -> setGlassStyle(GlassStyle.LIQUID)
+        }
+    }
+
     fun toggleTranslucentCards(enabled: Boolean) {
         sessionManager.isTranslucentCards = enabled
         _isTranslucentCards.value = enabled
@@ -1941,6 +2028,53 @@ class MeshMainViewModel(
         val clamped = alpha.coerceIn(0.35f, 1f)
         sessionManager.dockOpacity = clamped
         _dockOpacity.value = clamped
+    }
+
+    fun setMaterialColorsEnabled(enabled: Boolean) {
+        sessionManager.materialColorsEnabled = enabled
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun setMaterialColorScope(scope: MaterialColorScope, enabled: Boolean) {
+        val scopes = sessionManager.materialColorsScopes.toMutableSet()
+        if (enabled) scopes += scope.id else scopes -= scope.id
+        sessionManager.materialColorsScopes = scopes
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun setMaterialColorsCustomEnabled(enabled: Boolean) {
+        sessionManager.materialColorsCustomEnabled = enabled
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun setMaterialGradeBrightness(grade: Int, brightness: Float) {
+        sessionManager.setMaterialGradeBrightness(grade, brightness)
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun setMaterialGradeColor(grade: Int, colorArgb: Int) {
+        sessionManager.setMaterialGradeColor(grade, colorArgb)
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun resetMaterialGradeColor(grade: Int) {
+        sessionManager.clearMaterialGradeColor(grade)
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun setMaterialAverageBrightness(point: Int, brightness: Float) {
+        sessionManager.setMaterialAverageBrightness(point, brightness)
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun setMaterialAverageColor(point: Int, colorArgb: Int) {
+        sessionManager.setMaterialAverageColor(point, colorArgb)
+        _materialColors.value = readMaterialColorsConfig()
+    }
+
+    fun resetMaterialAverageColor(point: Int) {
+        sessionManager.clearMaterialAverageColor(point)
+        _materialColors.value = readMaterialColorsConfig()
     }
 
     fun setDockTabs(tabs: List<MainTab>) {

@@ -199,6 +199,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     var showGpaInfoDialog by remember { mutableStateOf(false) }
     var showFiveThresholdDialog by remember { mutableStateOf(false) }
     val activeGpa by viewModel.activeGpa.collectAsState()
+    val materialColors = ru.mesh.expressive.ui.theme.rememberMaterialColorPalette()
 
     // Серверный средний балл за выбранный период:
     // для конкретной четверти — среднее официальных средних баллов предметов за этот период;
@@ -337,7 +338,15 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                             text = if (serverPeriodGpa > 0.0) "Средний балл: ${String.format(java.util.Locale.US, "%.2f", serverPeriodGpa)}" else "Средний балл: —",
                                             style = MaterialTheme.typography.headlineMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            color = if (serverPeriodGpa > 0.0 &&
+                                                materialColors.hasScope(
+                                                    ru.mesh.expressive.data.local.MaterialColorScope.AVERAGE_TAB
+                                                )
+                                            ) {
+                                                materialColors.averageAccent(serverPeriodGpa)
+                                            } else {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            },
                                             modifier = Modifier.privacyCategoryBlur(
                                                 category = PrivacyMaskCategory.MARKS,
                                                 shape = RoundedCornerShape(10.dp),
@@ -1195,9 +1204,14 @@ fun SubjectMarksCard(
     val finalVal = subjectSummary.finalMark.orEmpty()
 
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+    val materialColors = ru.mesh.expressive.ui.theme.rememberMaterialColorPalette()
+    val useMaterialAverage = effAvg > 0.0 && materialColors.hasScope(
+        ru.mesh.expressive.data.local.MaterialColorScope.AVERAGE_TAB
+    )
 
     val markColor = when {
         effAvg <= 0.0 -> MaterialTheme.colorScheme.onSurfaceVariant
+        useMaterialAverage -> materialColors.averageContent(effAvg)
         effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenDark else ScoreGreenLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueDark else ScoreBlueLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeDark else ScoreOrangeLight
@@ -1206,13 +1220,21 @@ fun SubjectMarksCard(
 
     val markBgColor = when {
         effAvg <= 0.0 -> MaterialTheme.colorScheme.surfaceVariant
+        useMaterialAverage -> materialColors.averageContainer(effAvg)
         effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
         else -> if (isDark) ScoreRedContainerDark else ScoreRedContainerLight
     }
 
-    val (finalBgColor, finalFgColor) = getAttestationColors(finalVal, isDark)
+    val (finalBgColor, finalFgColor) = finalVal.trim().toIntOrNull()
+        ?.takeIf {
+            it in 2..5 && materialColors.hasScope(
+                ru.mesh.expressive.data.local.MaterialColorScope.GRADES
+            )
+        }
+        ?.let { materialColors.gradeContainer(it) to materialColors.gradeContent(it) }
+        ?: getAttestationColors(finalVal, isDark)
 
     Card(
         modifier = Modifier
@@ -1325,14 +1347,22 @@ fun SubjectMarksCard(
                                 }
                                 Surface(
                                     shape = PillShape,
-                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                    color = if (useMaterialAverage) {
+                                        materialColors.averageContainer(effAvg)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    }
                                 ) {
                                     Text(
                                         text = String.format(java.util.Locale.US, "%.2f", effAvg),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (useMaterialAverage) {
+                                            materialColors.averageContent(effAvg)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                 }
                             }

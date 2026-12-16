@@ -189,17 +189,31 @@ fun ExpressiveMarkPlaque(
     val scaleAnim = remember { Animatable(1f) }
 
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+    val materialPalette = ru.mesh.expressive.ui.theme.rememberMaterialColorPalette()
     val isPt = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
     val isExpired = mark.isPointExpired
     val effVal = mark.effectiveValue
 
-    val (bgColor, textColor, borderColor) = getMarkPlaqueColors(
-        rawValue = mark.rawValue,
-        numericValue = mark.value,
-        isPoint = isPt,
-        isExpired = isExpired,
-        isDark = isDark
-    )
+    val materialGrade = mark.value.takeIf {
+        !isPt && it in 2..5 &&
+            materialPalette.hasScope(ru.mesh.expressive.data.local.MaterialColorScope.GRADES)
+    }
+
+    val (bgColor, textColor, borderColor) = if (materialGrade != null) {
+        Triple(
+            materialPalette.gradeContainer(materialGrade),
+            materialPalette.gradeContent(materialGrade),
+            null
+        )
+    } else {
+        getMarkPlaqueColors(
+            rawValue = mark.rawValue,
+            numericValue = mark.value,
+            isPoint = isPt,
+            isExpired = isExpired,
+            isDark = isDark
+        )
+    }
 
     val displayVal = formatMarkBadgeText(
         rawValue = mark.rawValue,

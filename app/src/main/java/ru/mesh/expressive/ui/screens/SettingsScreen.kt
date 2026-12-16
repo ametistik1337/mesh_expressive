@@ -1,6 +1,7 @@
 package ru.mesh.expressive.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import ru.mesh.expressive.data.local.GlassStyle
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -102,6 +103,7 @@ fun SettingsScreen(
     val autoRefreshMinutes by viewModel.autoRefreshMinutes.collectAsState()
     val gamification by viewModel.gamificationProfile.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val hasAppLock by viewModel.hasAppLock.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     val isAmoledDark by viewModel.isAmoledDark.collectAsState()
     val studyPeriodMode by viewModel.studyPeriodMode.collectAsState()
@@ -132,7 +134,7 @@ fun SettingsScreen(
     val wallpaperPath by viewModel.wallpaperPath.collectAsState()
     val wallpaperDim by viewModel.wallpaperDim.collectAsState()
     val wallpaperBlur by viewModel.wallpaperBlur.collectAsState()
-    val liquidGlassEnabled by viewModel.liquidGlassEnabled.collectAsState()
+    val glassStyle by viewModel.glassStyle.collectAsState()
     val isTranslucentCards by viewModel.isTranslucentCards.collectAsState()
     val cardOpacity by viewModel.cardOpacity.collectAsState()
     val dockOpacity by viewModel.dockOpacity.collectAsState()
@@ -262,7 +264,8 @@ fun SettingsScreen(
                 onItemSelected = { selectedSettingsTab = it },
                 label = { it.second },
                 showCheckmark = true,
-                scrollable = true
+                scrollable = true,
+                fillWidth = false
             )
         }
 
@@ -601,6 +604,24 @@ fun SettingsScreen(
             }
         }
 
+        // 1b. Section: Безопасность (скрывается, когда пароль уже установлен)
+        if (!hasAppLock) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsSectionHeader("Безопасность")
+                    ExpressiveSegmentedCard(index = 0, count = 1) {
+                        SettingsActionRow(
+                            icon = Icons.Rounded.Lock,
+                            title = "Пароль при входе",
+                            subtitle = "Защитить дневник паролем из 4 цифр или отпечатком",
+                            accentIcon = true,
+                            onClick = { viewModel.requestPinSetup() }
+                        )
+                    }
+                }
+            }
+        }
+
         // 2. Section: Школьная карта
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -636,6 +657,24 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        // 2b. Section: Смена пароля (показывается, когда пароль уже установлен)
+        if (hasAppLock) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsSectionHeader("Безопасность")
+                    ExpressiveSegmentedCard(index = 0, count = 1) {
+                        SettingsActionRow(
+                            icon = Icons.Rounded.Lock,
+                            title = "Сменить пароль",
+                            subtitle = "Изменить PIN-код для входа в дневник",
+                            accentIcon = true,
+                            onClick = { viewModel.requestPinChange() }
+                        )
+                    }
                 }
             }
         }
@@ -711,7 +750,7 @@ fun SettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Внешний вид и интерфейс")
-                ExpressiveSegmentedCard(index = 0, count = 8) {
+                ExpressiveSegmentedCard(index = 0, count = 10) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SettingsIconBadge(icon = Icons.Rounded.DarkMode)
                         Spacer(modifier = Modifier.width(14.dp))
@@ -733,7 +772,7 @@ fun SettingsScreen(
                         scrollable = false
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 8) {
+                ExpressiveSegmentedCard(index = 1, count = 10) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Contrast,
                         title = "AMOLED чёрный",
@@ -742,7 +781,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleAmoledDark(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 8, highlighted = highlightedSettingKey == "cfg_theme") {
+                ExpressiveSegmentedCard(index = 2, count = 10, highlighted = highlightedSettingKey == "cfg_theme") {
                     val accentPresets = remember {
                         PRESET_ACCENTS.map { Triple(it.id, it.name, it.seedColor) }
                     }
@@ -757,7 +796,10 @@ fun SettingsScreen(
                         }
                     )
                 }
-                ExpressiveSegmentedCard(index = 3, count = 8, highlighted = highlightedSettingKey == "cfg_wallpaper") {
+                ExpressiveSegmentedCard(index = 3, count = 10) {
+                    MaterialColorsSettingsContent(viewModel = viewModel)
+                }
+                ExpressiveSegmentedCard(index = 4, count = 10, highlighted = highlightedSettingKey == "cfg_wallpaper") {
                     WallpaperSettingsCard(
                         hasWallpaper = !wallpaperPath.isNullOrBlank(),
                         dim = wallpaperDim,
@@ -765,7 +807,7 @@ fun SettingsScreen(
                         translucentCards = isTranslucentCards,
                         cardOpacity = cardOpacity,
                         dockOpacity = dockOpacity,
-                        liquidGlass = liquidGlassEnabled,
+                        glassStyle = glassStyle,
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
                         onRemoveWallpaper = {
                             if (themeReveal != null) {
@@ -779,13 +821,13 @@ fun SettingsScreen(
                         onToggleTranslucent = { viewModel.toggleTranslucentCards(it) },
                         onCardOpacityChange = { viewModel.setCardOpacity(it) },
                         onDockOpacityChange = { viewModel.setDockOpacity(it) },
-                        onToggleLiquidGlass = { viewModel.toggleLiquidGlass(it) }
+                        onGlassStyleChange = { viewModel.setGlassStyle(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 4, count = 8) {
+                ExpressiveSegmentedCard(index = 5, count = 10) {
                     AppIconPickerCard()
                 }
-                ExpressiveSegmentedCard(index = 5, count = 8) {
+                ExpressiveSegmentedCard(index = 6, count = 10) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.TouchApp,
                         title = "Пружинная физика анимаций",
@@ -794,7 +836,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleEnableSpringPhysics(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 6, count = 8) {
+                ExpressiveSegmentedCard(index = 7, count = 10) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Vibration,
                         title = "Тактильный отклик (Вибрация)",
@@ -805,10 +847,10 @@ fun SettingsScreen(
                 }
                 SnowSettingsCard(
                     viewModel = viewModel,
-                    index = 7,
-                    count = 9
+                    index = 8,
+                    count = 10
                 )
-                ExpressiveSegmentedCard(index = 8, count = 9, highlighted = highlightedSettingKey == "cfg_theme") {
+                ExpressiveSegmentedCard(index = 9, count = 10, highlighted = highlightedSettingKey == "cfg_theme") {
                     val currentFont = remember(appFontId) {
                         ru.mesh.expressive.ui.theme.findFontOption(appFontId)
                     }

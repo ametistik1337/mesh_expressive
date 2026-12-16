@@ -556,6 +556,37 @@ class SessionManager(context: Context) {
         get() = prefs.getString("custom_display_name", "") ?: ""
         set(value) = prefs.edit().putString("custom_display_name", value.trim()).apply()
 
+    // --- Экран блокировки (пароль / отпечаток) ---
+
+    var pinPromptDone: Boolean
+        get() = prefs.getBoolean("app_lock_prompt_done", false)
+        set(value) = prefs.edit().putBoolean("app_lock_prompt_done", value).apply()
+
+    val appLockEnabled: Boolean
+        get() = !prefs.getString("app_lock_pin_hash", null).isNullOrBlank()
+
+    private fun hashAppLockPin(pin: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val bytes = digest.digest("mesh_expressive_lock_v1:$pin".toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun setAppLockPin(pin: String) {
+        prefs.edit()
+            .putString("app_lock_pin_hash", hashAppLockPin(pin))
+            .putBoolean("app_lock_prompt_done", true)
+            .apply()
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean {
+        val stored = prefs.getString("app_lock_pin_hash", null) ?: return false
+        return stored == hashAppLockPin(pin)
+    }
+
+    fun clearAppLockPin() {
+        prefs.edit().remove("app_lock_pin_hash").apply()
+    }
+
     var hapticFeedbackEnabled: Boolean
         get() = prefs.getBoolean("haptic_feedback_enabled", true)
         set(value) = prefs.edit().putBoolean("haptic_feedback_enabled", value).apply()
@@ -723,9 +754,43 @@ class SessionManager(context: Context) {
         get() = prefs.getFloat("wallpaper_blur", 0f)
         set(value) = prefs.edit().putFloat("wallpaper_blur", value).apply()
 
+    var glassStyle: GlassStyle
+        get() {
+            val stored = prefs.getString("glass_style", null)
+            if (stored != null) return GlassStyle.fromId(stored)
+            // Миграция со старого булева флага: раньше был только Liquid Glass.
+            return if (prefs.getBoolean("liquid_glass_enabled", false)) {
+                GlassStyle.LIQUID
+            } else {
+                GlassStyle.OFF
+            }
+        }
+        set(value) {
+            prefs.edit()
+                .putString("glass_style", value.id)
+                .putBoolean("liquid_glass_enabled", value != GlassStyle.OFF)
+                .apply()
+        }
+
     var liquidGlassEnabled: Boolean
-        get() = prefs.getBoolean("liquid_glass_enabled", false)
-        set(value) = prefs.edit().putBoolean("liquid_glass_enabled", value).apply()
+        get() = glassStyle != GlassStyle.OFF
+        set(value) {
+            glassStyle = when {
+                !value -> GlassStyle.OFF
+                glassStyle == GlassStyle.FROSTED -> GlassStyle.FROSTED
+                else -> GlassStyle.LIQUID
+            }
+        }
+
+    var frostedGlassEnabled: Boolean
+        get() = glassStyle == GlassStyle.FROSTED
+        set(value) {
+            glassStyle = when {
+                value -> GlassStyle.FROSTED
+                glassStyle == GlassStyle.FROSTED -> GlassStyle.LIQUID
+                else -> glassStyle
+            }
+        }
 
     var isTranslucentCards: Boolean
         get() = prefs.getBoolean("is_translucent_cards", false)
@@ -738,6 +803,84 @@ class SessionManager(context: Context) {
     var dockOpacity: Float
         get() = prefs.getFloat("dock_opacity", 1f)
         set(value) = prefs.edit().putFloat("dock_opacity", value).apply()
+
+    var materialColorsEnabled: Boolean
+        get() = prefs.getBoolean("material_colors_enabled", false)
+        set(value) = prefs.edit().putBoolean("material_colors_enabled", value).apply()
+
+    var materialColorsScopes: Set<String>
+        get() {
+            val raw = prefs.getString("material_colors_scopes", null)
+                ?: return MaterialColorScope.entries.map { it.id }.toSet()
+            if (raw.isBlank()) return emptySet()
+            return raw.split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+        set(value) {
+            prefs.edit().putString("material_colors_scopes", value.joinToString(",")).apply()
+        }
+
+    var materialColorsCustomEnabled: Boolean
+        get() = prefs.getBoolean("material_colors_custom_enabled", false)
+        set(value) = prefs.edit().putBoolean("material_colors_custom_enabled", value).apply()
+
+    fun materialGradeBrightness(grade: Int): Float {
+        val key = grade.coerceIn(2, 5)
+        val default = MaterialColorsConfig.DEFAULT_GRADE_BRIGHTNESS[key] ?: 1f
+        return prefs.getFloat("material_grade_brightness_$key", default).coerceIn(0.25f, 1.25f)
+    }
+
+    fun setMaterialGradeBrightness(grade: Int, brightness: Float) {
+        val key = grade.coerceIn(2, 5)
+        prefs.edit().putFloat("material_grade_brightness_$key", brightness.coerceIn(0.25f, 1.25f)).apply()
+    }
+
+    /** Пользовательский цвет плашки оценки; null — использовать авто-цвет темы. */
+    fun materialGradeColor(grade: Int): Int? {
+        val key = grade.coerceIn(2, 5)
+        val value = prefs.getInt("material_grade_color_$key", 0)
+        return value.takeIf { it != 0 }
+    }
+
+    fun setMaterialGradeColor(grade: Int, colorArgb: Int) {
+        val key = grade.coerceIn(2, 5)
+        prefs.edit().putInt("material_grade_color_$key", colorArgb).apply()
+    }
+
+    fun clearMaterialGradeColor(grade: Int) {
+        val key = grade.coerceIn(2, 5)
+        prefs.edit().remove("material_grade_color_$key").apply()
+    }
+
+    fun materialAverageBrightness(point: Int): Float {
+        val key = point.coerceIn(2, 5)
+        val default = MaterialColorsConfig.DEFAULT_AVERAGE_BRIGHTNESS[key] ?: 1f
+        return prefs.getFloat("material_average_brightness_$key", default).coerceIn(0.5f, 1.25f)
+    }
+
+    fun setMaterialAverageBrightness(point: Int, brightness: Float) {
+        val key = point.coerceIn(2, 5)
+        prefs.edit().putFloat("material_average_brightness_$key", brightness.coerceIn(0.5f, 1.25f)).apply()
+    }
+
+    /** Пользовательский цвет среднего балла; null — авто-цвет темы. */
+    fun materialAverageColor(point: Int): Int? {
+        val key = point.coerceIn(2, 5)
+        val value = prefs.getInt("material_average_color_$key", 0)
+        return value.takeIf { it != 0 }
+    }
+
+    fun setMaterialAverageColor(point: Int, colorArgb: Int) {
+        val key = point.coerceIn(2, 5)
+        prefs.edit().putInt("material_average_color_$key", colorArgb).apply()
+    }
+
+    fun clearMaterialAverageColor(point: Int) {
+        val key = point.coerceIn(2, 5)
+        prefs.edit().remove("material_average_color_$key").apply()
+    }
 
     var dockTabsOrder: String
         get() = prefs.getString("dock_tabs_order", "DASHBOARD,SCHEDULE,HOMEWORK,MARKS")

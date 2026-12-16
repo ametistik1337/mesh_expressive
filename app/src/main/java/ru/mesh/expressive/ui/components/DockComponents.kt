@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package ru.mesh.expressive.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -67,15 +70,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
@@ -85,10 +91,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -194,11 +202,26 @@ fun ExpressiveCapsuleDock(
 
     val wallpaperState = LocalBlurredWallpaper.current
     val isLiquidGlass = wallpaperState.liquidGlass
-    val effectiveDockAlpha = if (isLiquidGlass) (dockOpacity * 0.18f).coerceIn(0.08f, 0.24f) else dockOpacity
+    // В стекле док оформлен ровно как стеклянные карточки: та же альфа
+    // поверхности из темы и тот же блюр, никаких собственных коэффициентов.
+    val effectiveDockAlpha = if (isLiquidGlass) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.alpha
+    } else {
+        dockOpacity
+    }
 
     val borderStroke = BorderStroke(
         width = 1.dp,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    )
+    // Тонкий блик по краю стеклянного дока — чтобы панель читалась как стекло,
+    // а не как плоская заливка.
+    val glassRimBrush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.40f),
+            Color.White.copy(alpha = 0.08f),
+            Color.White.copy(alpha = 0.22f)
+        )
     )
 
     Row(
@@ -213,7 +236,7 @@ fun ExpressiveCapsuleDock(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .height(62.dp)
-                .liveDockBackdropBlur(CircleShape)
+                .glassDockBackdrop(CircleShape)
                 .onGloballyPositioned { coords ->
                     dockWidth = coords.size.width.toFloat()
                 }
@@ -400,6 +423,13 @@ fun ExpressiveCapsuleDock(
                         }
                     }
                 }
+                if (isLiquidGlass) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .border(1.dp, glassRimBrush, CircleShape)
+                    )
+                }
             }
         }
 
@@ -417,7 +447,7 @@ fun ExpressiveCapsuleDock(
                 Surface(
                     modifier = Modifier
                         .size(62.dp)
-                        .liveDockBackdropBlur(CircleShape),
+                        .glassDockBackdrop(CircleShape),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = effectiveDockAlpha),
                     shadowElevation = if (dockOpacity >= 0.99f && !isLiquidGlass) 6.dp else 0.dp,
@@ -427,6 +457,10 @@ fun ExpressiveCapsuleDock(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
+                            .then(
+                                if (isLiquidGlass) Modifier.border(1.dp, glassRimBrush, CircleShape)
+                                else Modifier
+                            )
                             .combinedClickable(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -491,9 +525,70 @@ fun <T> ExpressiveLiquidGlassPillSelector(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
+    val useScroll = scrollable && items.size > 3
+    // Если прокрутка выключена, длинные ленты вписываем целиком: уменьшаем
+    // шрифт и боковые отступы, чтобы подписи не обрезались на узком крае.
+    val compactFilled = !useScroll && items.size >= 5
     val itemBounds = remember(items.size) { androidx.compose.runtime.mutableStateMapOf<Int, Pair<Float, Float>>() }
     val selectedIndex = items.indexOf(selectedItem)
     val targetBounds = if (selectedIndex >= 0) itemBounds[selectedIndex] else null
+    val itemRootRects = remember(items.size) { androidx.compose.runtime.mutableStateMapOf<Int, Rect>() }
+    var viewportRect by remember { mutableStateOf(Rect.Zero) }
+
+    // Держим выбранную вкладку в зоне видимости при горизонтальной прокрутке.
+    // Прокручиваем только собственную ленту: bringIntoView() всплывает до
+    // HorizontalPager и при старте/возврате из настроек уводит его на
+    // офскрин-страницу с выбранным чипом.
+    LaunchedEffect(selectedIndex, useScroll, items.size) {
+        if (!useScroll || selectedIndex !in items.indices) return@LaunchedEffect
+        val (rect, viewport) = snapshotFlow { itemRootRects[selectedIndex] to viewportRect }
+            .first { it.first != null && it.second.width > 0f }
+        val itemRect = rect ?: return@LaunchedEffect
+        val delta = when {
+            itemRect.left < viewport.left -> itemRect.left - viewport.left
+            itemRect.right > viewport.right -> itemRect.right - viewport.right
+            else -> 0f
+        }
+        if (delta != 0f) {
+            val target = (scrollState.value + delta).roundToInt().coerceIn(0, scrollState.maxValue)
+            if (target != scrollState.value) scrollState.animateScrollTo(target)
+        }
+    }
+
+    // Раньше все сегменты получали одинаковую ширину, и длинная подпись
+    // выбранного пункта («По региону») переносилась и обрезалась. Считаем
+    // ширину по реальному тексту, оставляя место под галочку/иконку.
+    val labels = items.map(label)
+    val labelStyle = if (compactFilled) {
+        MaterialTheme.typography.labelMedium
+    } else {
+        MaterialTheme.typography.labelLarge
+    }
+    val iconReserveDp = if (showCheckmark || icon != null) 22f else 0f
+    val dotReserveDp = if (showIndicatorDot != null) 12f else 0f
+    val textMeasurer = rememberTextMeasurer()
+    val itemWeights = remember(
+        labels,
+        labelStyle,
+        iconReserveDp,
+        dotReserveDp,
+        selectedIndex,
+        density,
+        textMeasurer
+    ) {
+        labels.mapIndexed { index, text ->
+            val measured = textMeasurer.measure(
+                text = text,
+                style = labelStyle.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1
+            )
+            val textWidthDp = with(density) { measured.size.width.toDp().value }
+            // Галочка занимает место только у выбранного пункта — не резервируем
+            // её ширину у всех вкладок, иначе длинные подписи обрезаются.
+            val selectedReserve = if (index == selectedIndex) iconReserveDp else 0f
+            (textWidthDp + 12f + selectedReserve + dotReserveDp).coerceAtLeast(44f)
+        }
+    }
 
     val pillOffsetPx by animateFloatAsState(
         targetValue = targetBounds?.first ?: 0f,
@@ -522,6 +617,7 @@ fun <T> ExpressiveLiquidGlassPillSelector(
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
+            .onGloballyPositioned { viewportRect = it.boundsInRoot() }
             .clip(CircleShape)
             .background(
                 MaterialTheme.colorScheme.surfaceContainerHigh.copy(
@@ -540,7 +636,6 @@ fun <T> ExpressiveLiquidGlassPillSelector(
                 CircleShape
             )
     ) {
-        val useScroll = scrollable && items.size > 3
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -575,12 +670,15 @@ fun <T> ExpressiveLiquidGlassPillSelector(
                     val hasDot = showIndicatorDot?.invoke(item) == true
 
                     Box(
-                        modifier = (if (useScroll) Modifier else Modifier.weight(1f))
+                        modifier = (if (useScroll) Modifier else Modifier.weight(itemWeights[index]))
                             .height(40.dp)
                             .onGloballyPositioned { coords ->
                                 val next = coords.positionInParent().x to coords.size.width.toFloat()
                                 if (itemBounds[index] != next) {
                                     itemBounds[index] = next
+                                }
+                                if (useScroll) {
+                                    itemRootRects[index] = coords.boundsInRoot()
                                 }
                             }
                             .clip(CircleShape)
@@ -588,7 +686,11 @@ fun <T> ExpressiveLiquidGlassPillSelector(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onItemSelected(item)
                             }
-                            .padding(horizontal = if (useScroll) 14.dp else 6.dp),
+                            .padding(horizontal = when {
+                                useScroll -> 14.dp
+                                compactFilled -> 4.dp
+                                else -> 6.dp
+                            }),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -618,7 +720,7 @@ fun <T> ExpressiveLiquidGlassPillSelector(
                             }
                             Text(
                                 text = label(item),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = labelStyle,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = contentColor,
                                 maxLines = 1,

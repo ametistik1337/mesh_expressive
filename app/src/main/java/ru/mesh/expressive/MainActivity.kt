@@ -18,7 +18,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import ru.mesh.expressive.ui.components.IconButton
 import ru.mesh.expressive.ui.components.cardBackdropBlur
+import ru.mesh.expressive.ui.components.glassDockBackdrop
 import ru.mesh.expressive.ui.components.liveBackdropSource
 import ru.mesh.expressive.ui.components.liveDockBackdropBlur
 import ru.mesh.expressive.ui.components.pullDownTopMenuFromHeader
@@ -80,6 +81,14 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.ProfileNameFormatter
+
+@OptIn(ExperimentalFoundationApi::class)
+private class StartTabPagerState(
+    initialPage: Int,
+    private val pageCountProvider: () -> Int
+) : PagerState(currentPage = initialPage) {
+    override val pageCount: Int get() = pageCountProvider()
+}
 
 class MainActivity : ComponentActivity() {
     private var viewModelRef: MeshMainViewModel? = null
@@ -186,6 +195,7 @@ class MainActivity : ComponentActivity() {
 
             val themeMode by mainViewModel.themeMode.collectAsState()
             val isAmoledDark by mainViewModel.isAmoledDark.collectAsState()
+            val frostedGlassEnabled by mainViewModel.frostedGlassEnabled.collectAsState()
             val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val useDarkTheme = when (themeMode) {
                 "DARK" -> true
@@ -204,20 +214,29 @@ class MainActivity : ComponentActivity() {
             val wallpaperDim by mainViewModel.wallpaperDim.collectAsState()
             val wallpaperBlur by mainViewModel.wallpaperBlur.collectAsState()
             val liquidGlassEnabled by mainViewModel.liquidGlassEnabled.collectAsState()
+            val glassActive = liquidGlassEnabled || frostedGlassEnabled
+            // Frosted Glass затемняет фон только в тёмной теме; светлую не трогаем.
+            val effectiveWallpaperDim = if (frostedGlassEnabled && useDarkTheme) {
+                maxOf(wallpaperDim, 0.45f)
+            } else {
+                wallpaperDim
+            }
             val isTranslucentCards by mainViewModel.isTranslucentCards.collectAsState()
             val cardOpacity by mainViewModel.cardOpacity.collectAsState()
             val appFontId by mainViewModel.appFontId.collectAsState()
             val appFontScale by mainViewModel.appFontScale.collectAsState()
             val appFontWeightDelta by mainViewModel.appFontWeightDelta.collectAsState()
+            val materialColors by mainViewModel.materialColors.collectAsState()
             var rootBoxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
             val blurredWallpaperState = ru.mesh.expressive.ui.components.rememberBlurredWallpaperState(
                 wallpaperPath = wallpaperPath,
-                dimAlpha = wallpaperDim,
+                dimAlpha = effectiveWallpaperDim,
                 blurRadius = wallpaperBlur,
                 isDarkTheme = useDarkTheme,
                 targetWidthPx = rootBoxSize.width,
                 targetHeightPx = rootBoxSize.height,
-                liquidGlass = liquidGlassEnabled
+                liquidGlass = glassActive,
+                frostedGlass = frostedGlassEnabled
             )
             val liveBackdropBlurState = ru.mesh.expressive.ui.components.rememberLiveBackdropBlurState(wallpaperBlur)
 
@@ -232,7 +251,8 @@ class MainActivity : ComponentActivity() {
                     translucentCards = isTranslucentCards,
                     cardAlpha = cardOpacity,
                     hasWallpaper = !wallpaperPath.isNullOrBlank(),
-                    liquidGlass = liquidGlassEnabled,
+                    liquidGlass = glassActive,
+                    frostedGlass = frostedGlassEnabled,
                     fontId = appFontId,
                     fontScale = appFontScale,
                     fontWeightDelta = appFontWeightDelta
@@ -243,7 +263,8 @@ class MainActivity : ComponentActivity() {
                         ru.mesh.expressive.ui.components.LocalBlurredWallpaper provides blurredWallpaperState,
                         ru.mesh.expressive.ui.components.LocalLiveBackdropBlur provides liveBackdropBlurState,
                         ru.mesh.expressive.ui.components.LocalPrivacyMode provides privacyMode,
-                        ru.mesh.expressive.ui.components.LocalOpenPrivacyModeSheet provides { showPrivacyModeSheet = true }
+                        ru.mesh.expressive.ui.components.LocalOpenPrivacyModeSheet provides { showPrivacyModeSheet = true },
+                        LocalMaterialColors provides materialColors
                     ) {
                         Surface(
                             modifier = Modifier.fillMaxSize(),
@@ -257,19 +278,23 @@ class MainActivity : ComponentActivity() {
                                 if (!wallpaperPath.isNullOrBlank()) {
                                     ru.mesh.expressive.ui.components.WallpaperBackground(
                                         wallpaperPath = wallpaperPath,
-                                        dimAlpha = wallpaperDim,
+                                        dimAlpha = effectiveWallpaperDim,
                                         blurRadius = wallpaperBlur,
                                         isDarkTheme = useDarkTheme
                                     )
                                 }
-                                MeshMainApp(
-                                    viewModel = mainViewModel,
-                                    isMonetEnabled = isMonetEnabled,
-                                    onToggleMonet = {
-                                        isMonetEnabled = it
-                                        sessionManager.isMonetEnabled = it
-                                    }
-                                )
+                                ru.mesh.expressive.ui.components.AppLockHost(
+                                    viewModel = mainViewModel
+                                ) {
+                                    MeshMainApp(
+                                        viewModel = mainViewModel,
+                                        isMonetEnabled = isMonetEnabled,
+                                        onToggleMonet = {
+                                            isMonetEnabled = it
+                                            sessionManager.isMonetEnabled = it
+                                        }
+                                    )
+                                }
                                 ru.mesh.expressive.ui.components.PrivacyModeBottomSheet(
                                     visible = showPrivacyModeSheet,
                                     config = privacyMode,
@@ -364,16 +389,21 @@ fun MeshMainApp(
     var searchQuery by remember { mutableStateOf("") }
 
     val initialDockIndex = remember(dockTabs) {
-        val savedTabStr = viewModel.sessionManager.startTab
-        val savedTab = try { MainTab.valueOf(savedTabStr) } catch (_: Exception) { MainTab.DASHBOARD }
-        val idx = dockTabs.indexOf(savedTab)
-        if (idx >= 0) idx else 0
+        val currentIndex = dockTabs.indexOf(viewModel.currentTab.value)
+        val result = if (currentIndex >= 0) currentIndex else {
+            val savedTab = try { MainTab.valueOf(viewModel.sessionManager.startTab) } catch (_: Exception) { MainTab.DASHBOARD }
+            dockTabs.indexOf(savedTab).takeIf { it >= 0 } ?: 0
+        }
+        result
     }.coerceIn(0, (dockTabs.size - 1).coerceAtLeast(0))
-    val pagerState = rememberPagerState(
-        initialPage = initialDockIndex,
-        pageCount = { dockTabs.size }
-    )
-
+    // rememberPagerState восстанавливал последнюю страницу из состояния Activity,
+    // и после холодного старта она перетирала «Стартовый экран». Создаём состояние
+    // сами: стартуем с текущей вкладки ViewModel (она переживает поворот экрана,
+    // но не восстанавливается после смерти процесса).
+    val dockTabsState = rememberUpdatedState(dockTabs)
+    val pagerState = remember {
+        StartTabPagerState(initialDockIndex) { dockTabsState.value.size }
+    }
     androidx.activity.compose.BackHandler(enabled = isSearchOpen) {
         isSearchOpen = false
         searchQuery = ""
@@ -467,7 +497,7 @@ fun MeshMainApp(
     }
 
     // Real-time zero-lag sync when user swipes between tabs
-    LaunchedEffect(pagerState) {
+    LaunchedEffect(pagerState, dockTabs) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
             if (!isDockClickAnimating && !isBackCompleting && page in dockTabs.indices) {
                 val targetTab = dockTabs[page]
@@ -2387,8 +2417,15 @@ fun ExpressiveFloatingDock(
                         animationSpec = dpSpring,
                         label = "dockEndRadius_$index"
                     )
-                    val isLiquidGlassSegment = ru.mesh.expressive.ui.components.LocalBlurredWallpaper.current.liquidGlass
-                    val segmentEffectiveAlpha = if (isLiquidGlassSegment) (dockOpacity * 0.20f).coerceIn(0.08f, 0.24f) else dockOpacity
+                    val wpGlassState = ru.mesh.expressive.ui.components.LocalBlurredWallpaper.current
+                    val isLiquidGlassSegment = wpGlassState.liquidGlass
+                    // Сегменты в стекле такие же, как стеклянные карточки:
+                    // альфа берётся из темы, без отдельных коэффициентов.
+                    val segmentEffectiveAlpha = if (isLiquidGlassSegment) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.alpha
+                    } else {
+                        dockOpacity
+                    }
                     val containerColor by animateColorAsState(
                         targetValue = when {
                             isSelected && isLiquidGlassSegment -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
@@ -2437,11 +2474,8 @@ fun ExpressiveFloatingDock(
                                 scaleX = activeScale
                                 scaleY = activeScale
                             }
-                            .then(
-                                if (!isSelected || isLiquidGlassSegment) Modifier.liveDockBackdropBlur(segmentShape)
-                                else Modifier
-                            )
                             .clip(segmentShape)
+                            .glassDockBackdrop(segmentShape)
                             .clickable { onTabSelected(tab) },
                         shape = segmentShape,
                         color = containerColor,
