@@ -21,6 +21,7 @@ class SessionManager(context: Context) {
         private const val PLAIN_PREFS_NAME = "mesh_expressive_prefs"
         private const val SECURE_PREFS_NAME = "mesh_expressive_secure_prefs"
         private const val MIGRATED_KEY = "_migrated_from_plain_prefs"
+        val DEFAULT_HOMEWORK_TABS = listOf("На сегодня", "На завтра", "Все", "Прошлые", "Активные", "с ЦДЗ")
 
         @Volatile
         private var cachedPrefs: SharedPreferences? = null
@@ -519,6 +520,33 @@ class SessionManager(context: Context) {
     var startTab: String
         get() = prefs.getString("start_tab", "DASHBOARD") ?: "DASHBOARD"
         set(value) = prefs.edit().putString("start_tab", value).apply()
+
+    var homeworkTabsOrder: List<String>
+        get() {
+            val raw = prefs.getString("homework_tabs_order", "") ?: ""
+            val parsed = raw.split("|").map { it.trim() }.filter { it in DEFAULT_HOMEWORK_TABS }.distinct()
+            val missing = DEFAULT_HOMEWORK_TABS.filterNot { it in parsed }
+            return if (parsed.isEmpty()) DEFAULT_HOMEWORK_TABS else parsed + missing
+        }
+        set(value) {
+            val cleaned = value.filter { it in DEFAULT_HOMEWORK_TABS }.distinct()
+            val missing = DEFAULT_HOMEWORK_TABS.filterNot { it in cleaned }
+            prefs.edit().putString("homework_tabs_order", (cleaned + missing).joinToString("|")).apply()
+        }
+
+    var homeworkDefaultTab: String
+        get() {
+            val saved = prefs.getString("homework_default_tab", "На завтра") ?: "На завтра"
+            return if (saved in DEFAULT_HOMEWORK_TABS) saved else "На завтра"
+        }
+        set(value) {
+            val normalized = if (value in DEFAULT_HOMEWORK_TABS) value else "На завтра"
+            prefs.edit().putString("homework_default_tab", normalized).apply()
+        }
+
+    var customDisplayName: String
+        get() = prefs.getString("custom_display_name", "") ?: ""
+        set(value) = prefs.edit().putString("custom_display_name", value.trim()).apply()
 
     var hapticFeedbackEnabled: Boolean
         get() = prefs.getBoolean("haptic_feedback_enabled", true)

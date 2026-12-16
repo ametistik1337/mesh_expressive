@@ -143,6 +143,17 @@ class MeshMainViewModel(
     private val _startTab = MutableStateFlow(sessionManager.startTab)
     val startTab: StateFlow<String> = _startTab.asStateFlow()
 
+    private val _homeworkTabsOrder = MutableStateFlow(sessionManager.homeworkTabsOrder)
+    val homeworkTabsOrder: StateFlow<List<String>> = _homeworkTabsOrder.asStateFlow()
+
+    private val _homeworkDefaultTab = MutableStateFlow(sessionManager.homeworkDefaultTab)
+    val homeworkDefaultTab: StateFlow<String> = _homeworkDefaultTab.asStateFlow()
+
+    private val _customDisplayName = MutableStateFlow(sessionManager.customDisplayName).also {
+        ru.mesh.expressive.util.ProfileNameFormatter.customDisplayNameOverride = it.value
+    }
+    val customDisplayName: StateFlow<String> = _customDisplayName.asStateFlow()
+
     private val _hapticFeedbackEnabled = MutableStateFlow(sessionManager.hapticFeedbackEnabled)
     val hapticFeedbackEnabled: StateFlow<Boolean> = _hapticFeedbackEnabled.asStateFlow()
 
@@ -1688,6 +1699,36 @@ class MeshMainViewModel(
     fun setStartTab(tabName: String) {
         sessionManager.startTab = tabName
         _startTab.value = tabName
+    }
+
+    fun setHomeworkTabsOrder(order: List<String>) {
+        sessionManager.homeworkTabsOrder = order
+        _homeworkTabsOrder.value = sessionManager.homeworkTabsOrder
+    }
+
+    fun moveHomeworkTab(index: Int, delta: Int) {
+        val current = _homeworkTabsOrder.value.toMutableList()
+        val target = index + delta
+        if (index !in current.indices || target !in current.indices) return
+        val item = current.removeAt(index)
+        current.add(target, item)
+        setHomeworkTabsOrder(current)
+    }
+
+    fun resetHomeworkTabsOrder() {
+        setHomeworkTabsOrder(SessionManager.DEFAULT_HOMEWORK_TABS)
+    }
+
+    fun setHomeworkDefaultTab(tab: String) {
+        sessionManager.homeworkDefaultTab = tab
+        _homeworkDefaultTab.value = sessionManager.homeworkDefaultTab
+    }
+
+    fun setCustomDisplayName(name: String) {
+        val trimmed = name.trim()
+        sessionManager.customDisplayName = trimmed
+        ru.mesh.expressive.util.ProfileNameFormatter.customDisplayNameOverride = trimmed
+        _customDisplayName.value = trimmed
     }
 
     fun toggleHapticFeedback(enabled: Boolean) {
