@@ -20,3 +20,4 @@ promo_*/
 *.keystore
 *.jks
 keystore.properties
+docs/bug_screenshots/
