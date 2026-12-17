@@ -170,7 +170,9 @@ class CdzSolveViewModel(
         val loginCookies = CookieJarStore.webLoginCookies(
             token = sessionManager.authToken,
             isCollege = isCollege,
-            studentPersonId = sessionManager.personId.takeIf { it > 0L }?.toString(),
+            studentPersonId = sessionManager.cachedProfile?.contingentGuid
+                ?.takeIf { it.isNotBlank() }
+                ?: sessionManager.personId.takeIf { it > 0L }?.toString(),
         )
         val savedCookies = CookieJarStore.parseAuthCookies(sessionManager.authCookies)
         val domains = linkedSetOf(

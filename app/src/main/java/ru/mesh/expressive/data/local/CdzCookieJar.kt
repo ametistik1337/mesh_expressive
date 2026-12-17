@@ -20,6 +20,5 @@ object CdzCookieJar {
     }
 
     fun hasSessionCookies(jar: Map<String, String>): Boolean =
-        !jar["Session-Id-External"].isNullOrBlank() &&
-            !jar["Session-Eom-Profile"].isNullOrBlank()
+        !jar["Session-Id-External"].isNullOrBlank()
 }

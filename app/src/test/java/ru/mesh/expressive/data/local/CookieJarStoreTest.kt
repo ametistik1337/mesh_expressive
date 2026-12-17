@@ -92,4 +92,11 @@ class CookieJarStoreTest {
     fun `hasQrCookieSession ignores empty jar`() {
         assertFalse(CookieJarStore.hasQrCookieSession(emptyMap()))
     }
+
+    @Test
+    fun `hasSessionCookies accepts Session-Id-External without Session-Eom-Profile`() {
+        assertTrue(CdzCookieJar.hasSessionCookies(mapOf("Session-Id-External" to "ext-123")))
+        assertFalse(CdzCookieJar.hasSessionCookies(mapOf("Session-Eom-Profile" to "prof-1")))
+        assertFalse(CdzCookieJar.hasSessionCookies(emptyMap()))
+    }
 }

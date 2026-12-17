@@ -31,6 +31,26 @@ class CdzSessionBootstrapTest {
     }
 
     @Test
+    fun `authorizeUrl normalizes moscow college 7701 to sudir and rgn 77`() {
+        val url = CdzSessionBootstrap.authorizeUrl(
+            state = "abc123",
+            schoolBaseUrl = "https://school.mos.ru",
+            rgn = "7701",
+        )
+        assertTrue(url.startsWith("https://school.mos.ru/v1/oauth/sudir/authorize?"))
+        assertTrue(url.contains("rgn%3D77"))
+        assertFalse(url.contains("7701"))
+
+        val entry = CdzSessionBootstrap.libraryOAuthEntryUrl(rgn = "7701", role = "2:32")
+        assertTrue(entry.contains("rgn=77"))
+        assertFalse(entry.contains("7701"))
+
+        val callback = CdzSessionBootstrap.callbackUrl(state = "s", code = "c", rgn = "7701")
+        assertTrue(callback.contains("rgn=77"))
+        assertFalse(callback.contains("7701"))
+    }
+
+    @Test
     fun `libraryOAuthEntryUrl encodes role and region`() {
         val url = CdzSessionBootstrap.libraryOAuthEntryUrl(rgn = "50", role = "2:1")
         assertTrue(url.startsWith("https://uchebnik.mos.ru/authenticate?"))

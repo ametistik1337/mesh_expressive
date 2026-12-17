@@ -29,6 +29,12 @@ object CdzSessionBootstrap {
         "email phone profile oic_given_name oic_family_name oic_middle_name oic_birthdate"
     private const val ROLE = "student"
     private const val RGN = "77"
+    private const val RGN_COLLEGE = "7701"
+
+    internal fun normalizeLibraryRgn(rgn: String): String {
+        val trimmed = rgn.trim()
+        return if (trimmed.isBlank() || trimmed == RGN_COLLEGE) RGN else trimmed
+    }
 
     internal data class Result(val token: String?, val cookies: Map<String, String>)
 
@@ -37,7 +43,7 @@ object CdzSessionBootstrap {
         role: String = "2:1",
         backUrl: String = "/exam/"
     ): String {
-        val regionCode = rgn.ifBlank { RGN }
+        val regionCode = normalizeLibraryRgn(rgn)
         val normalizedRole = role.ifBlank { "2:1" }
         return "$BASE/authenticate?" + query(
             "backurl" to backUrl.ifBlank { "/exam/" },
@@ -53,7 +59,7 @@ object CdzSessionBootstrap {
         role: String = ROLE
     ): String {
         val school = schoolBaseUrl.trimEnd('/').ifBlank { SCHOOL }
-        val regionCode = rgn.ifBlank { RGN }
+        val regionCode = normalizeLibraryRgn(rgn)
         val isMoscow = regionCode == RGN &&
             runCatching { URI(school).host.orEmpty() }
                 .getOrDefault("")
@@ -85,7 +91,7 @@ object CdzSessionBootstrap {
         return "$BASE$path?" + query(
             "state" to state,
             "code" to code,
-            "rgn" to rgn.ifBlank { RGN },
+            "rgn" to normalizeLibraryRgn(rgn),
             "aupd_current_role" to role.ifBlank { ROLE }
         )
     }
@@ -129,8 +135,9 @@ object CdzSessionBootstrap {
         rgn: String = RGN
     ): Result? = withContext(Dispatchers.IO) {
         if (cookies.isEmpty()) return@withContext null
+        val normalizedRgn = normalizeLibraryRgn(rgn)
         val state = UUID.randomUUID().toString().replace("-", "")
-        var current = authorizeUrl(state, schoolBaseUrl = schoolBaseUrl, rgn = rgn)
+        var current = authorizeUrl(state, schoolBaseUrl = schoolBaseUrl, rgn = normalizedRgn)
         var code: String? = null
         var callbackState: String? = null
 
@@ -154,14 +161,14 @@ object CdzSessionBootstrap {
 
         var callback = get(
             client,
-            callbackUrl(freshState, freshCode, rgn = rgn, v2 = true),
+            callbackUrl(freshState, freshCode, rgn = normalizedRgn, v2 = true),
             cookies,
             "application/json, text/plain, */*"
         )
         if (callback.status == 404 || callback.status == 405) {
             callback = get(
                 client,
-                callbackUrl(freshState, freshCode, rgn = rgn, v2 = false),
+                callbackUrl(freshState, freshCode, rgn = normalizedRgn, v2 = false),
                 cookies,
                 "application/json, text/plain, */*"
             )

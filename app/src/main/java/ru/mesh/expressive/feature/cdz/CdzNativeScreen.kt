@@ -1937,6 +1937,8 @@ private fun CdzEomAuthDialog(
     var progress by remember { mutableIntStateOf(0) }
     var completed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var currentPageUrl by remember { mutableStateOf(entryUrl) }
+    var sessionRefreshRequested by remember { mutableStateOf(false) }
 
     fun checkEomSessionReady(): Boolean {
         if (completed) return true
@@ -1950,10 +1952,58 @@ private fun CdzEomAuthDialog(
         return true
     }
 
+    fun probeWebViewSession(view: WebView?) {
+        val wv = view ?: return
+        if (completed || checkEomSessionReady()) return
+        val url = wv.url ?: currentPageUrl
+        if (!url.startsWith(CdzSolveClient.BASE, ignoreCase = true) ||
+            url.contains("/authenticate", ignoreCase = true)
+        ) {
+            return
+        }
+        val shouldRefresh = !sessionRefreshRequested
+        if (shouldRefresh) {
+            sessionRefreshRequested = true
+        }
+        val script = if (shouldRefresh) {
+            """
+            (function() {
+                try {
+                    fetch('/acl/api/session/v2/refresh', { method: 'POST', credentials: 'include' })
+                        .then(function() { return true; })
+                        .catch(function() { return false; });
+                    return !!window.sessionStorage.getItem('__auth_token');
+                } catch (e) { return false; }
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function() {
+                try { return !!window.sessionStorage.getItem('__auth_token'); }
+                catch (e) { return false; }
+            })();
+            """.trimIndent()
+        }
+        runCatching {
+            wv.evaluateJavascript(script) { result ->
+                if (!completed) {
+                    checkEomSessionReady()
+                    if (result == "true" && !completed) {
+                        // Если SPA держит токен в sessionStorage, но cookie ещё не успела сброситься
+                        CookieManager.getInstance().flush()
+                        checkEomSessionReady()
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         while (!completed) {
             delay(500L)
-            checkEomSessionReady()
+            if (!checkEomSessionReady()) {
+                probeWebViewSession(webViewRef)
+            }
         }
     }
 
@@ -2059,7 +2109,10 @@ private fun CdzEomAuthDialog(
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
-                                    checkEomSessionReady()
+                                    if (!url.isNullOrBlank()) currentPageUrl = url
+                                    if (!checkEomSessionReady()) {
+                                        probeWebViewSession(view)
+                                    }
                                 }
                             }
                             loadUrl(entryUrl)
