@@ -1,10 +1,16 @@
 package ru.mesh.expressive.data.repository
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.Response
 
 class CdzSolveUrlResolutionTest {
 
@@ -85,5 +91,99 @@ class CdzSolveUrlResolutionTest {
             "https://uchebnik.mos.ru/exam/challenge/100?context=newCtx&registration=reg1",
             merged
         )
+    }
+
+    @Test
+    fun `decodeQueryParam handles single and double URL encoding for actor`() {
+        val rawDoubleEncoded = "%257B%2522objectType%2522%253A%2522Agent%2522%257D"
+        assertEquals("{\"objectType\":\"Agent\"}", CdzSolveClient.decodeQueryParam(rawDoubleEncoded))
+
+        val url = "https://uchebnik.mos.ru/exam/challenge/100?actor=$rawDoubleEncoded&registration=r1"
+        assertEquals("{\"objectType\":\"Agent\"}", CdzSolveClient.queryParamFromUrl(url, "actor"))
+    }
+
+    @Test
+    fun `extractNativeTargetFromBody extracts cms launch url from launcher html`() {
+        val html = """
+            <div id="activity-launch" data-activity-url="/cms/materials/3f7a8cc9-8b4f-764e-e18f-136c843461ee/launch?context=jwt1"></div>
+        """.trimIndent()
+        val extracted = CdzSolveClient.extractNativeTargetFromBody(
+            html,
+            "https://school.mos.ru/api/launcher/v1/launch"
+        )
+        assertEquals(
+            "https://school.mos.ru/cms/materials/3f7a8cc9-8b4f-764e-e18f-136c843461ee/launch?context=jwt1",
+            extracted
+        )
+    }
+
+    @Test
+    fun `buildStartAttemptLrsJson uses clean exam paths and decodes actor`() {
+        val url = "https://uchebnik.mos.ru/exam/challenge/42" +
+            "?actor=%257B%2522objectType%2522%253A%2522Agent%2522%257D" +
+            "&activityId=https%3A%2F%2Fuchebnik.mos.ru%2Fexam%2Fchallenge%2F42" +
+            "&registration=reg-1" +
+            "&context=ctx-jwt"
+        val json = CdzSolveClient.buildStartAttemptLrsJson(
+            pageUrl = url,
+            challenge = "42",
+            regionCode = 77,
+            fallbackPersonId = 12345L
+        )
+        assertNotNull(json)
+        assertEquals("{\"objectType\":\"Agent\"}", json!!.get("actorParam").asString)
+        assertEquals("reg-1", json.get("registrationParam").asString)
+        assertEquals("https://uchebnik.mos.ru/exam/challenge/42/attempt/{attemptId}", json.get("resultOverviewUrl").asString)
+        assertEquals("https://uchebnik.mos.ru/exam/challenge/42/context/{assignmentContextId}/attempt/{attemptId}", json.get("resultManagementUrl").asString)
+        assertFalse(json.get("contextCorrupted").asBoolean)
+    }
+
+    @Test
+    fun `executeStartAttemptWithFallback falls back to empty body on HTTP 422 when allowed`() = runBlocking {
+        val lrsBody = """{"context":"stale"}""".toRequestBody("application/json".toMediaType())
+        val emptyBody = "".toRequestBody(null)
+        val contentTypes = mutableListOf<String?>()
+
+        val result = CdzSolveClient.executeStartAttemptWithFallback(
+            lrsBody = lrsBody,
+            emptyBody = emptyBody,
+            allowEmptyFallback = true,
+        ) { _, contentType ->
+            contentTypes += contentType
+            if (contentTypes.size == 1) {
+                Response.error(
+                    422,
+                    """{"status":422,"message":"Ссылка по которой вы перешли недействительна"}"""
+                        .toResponseBody("application/json".toMediaType())
+                )
+            } else {
+                Response.success(
+                    """{"challenge_attempt_id":777}"""
+                        .toResponseBody("application/json".toMediaType())
+                )
+            }
+        }
+
+        assertEquals(listOf("application/json", null), contentTypes)
+        assertEquals(777L, result.get("challenge_attempt_id").asLong)
+    }
+
+    @Test(expected = CdzInvalidLaunchLinkException::class)
+    fun `executeStartAttemptWithFallback throws CdzInvalidLaunchLinkException before fallback when refreshable`() {
+        runBlocking {
+            val lrsBody = """{"context":"stale"}""".toRequestBody("application/json".toMediaType())
+            val emptyBody = "".toRequestBody(null)
+            CdzSolveClient.executeStartAttemptWithFallback(
+                lrsBody = lrsBody,
+                emptyBody = emptyBody,
+                allowEmptyFallback = false,
+            ) { _, _ ->
+                Response.error(
+                    422,
+                    """{"status":422,"message":"Ссылка по которой вы перешли, недействительна"}"""
+                        .toResponseBody("application/json".toMediaType())
+                )
+            }
+        }
     }
 }

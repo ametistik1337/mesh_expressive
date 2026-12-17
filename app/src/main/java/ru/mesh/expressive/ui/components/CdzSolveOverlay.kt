@@ -60,6 +60,7 @@ fun CdzSolveOverlay(viewModel: MeshMainViewModel) {
             app = application,
             sessionManager = viewModel.sessionManager,
             url = current.url,
+            refreshLaunchUrl = { viewModel.refreshActiveTestLaunchUrl() },
         ),
     )
 

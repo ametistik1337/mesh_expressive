@@ -3472,6 +3472,27 @@ class MeshMainViewModel(
         }
     }
 
+    suspend fun refreshActiveTestLaunchUrl(): String? {
+        val raw = lastTestRawUrl?.takeIf { it.isNotBlank() } ?: return null
+        val resolvedUrl = runCatching {
+            repository.resolveTestLaunchUrl(
+                rawUrl = raw,
+                homeworkEntryId = lastTestHomeworkEntryId,
+                materialUuid = lastTestMaterialUuid,
+                lessonId = lastTestLessonId,
+            )
+        }.getOrDefault(raw)
+        val effectiveUrl = resolvedUrl.ifBlank { raw }
+        val nativeTargetUrl = ru.mesh.expressive.data.repository.CdzSolveClient.resolveNativeTargetUrl(
+            context = ru.mesh.expressive.MeshApplication.appContext,
+            sessionManager = sessionManager,
+            startUrl = effectiveUrl
+        )
+        return nativeTargetUrl
+            ?: ru.mesh.expressive.data.repository.CdzSolveClient.derivePageUrl(effectiveUrl)
+            ?: effectiveUrl
+    }
+
     /**
      * «Облако знаний» открывается сразу в WebView, без нативного решателя:
      * у expressive нет поддержки его SCORM/CourseML-плеера.

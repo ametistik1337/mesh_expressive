@@ -26,6 +26,7 @@ import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.repository.CdzEomAuthRequiredException
 import ru.mesh.expressive.data.repository.CdzFizikonClient
+import ru.mesh.expressive.data.repository.CdzInvalidLaunchLinkException
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.data.repository.CdzSolveException
 import ru.mesh.expressive.util.DownloadResult
@@ -56,7 +57,10 @@ class CdzSolveViewModel(
     private val app: Application,
     private val sessionManager: SessionManager,
     private val startUrl: String,
+    private val refreshLaunchUrl: (suspend () -> String?)? = null,
 ) : ViewModel() {
+
+    private var activeStartUrl: String = startUrl
 
     var phase by mutableStateOf(CdzPhase.Loading)
         private set
@@ -201,16 +205,24 @@ class CdzSolveViewModel(
     }
 
     fun openChallenge() {
+        val shouldRefreshLink = error != null && refreshLaunchUrl != null
         phase = CdzPhase.Loading
         error = null
         requiresEomAuth = false
         viewModelScope.launch {
             busy = true
             try {
-                val derivedPage = CdzSolveClient.derivePageUrl(startUrl)
-                val derivedChallenge = CdzSolveClient.challengeOf(startUrl)
+                if (shouldRefreshLink) {
+                    val refreshed = runCatching { refreshLaunchUrl?.invoke() }.getOrNull()
+                    if (!refreshed.isNullOrBlank()) {
+                        activeStartUrl = refreshed
+                    }
+                }
+                val currentStartUrl = activeStartUrl
+                val derivedPage = CdzSolveClient.derivePageUrl(currentStartUrl)
+                val derivedChallenge = CdzSolveClient.challengeOf(currentStartUrl)
                     ?: derivedPage?.let { CdzSolveClient.challengeOf(it) }
-                val fizikonTarget = derivedPage ?: startUrl
+                val fizikonTarget = derivedPage ?: currentStartUrl
                 if (derivedChallenge == null && CdzFizikonClient.isFizikonUrl(fizikonTarget)) {
                     val fiz = CdzFizikonClient.open(app, sessionManager, fizikonTarget)
                     fizikonClient = fiz
@@ -223,7 +235,7 @@ class CdzSolveViewModel(
                     phase = CdzPhase.Game
                     return@launch
                 }
-                val created = CdzSolveClient.create(app, sessionManager, startUrl)
+                val created = CdzSolveClient.create(app, sessionManager, currentStartUrl)
                 val id = CdzSolveClient.challengeOf(created.pageUrl)
                     ?: throw CdzSolveException("В ссылке запуска нет задания ЦДЗ.")
                 fizikonClient = null
@@ -307,7 +319,34 @@ class CdzSolveViewModel(
         viewModelScope.launch {
             busy = true
             try {
-                val attempt = JSONObject(api.startAttempt(challenge).toString())
+                val rawAttempt = if (refreshLaunchUrl != null) {
+                    try {
+                        api.startAttempt(challenge, allowEmptyFallback = false)
+                    } catch (linkErr: CdzInvalidLaunchLinkException) {
+                        val freshUrl = runCatching { refreshLaunchUrl.invoke() }.getOrNull()
+                        val freshClient = freshUrl
+                            ?.takeIf { CdzSolveClient.challengeOf(it) != null }
+                            ?.let { url ->
+                                runCatching {
+                                    CdzSolveClient.create(app, sessionManager, url).also {
+                                        it.ensureSession()
+                                    }
+                                }.getOrNull()
+                            }
+                        if (freshClient != null) {
+                            val freshId = CdzSolveClient.challengeOf(freshClient.pageUrl) ?: challenge
+                            activeStartUrl = freshUrl
+                            client = freshClient
+                            challenge = freshId
+                            freshClient.startAttempt(freshId, allowEmptyFallback = true)
+                        } else {
+                            api.startAttempt(challenge, allowEmptyFallback = true)
+                        }
+                    }
+                } else {
+                    api.startAttempt(challenge, allowEmptyFallback = true)
+                }
+                val attempt = JSONObject(rawAttempt.toString())
                 attemptId = attempt.optLong("challenge_attempt_id")
                 attemptStartedAt = attempt.optString("challenge_attempt_started_at")
                 val parsed = parseTasks(attempt)
@@ -865,11 +904,12 @@ class CdzSolveViewModel(
         private val app: Application,
         private val sessionManager: SessionManager,
         private val url: String,
+        private val refreshLaunchUrl: (suspend () -> String?)? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(CdzSolveViewModel::class.java))
-            return CdzSolveViewModel(app, sessionManager, url) as T
+            return CdzSolveViewModel(app, sessionManager, url, refreshLaunchUrl) as T
         }
     }
 }
