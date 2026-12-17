@@ -917,7 +917,11 @@ class MeshMainViewModel(
             res.onSuccess { token ->
                 val safeToken = token?.takeIf { it.isNotBlank() }
                 if (safeToken != null) {
-                    sessionManager.clearSessionIdentity(clearProfileId = true)
+                    val oauthProfileId = sessionManager.profileId.takeIf { it.isNotBlank() }
+                    sessionManager.clearSessionIdentity(clearProfileId = oauthProfileId == null)
+                    if (oauthProfileId != null) {
+                        sessionManager.profileId = oauthProfileId
+                    }
                     setCookieSessionLogin(false)
                     saveAuthToken(safeToken)
                     onSuccess()
@@ -943,45 +947,6 @@ class MeshMainViewModel(
         saveAuthToken(token)
     }
 
-    private fun isNetworkException(err: Throwable?): Boolean {
-        var cur: Throwable? = err
-        while (cur != null) {
-            if (cur is java.io.IOException) return true
-            cur = cur.cause
-        }
-        return false
-    }
-
-    private fun tryCookieRefreshOrFail(networkError: Boolean = false, forceFailOnUnauth: Boolean = false) {
-        val raw = sessionManager.authCookies
-        if (raw.isNullOrBlank()) {
-            if (networkError || (!forceFailOnUnauth && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))) {
-                _isTokenRefreshing.value = false
-                repository.loadCachedData()
-            } else {
-                onTokenRefreshFailed()
-            }
-            return
-        }
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val jar = CookieRefresh.parseJar(raw)
-                    CookieRefresh.refresh(jar)
-                }.getOrNull()
-            }
-            if (result != null) {
-                sessionManager.authCookies = CookieRefresh.jarToJson(result.jar)
-                onTokenRefreshSuccess(result.token)
-            } else if (networkError || (!forceFailOnUnauth && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))) {
-                _isTokenRefreshing.value = false
-                repository.loadCachedData()
-            } else {
-                onTokenRefreshFailed()
-            }
-        }
-    }
-
     private val _isTokenRefreshing = MutableStateFlow(false)
     val isTokenRefreshing: StateFlow<Boolean> = _isTokenRefreshing.asStateFlow()
 
@@ -1001,24 +966,39 @@ class MeshMainViewModel(
         _isTokenRefreshing.value = true
         _isTokenRefreshOverlayDismissed.value = false
         viewModelScope.launch {
-            val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.refreshSession(forceEsiaRefresh = true)
+            val outcome = withContext(Dispatchers.IO) {
+                repository.refreshTokenWithOutcome(force = !fromUnauthorizedEvent)
+            }
+            val safeToken = outcome.newToken?.takeIf { it.isNotBlank() }
+            if (safeToken != null) {
+                onTokenRefreshSuccess(safeToken)
+            } else if (outcome.networkError || (!fromUnauthorizedEvent && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))) {
+                _isTokenRefreshing.value = false
+                repository.loadCachedData()
             } else {
-                oauthManager.refreshTokens()
+                onTokenRefreshFailed()
             }
-            res.onSuccess { newToken ->
-                val safeToken = newToken?.takeIf { it.isNotBlank() }
-                if (safeToken != null) {
-                    onTokenRefreshSuccess(safeToken)
-                } else {
-                    tryCookieRefreshOrFail(forceFailOnUnauth = fromUnauthorizedEvent)
-                }
-            }.onFailure { err ->
-                tryCookieRefreshOrFail(
-                    networkError = isNetworkException(err),
-                    forceFailOnUnauth = fromUnauthorizedEvent
-                )
+        }
+    }
+
+    /**
+     * Вызывается при возврате приложения на передний план:
+     * если токен уже подошёл к окну обновления (<= 3 мин до exp по официальному клиенту),
+     * запускает тихое обновление без ожидания 401 от сервера.
+     */
+    fun onAppForegrounded() {
+        if (!sessionManager.isLoggedIn) return
+        val region = selectedRegion.value
+        if (region.isGosuslugiProvider) {
+            val epguToken = sessionManager.epguAccessToken
+            if (!epguToken.isNullOrBlank() && ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(epguToken)) {
+                refreshData(force = false)
             }
+            return
+        }
+        val token = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+        if (token.isNotBlank() && ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(token)) {
+            refreshData(force = false)
         }
     }
 
@@ -1062,6 +1042,14 @@ class MeshMainViewModel(
     init {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             ru.mesh.expressive.ui.theme.prewarmPresetSchemes()
+        }
+        viewModelScope.launch {
+            repository.tokenRefreshedEvent.collect {
+                lastAutoRefreshSuccessMs = System.currentTimeMillis()
+                consecutivePostRefresh401Count = 0
+                _isTokenRefreshing.value = false
+                _showReAuthDialog.value = false
+            }
         }
         viewModelScope.launch {
             repository.unauthorizedEvent.collect {
@@ -2594,7 +2582,11 @@ class MeshMainViewModel(
 
     fun saveAuthToken(token: String) {
         if (sessionManager.authToken != token) {
-            sessionManager.clearSessionIdentity(clearProfileId = true)
+            val preservedProfileId = sessionManager.profileId.takeIf { it.isNotBlank() }
+            sessionManager.clearSessionIdentity(clearProfileId = preservedProfileId == null)
+            if (preservedProfileId != null) {
+                sessionManager.profileId = preservedProfileId
+            }
         }
         sessionManager.authToken = token
         _currentTab.value = resolveStartTab()

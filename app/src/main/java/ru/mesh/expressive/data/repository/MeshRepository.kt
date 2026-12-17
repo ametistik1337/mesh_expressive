@@ -994,40 +994,142 @@ class MeshRepository(val sessionManager: SessionManager) {
     internal val _unauthorizedEvent = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val unauthorizedEvent: kotlinx.coroutines.flow.SharedFlow<Unit> = _unauthorizedEvent.asSharedFlow()
 
+    internal val _tokenRefreshedEvent = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val tokenRefreshedEvent: kotlinx.coroutines.flow.SharedFlow<String> = _tokenRefreshedEvent.asSharedFlow()
+
     @Volatile
     private var lastUnauthorizedNotifyMs: Long = 0L
 
     private val syncRefreshMutex = kotlinx.coroutines.sync.Mutex()
 
-    internal suspend fun refreshAuthTokenSynchronously(): String? =
-        syncRefreshMutex.withLock {
-            val prevToken = sessionManager.authToken
-            val refreshedByOAuth = runCatching {
-                ru.mesh.expressive.data.remote.OAuthManager(sessionManager).refreshTokens().getOrNull()
-            }.getOrNull()?.takeIf { it.isNotBlank() }
-            if (refreshedByOAuth != null) {
-                sessionManager.authToken = refreshedByOAuth
-                return@withLock refreshedByOAuth
-            }
-            val rawCookies = sessionManager.authCookies
-            if (!rawCookies.isNullOrBlank()) {
-                val refreshedByCookie = runCatching {
-                    val jar = ru.mesh.expressive.data.local.CookieRefresh.parseJar(rawCookies)
-                    ru.mesh.expressive.data.local.CookieRefresh.refresh(jar)
-                }.getOrNull()
-                if (refreshedByCookie != null) {
-                    sessionManager.authCookies = ru.mesh.expressive.data.local.CookieRefresh.jarToJson(refreshedByCookie.jar)
-                    sessionManager.authToken = refreshedByCookie.token
-                    return@withLock refreshedByCookie.token
-                }
-            }
-            sessionManager.authToken?.takeIf { it.isNotBlank() && it != prevToken }
+    internal fun isNetworkFailure(err: Throwable?): Boolean {
+        var cur: Throwable? = err
+        var depth = 0
+        while (cur != null && depth < 8) {
+            if (cur is java.io.IOException) return true
+            cur = cur.cause
+            depth++
         }
+        return false
+    }
+
+    internal suspend fun refreshTokenWithOutcome(
+        failedToken: String? = null,
+        force: Boolean = false,
+        is403Trigger: Boolean = false
+    ): MeshNetworkClient.TokenRefreshOutcome = syncRefreshMutex.withLock {
+        if (!sessionManager.isLoggedIn) {
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = null,
+                shouldNotifyUnauthorized = false
+            )
+        }
+        val prevToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+        val failedRaw = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(failedToken)
+        if (!force &&
+            prevToken.length > 20 &&
+            !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(prevToken) &&
+            failedRaw.isNotEmpty() &&
+            prevToken != failedRaw
+        ) {
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = prevToken,
+                shouldNotifyUnauthorized = false
+            )
+        }
+
+        val region = sessionManager.getActiveRegion()
+        if (region.isGosuslugiProvider) {
+            val res = gosuslugiAuth.refreshSession(forceEsiaRefresh = true)
+            val newToken = res.getOrNull()
+                ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+                ?.takeIf { it.isNotBlank() }
+            return@withLock if (newToken != null) {
+                sessionManager.authToken = newToken
+                _tokenRefreshedEvent.tryEmit(newToken)
+                MeshNetworkClient.TokenRefreshOutcome(
+                    newToken = newToken,
+                    shouldNotifyUnauthorized = false
+                )
+            } else {
+                val netErr = isNetworkFailure(res.exceptionOrNull())
+                MeshNetworkClient.TokenRefreshOutcome(
+                    newToken = null,
+                    shouldNotifyUnauthorized = !netErr,
+                    networkError = netErr
+                )
+            }
+        }
+
+        val oauthRes = runCatching {
+            ru.mesh.expressive.data.remote.OAuthManager.refreshMeshOrCookieSession(
+                sessionManager = sessionManager,
+                failedToken = failedToken,
+                force = force
+            )
+        }.getOrElse { Result.failure(it) }
+
+        val refreshedToken = oauthRes.getOrNull()
+            ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+            ?.takeIf { it.isNotBlank() }
+        if (refreshedToken != null) {
+            sessionManager.authToken = refreshedToken
+            _tokenRefreshedEvent.tryEmit(refreshedToken)
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = refreshedToken,
+                shouldNotifyUnauthorized = false
+            )
+        }
+
+        val oauthNetErr = isNetworkFailure(oauthRes.exceptionOrNull())
+        val curAfter = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+        if (curAfter.isNotBlank() &&
+            curAfter != prevToken &&
+            !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(curAfter)
+        ) {
+            _tokenRefreshedEvent.tryEmit(curAfter)
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = curAfter,
+                shouldNotifyUnauthorized = false
+            )
+        }
+
+        if (oauthNetErr) {
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = null,
+                shouldNotifyUnauthorized = false,
+                networkError = true
+            )
+        }
+
+        val hasAnyRefreshMaterial = !sessionManager.meshRefreshToken.isNullOrBlank() ||
+            (region.usesMosRuOAuth && !sessionManager.mosRefreshToken.isNullOrBlank()) ||
+            (region.usesMosRuOAuth && !sessionManager.authCookies.isNullOrBlank())
+        if (is403Trigger &&
+            !hasAnyRefreshMaterial &&
+            ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(curAfter)
+        ) {
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = null,
+                shouldNotifyUnauthorized = false
+            )
+        }
+
+        MeshNetworkClient.TokenRefreshOutcome(
+            newToken = null,
+            shouldNotifyUnauthorized = true
+        )
+    }
+
+    internal suspend fun refreshAuthTokenSynchronously(
+        failedToken: String? = null,
+        force: Boolean = false
+    ): String? = refreshTokenWithOutcome(failedToken = failedToken, force = force).newToken
 
     fun notifyUnauthorized() {
         if (!sessionManager.isLoggedIn) return
         val now = System.currentTimeMillis()
-        if (now - lastUnauthorizedNotifyMs < 30_000L) return
+        if (now - lastUnauthorizedNotifyMs < 5_000L) return
         lastUnauthorizedNotifyMs = now
         _unauthorizedEvent.tryEmit(Unit)
     }
@@ -1036,6 +1138,19 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val pendingForceRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
+        MeshNetworkClient.currentAuthTokenProvider = {
+            ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+                .takeIf { it.isNotBlank() }
+        }
+        MeshNetworkClient.synchronousTokenRefresher = { failedToken, is403 ->
+            kotlinx.coroutines.runBlocking {
+                refreshTokenWithOutcome(
+                    failedToken = failedToken,
+                    force = false,
+                    is403Trigger = is403
+                )
+            }
+        }
         MeshNetworkClient.onUnauthorizedListener = {
             notifyUnauthorized()
         }
@@ -2044,7 +2159,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                 .filterKeys { it >= cutoffStr }
                 .mapValues { (_, lessons) ->
                     deduplicateDayLessons(lessons).map { l ->
-                        val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                        val (nFiles, nTests) = partitionTestAndFileMaterials(
+            l.fileMaterials.orEmpty(),
+            l.testMaterials.orEmpty()
+        )
                         l.copy(fileMaterials = nFiles, testMaterials = nTests)
                     }
                 }
@@ -2057,7 +2175,10 @@ class MeshRepository(val sessionManager: SessionManager) {
             sessionManager.cachedScheduleToday?.let { today ->
                 val validToday = today.filter { it.date.isBlank() || it.date == todayStr }
                 _scheduleToday.value = deduplicateDayLessons(validToday).map { l ->
-                    val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                    val (nFiles, nTests) = partitionTestAndFileMaterials(
+            l.fileMaterials.orEmpty(),
+            l.testMaterials.orEmpty()
+        )
                     l.copy(fileMaterials = nFiles, testMaterials = nTests)
                 }
             }
@@ -2068,14 +2189,20 @@ class MeshRepository(val sessionManager: SessionManager) {
             sessionManager.cachedScheduleTomorrow?.let { tomorrow ->
                 val validTomorrow = tomorrow.filter { it.date.isBlank() || it.date == tomorrowStr }
                 _scheduleTomorrow.value = deduplicateDayLessons(validTomorrow).map { l ->
-                    val (nFiles, nTests) = partitionTestAndFileMaterials(l.fileMaterials, l.testMaterials)
+                    val (nFiles, nTests) = partitionTestAndFileMaterials(
+            l.fileMaterials.orEmpty(),
+            l.testMaterials.orEmpty()
+        )
                     l.copy(fileMaterials = nFiles, testMaterials = nTests)
                 }
             }
         }
         sessionManager.cachedHomeworkList?.let { cachedHw ->
             _homeworkList.value = cachedHw.map { hw ->
-                val (nFiles, nTests) = partitionTestAndFileMaterials(hw.teacherFiles, hw.testMaterials)
+                val (nFiles, nTests) = partitionTestAndFileMaterials(
+                    hw.teacherFiles.orEmpty(),
+                    hw.testMaterials.orEmpty()
+                )
                 hw.copy(
                     teacherFiles = nFiles,
                     testMaterials = nTests,
@@ -2142,9 +2269,14 @@ class MeshRepository(val sessionManager: SessionManager) {
     suspend fun saveAuthToken(token: String) {
         sessionManager.clearCache()
         launchUrlCache.clear()
-        sessionManager.authToken = token
+        lastUnauthorizedNotifyMs = 0L
+        MeshNetworkClient.resetAuthState()
+        ru.mesh.expressive.data.remote.OAuthManager.resetGlobalRefreshState()
+        val clean = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(token)
+        sessionManager.authToken = clean
+        ru.mesh.expressive.data.remote.OAuthManager.syncAupdCookieIfPresent(sessionManager, clean)
         clearToEmpty()
-        fetchRemoteData()
+        fetchRemoteData(forceRefresh = true)
     }
 
     private fun clearToEmpty() {
@@ -2193,8 +2325,20 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         val dynamicStudentId = sessionManager.studentId
         val dynamicProfileId = sessionManager.profileId.toLongOrNull() ?: 0L
-        val rawToken = sessionManager.authToken?.takeIf { it.isNotBlank() } ?: return@withContext
-        val bearerToken = if (rawToken.startsWith("Bearer ")) rawToken else "Bearer $rawToken"
+        var rawToken = sessionManager.authToken?.takeIf { it.isNotBlank() } ?: return@withContext
+        var cleanRaw = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(rawToken)
+        if (ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(cleanRaw)) {
+            val outcome = refreshTokenWithOutcome(failedToken = cleanRaw)
+            val refreshed = outcome.newToken?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+            if (!refreshed.isNullOrBlank()) {
+                rawToken = refreshed
+                cleanRaw = refreshed
+            } else if (!outcome.networkError && outcome.shouldNotifyUnauthorized) {
+                notifyUnauthorized()
+                return@withContext
+            }
+        }
+        val bearerToken = "Bearer $cleanRaw"
         if (dynamicStudentId <= 0L) return@withContext
         runCatching {
             val mobileResp = MeshNetworkClient.familyMobileApi.getSubjectMarksShort(
@@ -2415,14 +2559,21 @@ class MeshRepository(val sessionManager: SessionManager) {
             return@withContext
         }
 
-        val cleanToken = if (rawToken.startsWith("Bearer ", ignoreCase = true)) {
-            rawToken.substring(7).trim()
-        } else {
-            rawToken.trim()
-        }
+        var cleanToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(rawToken)
         if (ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(cleanToken)) {
-            notifyUnauthorized()
-            return@withContext
+            val outcome = refreshTokenWithOutcome(failedToken = cleanToken)
+            val refreshed = outcome.newToken
+                ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+                ?.takeIf { it.isNotBlank() }
+            if (refreshed != null) {
+                cleanToken = refreshed
+            } else if (outcome.networkError) {
+                _isOffline.value = true
+                return@withContext
+            } else {
+                notifyUnauthorized()
+                return@withContext
+            }
         }
         fun currentRawAndBearer(): Pair<String, String> {
             val latest = sessionManager.authToken?.trim().orEmpty()
@@ -2932,7 +3083,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                 if (webResp != null && webResp.isSuccessful && webResp.body() != null) {
                     return webResp
                 }
-                return mobileResp ?: webResp ?: mobileCall(bearer)
+                return mobileResp ?: webResp ?: try {
+                    mobileCall(bearer)
+                } catch (e: Exception) {
+                    throw e
+                }
             }
             val webResp = try {
                 webCall(raw, bearer)
@@ -3252,37 +3407,45 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         // 3. Домашние задания (Mobile API + Web fallback + EventCalendar)
         try {
-            if (dynamicStudentId > 0) {
-                val hwResp = fetchMobileOrWeb(
-                    mobileCall = { bearer ->
-                        MeshNetworkClient.familyMobileApi.getHomeworksShort(
-                            bearer,
-                            dynamicProfileId,
-                            RegionRegistry.currentRegion.mesSubsystem,
-                            "diary-mobile",
-                            dynamicStudentId,
-                            twoWeeksAgoStr,
-                            twoWeeksAheadStr
-                        )
-                    },
-                    webCall = { raw, bearer ->
-                        MeshNetworkClient.familyWebApi.getHomeworksShort(
-                            token = raw,
-                            profileId = dynamicProfileId,
-                            studentId = dynamicStudentId,
-                            from = twoWeeksAgoStr,
-                            to = twoWeeksAheadStr,
-                            bearerToken = bearer
-                        )
-                    }
-                )
-                if (!hwResp.isSuccessful) {
+            val primaryHwList = if (dynamicStudentId > 0) {
+                val hwResp = runCatching {
+                    fetchMobileOrWeb(
+                        mobileCall = { bearer ->
+                            MeshNetworkClient.familyMobileApi.getHomeworksShort(
+                                bearer,
+                                dynamicProfileId,
+                                RegionRegistry.currentRegion.mesSubsystem,
+                                "diary-mobile",
+                                dynamicStudentId,
+                                twoWeeksAgoStr,
+                                twoWeeksAheadStr
+                            )
+                        },
+                        webCall = { raw, bearer ->
+                            MeshNetworkClient.familyWebApi.getHomeworksShort(
+                                token = raw,
+                                profileId = dynamicProfileId,
+                                studentId = dynamicStudentId,
+                                from = twoWeeksAgoStr,
+                                to = twoWeeksAheadStr,
+                                bearerToken = bearer
+                            )
+                        }
+                    )
+                }.onFailure { err ->
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "HOMEWORK",
+                        "homeworks/short error (${err.javaClass.simpleName}: ${err.message?.take(120)}) college=${RegionRegistry.currentRegion.isCollege} sid=$dynamicStudentId pid=$dynamicProfileId"
+                    )
+                }.getOrNull()
+
+                if (hwResp != null && !hwResp.isSuccessful) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "HOMEWORK",
                         "homeworks/short HTTP ${hwResp.code()} college=${RegionRegistry.currentRegion.isCollege} sid=$dynamicStudentId pid=$dynamicProfileId"
                     )
                 }
-                val primaryHwList = if (hwResp.isSuccessful && hwResp.body() != null) {
+                if (hwResp != null && hwResp.isSuccessful && hwResp.body() != null) {
                     val payload = hwResp.body()!!.payload.orEmpty()
                     payload.mapIndexed { idx, item ->
                         val dateAssigned = item.dateAssignedOn ?: ""
@@ -3340,20 +3503,31 @@ class MeshRepository(val sessionManager: SessionManager) {
                         )
                     }
                 } else emptyList()
-
-                val combinedHw = mergeHomeworkLists(primaryHwList, extraHwList)
-                    .sortedWith(
-                        compareBy<HomeworkItem> { it.isDone }
-                            .thenBy { if (it.rawTargetDate.isNotBlank()) it.rawTargetDate else if (it.rawDueDate.isNotBlank()) it.rawDueDate else "9999-99-99" }
-                            .thenBy { if (it.rawDueDate.isNotBlank()) it.rawDueDate else "9999-99-99" }
-                            .thenBy { it.subject }
-                    )
-                if (combinedHw.isNotEmpty()) {
-                    _homeworkList.value = combinedHw
-                    sessionManager.cachedHomeworkList = combinedHw
-                }
+            } else {
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "HOMEWORK",
+                    "skip homeworks/short: sid=$dynamicStudentId pid=$dynamicProfileId extra=${extraHwList.size}"
+                )
+                emptyList()
             }
-        } catch (_: Exception) {}
+
+            val combinedHw = mergeHomeworkLists(primaryHwList, extraHwList)
+                .sortedWith(
+                    compareBy<HomeworkItem> { it.isDone }
+                        .thenBy { if (it.rawTargetDate.isNotBlank()) it.rawTargetDate else if (it.rawDueDate.isNotBlank()) it.rawDueDate else "9999-99-99" }
+                        .thenBy { if (it.rawDueDate.isNotBlank()) it.rawDueDate else "9999-99-99" }
+                        .thenBy { it.subject }
+                )
+            if (combinedHw.isNotEmpty()) {
+                _homeworkList.value = combinedHw
+                sessionManager.cachedHomeworkList = combinedHw
+            }
+        } catch (e: Exception) {
+            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                "HOMEWORK",
+                "step3 exception: ${e.javaClass.simpleName}: ${e.message?.take(120)}"
+            )
+        }
             }
 
             val periodsJob = launch {
@@ -4021,20 +4195,19 @@ class MeshRepository(val sessionManager: SessionManager) {
                 )
                 val txList = if (ordersResp.isSuccessful && ordersResp.body() != null) {
                     ordersResp.body()!!.orders.mapNotNull { order ->
-                        val firstItemName = order.items.firstOrNull()?.complex?.name
-                            ?: order.items.firstOrNull()?.dish?.name
-                            ?: "Буфет / Комплекс"
+                        val (title, receiptItems) = buildMealTransactionDetails(order)
                         val priceRub = (order.price ?: order.totalPrice ?: 0).toDouble() / 100.0
                         val isPreferentialOrder = order.orderType == 0 || priceRub <= 0.0
                         val rawDate = order.deliveredAt ?: order.createdAt ?: ""
                         val dateFormatted = if (rawDate.length >= 10) rawDate.substring(5, 10).replace("-", ".") else rawDate
                         MealTransaction(
                             id = order.orderId?.toString() ?: "",
-                            title = firstItemName,
+                            title = title,
                             amountRub = if (isPreferentialOrder) 0.0 else priceRub.coerceAtLeast(0.0),
                             timestamp = dateFormatted,
                             isDebit = true,
-                            isPreferential = isPreferentialOrder
+                            isPreferential = isPreferentialOrder,
+                            items = receiptItems
                         )
                     }
                 } else {
@@ -5380,7 +5553,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 ?: mat.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
 
                             val isGosuslugiLink = rawLink?.contains("gosuslugi.ru") == true
-                            val launchHwEntryIds = listOfNotNull(hwIds.second, hwIds.first).distinct()
+                            val launchHwEntryIds = listOfNotNull(hwIds.second).distinct()
                             val partnerLaunchUrl = if (isHw && !isGosuslugiLink && !materialUuid.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
                                 launchHwEntryIds.firstNotNullOfOrNull { entryId ->
                                     fetchHomeworkLaunchUrl(
@@ -7167,4 +7340,47 @@ internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String,
         }
     }
     return result
+}
+
+internal fun buildMealTransactionDetails(order: OrderItemDTO): Pair<String, List<MealTransactionItem>> {
+    val receiptItems = mutableListOf<MealTransactionItem>()
+    order.items.forEach { sub ->
+        val complex = sub.complex
+        if (complex != null) {
+            val complexAmount = (complex.amount ?: 1).coerceAtLeast(1)
+            val subDishes = complex.complexItems.orEmpty().filter { !it.name.isNullOrBlank() }
+            if (complex.allowSelectItems == true && subDishes.isNotEmpty()) {
+                subDishes.forEach { ci ->
+                    receiptItems += MealTransactionItem(
+                        name = ci.name!!.trim(),
+                        amount = ((ci.amount ?: 1) * complexAmount).coerceAtLeast(1),
+                        priceRub = ci.price?.takeIf { it > 0 }?.div(100.0)
+                    )
+                }
+            } else {
+                val cname = complex.name?.trim().takeIf { !it.isNullOrBlank() } ?: "Комплекс"
+                receiptItems += MealTransactionItem(
+                    name = cname,
+                    amount = complexAmount,
+                    priceRub = complex.price?.takeIf { it > 0 }?.div(100.0)
+                )
+            }
+        }
+        val dish = sub.dish
+        if (dish != null) {
+            val dname = dish.name?.trim().takeIf { !it.isNullOrBlank() } ?: "Буфет"
+            receiptItems += MealTransactionItem(
+                name = dname,
+                amount = (dish.amount ?: 1).coerceAtLeast(1),
+                priceRub = dish.price?.takeIf { it > 0 }?.div(100.0)
+            )
+        }
+    }
+    if (receiptItems.isEmpty()) {
+        return "Буфет / Комплекс" to emptyList()
+    }
+    val title = receiptItems.joinToString(", ") { item ->
+        if (item.amount > 1) "${item.name} ×${item.amount}" else item.name
+    }
+    return title to receiptItems
 }

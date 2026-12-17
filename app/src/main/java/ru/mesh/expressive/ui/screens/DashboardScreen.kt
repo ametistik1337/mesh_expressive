@@ -306,7 +306,8 @@ fun DashboardContent(
     onExitEditMode: () -> Unit = {},
     vacationsCard: @Composable (Boolean) -> Unit = {}
 ) {
-    val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
+    val todayIso = remember { java.time.LocalDate.now().toString() }
+    val nextSchoolDayInfo = remember(todayIso) { computeNextSchoolDayInfo() }
     val dayTitle = nextSchoolDayInfo.dayTitle
 
     val tomorrowAllHw = remember(homeworkList, nextSchoolDayInfo) {

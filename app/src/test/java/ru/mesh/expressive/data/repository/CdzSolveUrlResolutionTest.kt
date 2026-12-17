@@ -186,4 +186,39 @@ class CdzSolveUrlResolutionTest {
             }
         }
     }
+
+    @Test
+    fun `executeStartAttemptWithFallback does not mask fallback HTTP 500 with initial 422 link error`() = runBlocking {
+        val lrsBody = """{"context":"stale"}""".toRequestBody("application/json".toMediaType())
+        val emptyBody = "".toRequestBody(null)
+        var calls = 0
+        var thrown: CdzSolveException? = null
+        try {
+            CdzSolveClient.executeStartAttemptWithFallback(
+                lrsBody = lrsBody,
+                emptyBody = emptyBody,
+                allowEmptyFallback = true,
+            ) { _, _ ->
+                calls++
+                if (calls == 1) {
+                    Response.error(
+                        422,
+                        """{"status":422,"message":"Ссылка по которой вы перешли, недействительна"}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                } else {
+                    Response.error(
+                        500,
+                        """{"status":500,"message":"Internal Error"}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                }
+            }
+        } catch (e: CdzSolveException) {
+            thrown = e
+        }
+        assertNotNull(thrown)
+        assertFalse(thrown is CdzInvalidLaunchLinkException)
+        assertTrue(thrown!!.message.orEmpty().contains("500"))
+    }
 }

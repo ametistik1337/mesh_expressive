@@ -467,6 +467,33 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            if (tx.items.size > 1 || (tx.items.size == 1 && tx.items.first().amount > 1)) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    tx.items.forEach { item ->
+                                        val qtyPrefix = if (item.amount > 1) "${item.amount} × " else ""
+                                        val unitPrice = item.priceRub?.takeIf { it > 0.0 }?.let { p ->
+                                            val totalItem = p * item.amount.coerceAtLeast(1)
+                                            if (item.amount > 1) {
+                                                String.format(
+                                                    java.util.Locale.getDefault(),
+                                                    " (%.2f ₽/шт · %.2f ₽)",
+                                                    p,
+                                                    totalItem
+                                                )
+                                            } else {
+                                                String.format(java.util.Locale.getDefault(), " (%.2f ₽)", p)
+                                            }
+                                        }.orEmpty()
+                                        Text(
+                                            text = "$qtyPrefix${item.name}$unitPrice",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
                             Text(
                                 text = tx.timestamp,
                                 style = MaterialTheme.typography.bodySmall,

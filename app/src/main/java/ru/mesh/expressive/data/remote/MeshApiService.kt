@@ -232,6 +232,10 @@ data class ComplexDTO(
     val name: String? = null,
     @SerializedName("price")
     val price: Int? = null,
+    @SerializedName("amount")
+    val amount: Int? = null,
+    @SerializedName("allowSelectItems")
+    val allowSelectItems: Boolean? = null,
     @SerializedName("complexItems")
     val complexItems: List<ComplexItemDTO>? = null
 )
@@ -250,10 +254,16 @@ data class ComplexItemDTO(
 )
 
 data class DishDTO(
+    @SerializedName("id")
+    val id: Long? = null,
     @SerializedName("name")
     val name: String? = null,
     @SerializedName("price")
-    val price: Int? = null
+    val price: Int? = null,
+    @SerializedName("amount")
+    val amount: Int? = null,
+    @SerializedName("categoryName")
+    val categoryName: String? = null
 )
 
 data class DayBalanceResponse(
@@ -1223,8 +1233,105 @@ object MeshNetworkClient {
     private const val BASE_ADDITIONAL_EDUCATION = "https://school.mos.ru/api/additional_education/v1/"
 
     private object SkipUnauthNotifyTag
+    private object RetryAttemptTag
+
+    data class TokenRefreshOutcome(
+        val newToken: String?,
+        val shouldNotifyUnauthorized: Boolean,
+        val networkError: Boolean = false
+    )
+
+    internal const val REFRESH_403_COOLDOWN_MS = 1_800_000L
 
     var onUnauthorizedListener: (() -> Unit)? = null
+    var currentAuthTokenProvider: (() -> String?)? = null
+    var synchronousTokenRefresher: ((failedToken: String?, is403Refresh: Boolean) -> TokenRefreshOutcome)? = null
+
+    @Volatile
+    private var lastUnauthorizedNotifyMs: Long = 0L
+
+    @Volatile
+    private var last403RefreshMs: Long = 0L
+
+    fun resetAuthState() {
+        lastUnauthorizedNotifyMs = 0L
+        last403RefreshMs = 0L
+    }
+
+    internal fun isAuthOrRefreshPath(path: String): Boolean {
+        return path.endsWith("/v3/token/refresh") ||
+            path.endsWith("/v2/token/refresh") ||
+            path.contains("/v3/auth/") ||
+            path.startsWith("/v1/token/") ||
+            path.startsWith("/.well-known/jwks") ||
+            path.contains("/sps/oauth/")
+    }
+
+    internal fun isCoreDiaryEndpoint(path: String): Boolean {
+        val normalizedPath = path.removePrefix("/api/profeducation")
+        return normalizedPath.startsWith("/api/family/mobile/v1/profile") ||
+            normalizedPath.startsWith("/api/family/web/v1/profile") ||
+            normalizedPath.startsWith("/api/family/mobile/v1/marks") ||
+            normalizedPath.startsWith("/api/family/mobile/v1/schedule") ||
+            normalizedPath.startsWith("/api/family/mobile/v1/homeworks") ||
+            normalizedPath.startsWith("/api/family/mobile/v1/lesson_schedule_items") ||
+            normalizedPath.startsWith("/api/family/mobile/v1/subject_marks")
+    }
+
+    internal fun is403RefreshCandidatePath(path: String): Boolean {
+        return path.startsWith("/api/family/mobile/") ||
+            path.startsWith("/api/profeducation/family/mobile/") ||
+            path.startsWith("/api/family/web/")
+    }
+
+    internal fun shouldAttemptTokenRefreshOnResponse(
+        statusCode: Int,
+        path: String,
+        hasAuthHeader: Boolean,
+        hasSkipUnauthTag: Boolean,
+        isAlreadyRetried: Boolean,
+        tokenExpiredLocally: Boolean,
+        last403RefreshMs: Long,
+        nowMs: Long
+    ): Boolean {
+        if (!hasAuthHeader || hasSkipUnauthTag || isAlreadyRetried || isAuthOrRefreshPath(path)) {
+            return false
+        }
+        return when (statusCode) {
+            401 -> true
+            403 -> is403RefreshCandidatePath(path) && (
+                tokenExpiredLocally ||
+                    last403RefreshMs == 0L ||
+                    (nowMs - last403RefreshMs) >= REFRESH_403_COOLDOWN_MS
+                )
+            else -> false
+        }
+    }
+
+    internal fun extractRequestRawToken(request: okhttp3.Request): String? {
+        val raw = request.header("Authorization") ?: request.header("Auth-Token") ?: return null
+        val cleaned = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(raw)
+        return cleaned.takeIf { it.isNotBlank() }
+    }
+
+    internal fun rebuildRequestWithToken(
+        request: okhttp3.Request,
+        newToken: String,
+        markRetried: Boolean
+    ): okhttp3.Request {
+        val clean = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(newToken)
+        val builder = request.newBuilder()
+        if (request.header("Authorization") != null) {
+            builder.header("Authorization", "Bearer $clean")
+        }
+        if (request.header("Auth-Token") != null) {
+            builder.header("Auth-Token", clean)
+        }
+        if (markRetried) {
+            builder.tag(RetryAttemptTag::class.java, RetryAttemptTag)
+        }
+        return builder.build()
+    }
 
     private val regionHostInterceptor = okhttp3.Interceptor { chain ->
         val newRequest = applyRegionAndAuthHeaders(
@@ -1419,38 +1526,97 @@ object MeshNetworkClient {
         return if (reqChanged) reqBuilder.build() else request
     }
 
-    @Volatile
-    private var lastUnauthorizedNotifyMs: Long = 0L
+    private fun notifyUnauthorizedThrottled(windowMs: Long = 5_000L) {
+        val now = System.currentTimeMillis()
+        if (now - lastUnauthorizedNotifyMs > windowMs) {
+            lastUnauthorizedNotifyMs = now
+            onUnauthorizedListener?.invoke()
+        }
+    }
 
     private val authInterceptor = okhttp3.Interceptor { chain ->
-        val request = chain.request()
-        val response = chain.proceed(request)
+        var activeRequest = chain.request()
+        val path = activeRequest.url.encodedPath
+        val skipTag = activeRequest.tag(SkipUnauthNotifyTag::class.java) != null
+        val isRetried = activeRequest.tag(RetryAttemptTag::class.java) != null
+        var requestToken = extractRequestRawToken(activeRequest)
+
+        if (!skipTag && !isRetried && requestToken != null && !isAuthOrRefreshPath(path)) {
+            val storedToken = currentAuthTokenProvider?.invoke()
+                ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+                ?.takeIf { it.isNotBlank() }
+            if (storedToken != null &&
+                storedToken != requestToken &&
+                !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(storedToken)
+            ) {
+                activeRequest = rebuildRequestWithToken(activeRequest, storedToken, markRetried = false)
+                requestToken = storedToken
+            } else {
+                val effectiveToken = storedToken ?: requestToken
+                if (ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(effectiveToken)) {
+                    val outcome = synchronousTokenRefresher?.invoke(effectiveToken, false)
+                    val refreshed = outcome?.newToken
+                        ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+                        ?.takeIf { it.isNotBlank() }
+                    if (refreshed != null && refreshed != requestToken) {
+                        activeRequest = rebuildRequestWithToken(activeRequest, refreshed, markRetried = false)
+                        requestToken = refreshed
+                    } else if (outcome?.shouldNotifyUnauthorized == true && !outcome.networkError) {
+                        notifyUnauthorizedThrottled()
+                    }
+                }
+            }
+        }
+
+        val response = chain.proceed(activeRequest)
         if (!response.isSuccessful && response.code !in 300..399) {
             val snippet = try {
                 response.peekBody(512).string().replace("\n", " ")
             } catch (_: Exception) { "" }
             ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                 "MESH_HTTP",
-                "${request.method} ${request.url.encodedPath} -> ${response.code} $snippet"
+                "${activeRequest.method} $path -> ${response.code} $snippet"
             )
         }
-        if (response.code == 401 && request.tag(SkipUnauthNotifyTag::class.java) == null) {
-            val auth = request.header("Authorization") ?: request.header("Auth-Token")
-            val path = request.url.encodedPath
-            val normalizedPath = path.removePrefix("/api/profeducation")
-            val isCoreDiaryEndpoint = normalizedPath.startsWith("/api/family/mobile/v1/profile") ||
-                normalizedPath.startsWith("/api/family/web/v1/profile") ||
-                normalizedPath.startsWith("/api/family/mobile/v1/marks") ||
-                normalizedPath.startsWith("/api/family/mobile/v1/schedule") ||
-                normalizedPath.startsWith("/api/family/mobile/v1/homeworks") ||
-                normalizedPath.startsWith("/api/family/mobile/v1/lesson_schedule_items") ||
-                normalizedPath.startsWith("/api/family/mobile/v1/subject_marks")
-            if (!auth.isNullOrBlank() && isCoreDiaryEndpoint) {
-                val now = System.currentTimeMillis()
-                if (now - lastUnauthorizedNotifyMs > 30_000L) {
-                    lastUnauthorizedNotifyMs = now
-                    onUnauthorizedListener?.invoke()
+
+        val now = System.currentTimeMillis()
+        val tokenForExpiryCheck = requestToken.orEmpty()
+        val shouldRefresh = shouldAttemptTokenRefreshOnResponse(
+            statusCode = response.code,
+            path = path,
+            hasAuthHeader = requestToken != null,
+            hasSkipUnauthTag = skipTag,
+            isAlreadyRetried = isRetried,
+            tokenExpiredLocally = tokenForExpiryCheck.isNotEmpty() &&
+                ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(tokenForExpiryCheck),
+            last403RefreshMs = last403RefreshMs,
+            nowMs = now
+        )
+
+        if (shouldRefresh) {
+            val was403 = response.code == 403
+            if (was403) {
+                last403RefreshMs = now
+            }
+            val refresher = synchronousTokenRefresher
+            if (refresher != null) {
+                val outcome = refresher.invoke(requestToken, was403)
+                val freshToken = outcome.newToken
+                    ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+                    ?.takeIf { it.isNotBlank() }
+                if (freshToken != null && freshToken != requestToken) {
+                    response.close()
+                    val retriedRequest = rebuildRequestWithToken(activeRequest, freshToken, markRetried = true)
+                    val retryResponse = chain.proceed(retriedRequest)
+                    if (retryResponse.code == 401 && isCoreDiaryEndpoint(path)) {
+                        notifyUnauthorizedThrottled()
+                    }
+                    return@Interceptor retryResponse
+                } else if (outcome.shouldNotifyUnauthorized && !outcome.networkError) {
+                    notifyUnauthorizedThrottled()
                 }
+            } else if (response.code == 401 && isCoreDiaryEndpoint(path)) {
+                notifyUnauthorizedThrottled(windowMs = 30_000L)
             }
         }
         response

@@ -292,17 +292,24 @@ class CdzSolveClient private constructor(
             if (!response.isSuccessful) {
                 val rawErr = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
                 response.errorBody()?.close()
-                val combinedErr = rawErr.ifBlank { firstErr }
-                val errDetail = combinedErr.take(180).takeIf { it.isNotBlank() }
-                if (isInvalidLaunchLink422(response.code(), combinedErr) ||
-                    isInvalidLaunchLink422(firstCode, firstErr)
-                ) {
+                val errDetail = rawErr.take(180).takeIf { it.isNotBlank() }
+                    ?: firstErr.take(180).takeIf { it.isNotBlank() }
+                val treatAsInvalidLink = if (allowEmptyFallback && lrsBody != null) {
+                    // Когда разрешены fallback-запросы ("" / "{}"), не маскируем реальный ответ
+                    // fallback-а устаревшей LRS-ошибкой с первого запроса.
+                    isInvalidLaunchLink422(response.code(), rawErr)
+                } else {
+                    isInvalidLaunchLink422(response.code(), rawErr.ifBlank { firstErr }) ||
+                        isInvalidLaunchLink422(firstCode, firstErr)
+                }
+                if (treatAsInvalidLink) {
                     throw CdzInvalidLaunchLinkException(
                         "Ссылка для запуска ЦДЗ устарела или неполная (HTTP 422). Обновите страницу ДЗ и попробуйте снова или откройте тест в браузере."
                     )
                 }
+                val fallbackInfo = if (firstCode != response.code() && firstCode > 0) " [lrs=$firstCode]" else ""
                 throw CdzSolveException(
-                    "Не удалось начать попытку (HTTP ${response.code()})." +
+                    "Не удалось начать попытку (HTTP ${response.code()}$fallbackInfo)." +
                         (errDetail?.let { " $it" } ?: "")
                 )
             }
@@ -399,7 +406,9 @@ class CdzSolveClient private constructor(
             } else {
                 "2:1"
             }
-            val personIdStr = sessionManager.personId.takeIf { it > 0L }?.toString()
+            val personIdStr = sessionManager.cachedProfile?.contingentGuid
+                ?.takeIf { it.isNotBlank() }
+                ?: sessionManager.personId.takeIf { it > 0L }?.toString()
                 ?: sessionManager.studentId.takeIf { it > 0L }?.toString()
                 .orEmpty()
 
@@ -510,7 +519,8 @@ class CdzSolveClient private constructor(
                     val isAuthRedirect = nextUrl.contains("login.mos.ru", ignoreCase = true) ||
                         nextUrl.contains("/sudir", ignoreCase = true) ||
                         nextUrl.contains("/oauth", ignoreCase = true) ||
-                        nextUrl.contains("/acl/api/", ignoreCase = true)
+                        nextUrl.contains("/acl/api/", ignoreCase = true) ||
+                        nextUrl.contains("/authenticate", ignoreCase = true)
                     if (isAuthRedirect && !bootstrappedEom) {
                         bootstrappedEom = true
                         val boot = runCatching {
@@ -535,32 +545,18 @@ class CdzSolveClient private constructor(
                     if (!currentUrl.contains("uchebnik.mos.ru", ignoreCase = true) && !refreshedToken) {
                         refreshedToken = true
                         val refreshed = runCatching {
-                            ru.mesh.expressive.data.remote.OAuthManager(sessionManager)
-                                .refreshTokens()
+                            ru.mesh.expressive.data.remote.OAuthManager
+                                .refreshMeshOrCookieSession(sessionManager, failedToken = rawToken)
                                 .getOrNull()
-                                ?.removePrefix("Bearer ")
-                                ?.trim()
+                                ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
                                 ?.takeIf { it.isNotBlank() }
-                        }.getOrNull() ?: runCatching {
-                            val refreshJar = LinkedHashMap<String, String>().apply {
-                                sessionManager.authCookies?.let {
-                                    putAll(ru.mesh.expressive.data.local.CookieRefresh.parseJar(it))
-                                }
-                                putAll(jar)
-                                if (this["aupd_token"].isNullOrBlank() && rawToken.isNotBlank()) {
-                                    put("aupd_token", rawToken)
-                                }
-                            }
-                            val cookieRes = ru.mesh.expressive.data.local.CookieRefresh.refresh(refreshJar)
-                            if (cookieRes != null) {
-                                jar.putAll(cookieRes.jar)
-                                sessionManager.authCookies = ru.mesh.expressive.data.local.CookieRefresh.jarToJson(cookieRes.jar)
-                                sessionManager.authToken = cookieRes.token
-                                cookieRes.token.removePrefix("Bearer ").trim().takeIf { it.isNotBlank() }
-                            } else {
-                                null
-                            }
                         }.getOrNull()
+                        if (refreshed != null) {
+                            ru.mesh.expressive.data.local.CookieRefresh.parseJar(sessionManager.authCookies).let {
+                                if (it.isNotEmpty()) jar.putAll(it)
+                            }
+                            jar["aupd_token"] = refreshed
+                        }
                         if (!refreshed.isNullOrBlank()) {
                             rawToken = refreshed
                             visited.remove(currentUrl)

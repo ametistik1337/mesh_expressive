@@ -109,4 +109,31 @@ class MoskvenokApiTest {
             Gson().toJson(MoskvenokSessionRefreshRequest())
         )
     }
+
+    @Test
+    fun `buildMealTransactionDetails includes all items and quantities from receipt`() {
+        val multiItemOrder = OrderItemDTO(
+            orderId = 101L,
+            price = 12900,
+            items = listOf(
+                OrderSubItemDTO(dish = DishDTO(name = "Сок \"Сады Придонья\"", price = 4900, amount = 1)),
+                OrderSubItemDTO(dish = DishDTO(name = "Пицца школьная", price = 8000, amount = 1)),
+            )
+        )
+        val (multiTitle, multiList) = ru.mesh.expressive.data.repository.buildMealTransactionDetails(multiItemOrder)
+        assertEquals("Сок \"Сады Придонья\", Пицца школьная", multiTitle)
+        assertEquals(2, multiList.size)
+
+        val multiQtyOrder = OrderItemDTO(
+            orderId = 102L,
+            price = 9400,
+            items = listOf(
+                OrderSubItemDTO(dish = DishDTO(name = "Сок \"Сады Придонья\"", price = 4700, amount = 2)),
+            )
+        )
+        val (qtyTitle, qtyList) = ru.mesh.expressive.data.repository.buildMealTransactionDetails(multiQtyOrder)
+        assertEquals("Сок \"Сады Придонья\" ×2", qtyTitle)
+        assertEquals(2, qtyList.single().amount)
+        assertEquals(47.0, qtyList.single().priceRub ?: 0.0, 0.01)
+    }
 }

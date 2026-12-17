@@ -188,6 +188,7 @@ fun CdzAiAssistantWithImagesPreview() {
                     scriptText = "{\"answers\": [{\"task\": 1, \"answer\": \"a\"}]}",
                     onScriptTextChange = {},
                     onPasteScript = {},
+                    onRegenerateAi = {},
                     onClearScript = {},
                     applyingScript = false,
                     onApplyScript = {},

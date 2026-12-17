@@ -42,7 +42,6 @@ class OAuthManager(
 ) {
     private val gson = Gson()
     private val registerMutex = Mutex()
-    private val refreshMutex = Mutex()
     private val hasInjectedClient = okHttpClient != null
 
     private val webViewCookieJar: CookieJar = object : CookieJar {
@@ -88,6 +87,127 @@ class OAuthManager(
         const val SCOPES_PO = "openid+profile+snils+birthday+contacts+blitz_qr_auth"
         private const val TIMEOUT_SECONDS = 30L
         private const val LEGAL_AUTH_REGISTRATION_PERIOD_MS = 3600L * 1000L
+        private const val RECENT_REFRESH_DEDUP_WINDOW_MS = 15_000L
+
+        private val globalRefreshMutex = Mutex()
+        @Volatile
+        private var lastGlobalRefreshSuccessMs: Long = 0L
+        @Volatile
+        private var lastGlobalRefreshedToken: String? = null
+
+        private val MESH_REFRESH_TERMINAL_MSGS = setOf(
+            "empty_token",
+            "verification_failed",
+            "bad_issuer",
+            "bad_audience",
+            "token_expired",
+            "token_revoked",
+            "user_not_found"
+        )
+
+        internal fun resetGlobalRefreshState() {
+            lastGlobalRefreshSuccessMs = 0L
+            lastGlobalRefreshedToken = null
+        }
+
+        internal fun shouldInvalidateMeshRefreshToken(httpCode: Int, responseBody: String): Boolean {
+            if (httpCode == 400 || httpCode == 401 || httpCode == 403) return true
+            if (httpCode == 404) {
+                val msg = runCatching {
+                    JsonParser.parseString(responseBody).asJsonObject
+                        .get("msg")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                }.getOrNull()
+                return msg != null && msg in MESH_REFRESH_TERMINAL_MSGS
+            }
+            return false
+        }
+
+        internal fun syncAupdCookieIfPresent(sessionManager: SessionManager, newToken: String) {
+            val rawCookies = sessionManager.authCookies
+            if (rawCookies.isNullOrBlank()) return
+            val raw = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(newToken)
+            if (raw.isBlank()) return
+            val jar = ru.mesh.expressive.data.local.CookieRefresh.parseJar(rawCookies).toMutableMap()
+            if (jar.isNotEmpty()) {
+                jar["aupd_token"] = raw
+                sessionManager.authCookies = ru.mesh.expressive.data.local.CookieRefresh.jarToJson(jar)
+            }
+        }
+
+        internal fun isNetworkFailure(err: Throwable?): Boolean {
+            var cur: Throwable? = err
+            var depth = 0
+            while (cur != null && depth < 8) {
+                if (cur is IOException) return true
+                cur = cur.cause
+                depth++
+            }
+            return false
+        }
+
+        /**
+         * Единая синхронизированная точка обновления сессии для MESH / Колледжа / ФГИС:
+         * сначала OAuth (`/v3/token/refresh` -> `mosRefreshToken`), затем при необходимости
+         * cookie-refresh (`/v3/auth/sudir/login`) под тем же глобальным lock.
+         */
+        suspend fun refreshMeshOrCookieSession(
+            sessionManager: SessionManager,
+            okHttpClient: OkHttpClient? = null,
+            failedToken: String? = null,
+            force: Boolean = false
+        ): Result<String> = withContext(Dispatchers.IO) {
+            val oauthRes = OAuthManager(sessionManager, okHttpClient)
+                .refreshTokens(failedToken = failedToken, force = force)
+            if (oauthRes.isSuccess) {
+                return@withContext oauthRes
+            }
+            val oauthErr = oauthRes.exceptionOrNull()
+            if (isNetworkFailure(oauthErr)) {
+                return@withContext oauthRes
+            }
+            globalRefreshMutex.withLock {
+                val region = sessionManager.getActiveRegion()
+                val curRaw = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+                val failedRaw = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(failedToken)
+                if (!force && curRaw.length > 20 &&
+                    !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(curRaw) &&
+                    failedRaw.isNotEmpty() &&
+                    curRaw != failedRaw
+                ) {
+                    return@withLock Result.success(curRaw)
+                }
+                val rawCookies = sessionManager.authCookies
+                if (region.usesMosRuOAuth && !rawCookies.isNullOrBlank()) {
+                    val cookieRes = runCatching {
+                        val jar = ru.mesh.expressive.data.local.CookieRefresh.parseJar(rawCookies)
+                        ru.mesh.expressive.data.local.CookieRefresh.refresh(
+                            jar = jar,
+                            isCollege = region.isCollege,
+                            roleCookie = region.aupdRoleCookie
+                        )
+                    }.getOrNull()
+                    if (cookieRes != null) {
+                        val clean = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(cookieRes.token)
+                        sessionManager.authCookies = ru.mesh.expressive.data.local.CookieRefresh.jarToJson(cookieRes.jar)
+                        sessionManager.authToken = clean
+                        lastGlobalRefreshSuccessMs = System.currentTimeMillis()
+                        lastGlobalRefreshedToken = clean
+                        return@withLock Result.success(clean)
+                    }
+                }
+                oauthRes
+            }
+        }
+
+        internal fun isRedirectStateMismatch(
+            isRegionalRedirect: Boolean,
+            savedState: String?,
+            returnedState: String?,
+        ): Boolean = if (isRegionalRedirect) {
+            savedState.isNullOrBlank() || (!returnedState.isNullOrBlank() && savedState != returnedState)
+        } else {
+            savedState.isNullOrBlank() || returnedState.isNullOrBlank() || savedState != returnedState
+        }
 
         internal fun buildMosOAuthUrlString(
             isCollege: Boolean,
@@ -502,20 +622,23 @@ class OAuthManager(
                 }
             val state = uri.getQueryParameter("state")
             val savedState = sessionManager.oauthState
-
-            if (savedState.isNullOrBlank() || state.isNullOrBlank() || savedState != state) {
-                RegionDiagnosticsLog.log("OAUTH_REDIRECT", "State mismatch or missing (saved=${!savedState.isNullOrBlank()}, returned=${!state.isNullOrBlank()})")
-                return@withContext Result.failure(IllegalStateException("Несовпадение или отсутствие параметра state (CSRF защита)"))
-            }
-            sessionManager.oauthState = null
-
             val region = sessionManager.getActiveRegion()
             val isRegionalRedirect = uri.host == "authRegionRedirect" ||
                 uri.host == "oauth2redirect-region" ||
                 !region.usesMosRuOAuth
 
+            val stateMismatch = isRedirectStateMismatch(isRegionalRedirect, savedState, state)
+            if (stateMismatch) {
+                RegionDiagnosticsLog.log(
+                    "OAUTH_REDIRECT",
+                    "State mismatch or missing (regional=$isRegionalRedirect, saved=${!savedState.isNullOrBlank()}, returned=${!state.isNullOrBlank()})"
+                )
+                return@withContext Result.failure(IllegalStateException("Несовпадение или отсутствие параметра state (CSRF защита)"))
+            }
+            sessionManager.oauthState = null
+
             if (isRegionalRedirect) {
-                val effectiveState = state
+                val effectiveState = state?.takeIf { it.isNotBlank() } ?: savedState!!
                 val tokenUrl = Uri.parse("${region.apiSchoolUrl.trimEnd('/')}/v3/auth/token").buildUpon()
                     .appendQueryParameter("code", code)
                     .appendQueryParameter("state", effectiveState)
@@ -540,11 +663,13 @@ class OAuthManager(
                         return@withContext Result.failure(IllegalStateException("Сервер региона не вернул токен: $respBody"))
                     }
 
+                    resetGlobalRefreshState()
                     sessionManager.clearSessionIdentity(clearProfileId = true)
                     sessionManager.authToken = meshToken
                     if (!meshRefreshToken.isNullOrBlank()) {
                         sessionManager.meshRefreshToken = meshRefreshToken
                     }
+                    syncAupdCookieIfPresent(sessionManager, meshToken)
                     if (!meshProfileId.isNullOrBlank()) {
                         sessionManager.profileId = meshProfileId
                     }
@@ -642,12 +767,14 @@ class OAuthManager(
                     return@withContext Result.failure(IllegalStateException("Сервер не вернул токен МЭШ: $meshRespJson"))
                 }
 
+                resetGlobalRefreshState()
                 sessionManager.clearSessionIdentity(clearProfileId = true)
                 sessionManager.oauthClientScopeIsCollege = isCollege
                 sessionManager.authToken = meshToken
                 if (!meshRefreshToken.isNullOrBlank()) {
                     sessionManager.meshRefreshToken = meshRefreshToken
                 }
+                syncAupdCookieIfPresent(sessionManager, meshToken)
                 if (!meshProfileId.isNullOrBlank()) {
                     sessionManager.profileId = meshProfileId
                 }
@@ -664,11 +791,26 @@ class OAuthManager(
         }
     }
 
-    suspend fun refreshTokens(): Result<String> = withContext(Dispatchers.IO) {
-        refreshMutex.withLock {
+    suspend fun refreshTokens(
+        failedToken: String? = null,
+        force: Boolean = false
+    ): Result<String> = withContext(Dispatchers.IO) {
+        globalRefreshMutex.withLock {
             try {
+                val currentRaw = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+                val failedRaw = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(failedToken)
+                if (!force && currentRaw.length > 20 && !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(currentRaw)) {
+                    val rotatedByPeer = failedRaw.isNotEmpty() && currentRaw != failedRaw
+                    val refreshedRecently = lastGlobalRefreshedToken == currentRaw &&
+                        (System.currentTimeMillis() - lastGlobalRefreshSuccessMs) < RECENT_REFRESH_DEDUP_WINDOW_MS
+                    if (rotatedByPeer || refreshedRecently) {
+                        return@withLock Result.success(currentRaw)
+                    }
+                }
+
                 val region = sessionManager.getActiveRegion()
                 val refreshUrl = "${region.apiSchoolUrl.trimEnd('/')}/v3/token/refresh"
+                var lastIoError: IOException? = null
 
                 // Попытка 1: Рефреш токена МЭШ / Моя школа напрямую по refresh_token
                 val meshRefresh = sessionManager.meshRefreshToken
@@ -682,33 +824,45 @@ class OAuthManager(
                         .addHeader("Content-Type", "application/x-www-form-urlencoded")
                         .build()
 
-                    executeCall(request).use { response ->
-                        val body = response.body?.string() ?: ""
-                        if (response.isSuccessful) {
-                            val (parsedToken, parsedRefresh, _) = parseMeshAuthJson(body)
-                            if (!parsedToken.isNullOrBlank()) {
-                                sessionManager.authToken = parsedToken
-                                if (!parsedRefresh.isNullOrBlank()) {
-                                    sessionManager.meshRefreshToken = parsedRefresh
+                    try {
+                        executeCall(request).use { response ->
+                            val body = response.body?.string() ?: ""
+                            if (response.isSuccessful) {
+                                val (parsedToken, parsedRefresh, _) = parseMeshAuthJson(body)
+                                if (!parsedToken.isNullOrBlank()) {
+                                    val clean = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(parsedToken)
+                                    sessionManager.authToken = clean
+                                    if (!parsedRefresh.isNullOrBlank()) {
+                                        sessionManager.meshRefreshToken = parsedRefresh
+                                    }
+                                    syncAupdCookieIfPresent(sessionManager, clean)
+                                    lastGlobalRefreshSuccessMs = System.currentTimeMillis()
+                                    lastGlobalRefreshedToken = clean
+                                    return@withLock Result.success(clean)
                                 }
-                                return@withLock Result.success(parsedToken)
-                            }
-                        } else {
-                            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
-                                "TOKEN_REFRESH",
-                                "v3/token/refresh -> HTTP ${response.code} ${body.take(160)}"
-                            )
-                            if (response.code == 400 || response.code == 401 || response.code == 403) {
-                                // Не повторяем запросы с отозванным или протухшим refresh_token
-                                sessionManager.meshRefreshToken = null
+                            } else {
+                                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                                    "TOKEN_REFRESH",
+                                    "v3/token/refresh -> HTTP ${response.code} ${body.take(160)}"
+                                )
+                                if (shouldInvalidateMeshRefreshToken(response.code, body)) {
+                                    // Не повторяем запросы с отозванным или протухшим refresh_token
+                                    sessionManager.meshRefreshToken = null
+                                }
                             }
                         }
+                    } catch (ioe: IOException) {
+                        lastIoError = ioe
+                        ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                            "TOKEN_REFRESH",
+                            "v3/token/refresh IO error: ${ioe.javaClass.simpleName}: ${ioe.message}"
+                        )
                     }
                 }
 
-                // Попытка 2: Рефреш токена mos.ru через refresh_token
+                // Попытка 2: Рефреш токена mos.ru через refresh_token (только для контуров с СУДИР mos.ru)
                 val mosRefresh = sessionManager.mosRefreshToken
-                if (!mosRefresh.isNullOrBlank()) {
+                if (region.usesMosRuOAuth && !mosRefresh.isNullOrBlank()) {
                     val clientOrder = listOf(
                         sessionManager.oauthClientScopeIsCollege,
                         !sessionManager.oauthClientScopeIsCollege
@@ -745,8 +899,9 @@ class OAuthManager(
                                     payload = MeshAuthPayload(mosAccessToken = mosTokens.accessToken)
                                 )
                                 val meshJsonBody = gson.toJson(meshRequestBody).toRequestBody("application/json".toMediaType())
+                                val meshAuthUrl = "${region.authBaseUrl.ifBlank { "https://school.mos.ru" }.trimEnd('/')}/v3/auth/sudir/auth"
                                 val meshRequest = Request.Builder()
-                                    .url(MESH_AUTH_ENDPOINT)
+                                    .url(meshAuthUrl)
                                     .post(meshJsonBody)
                                     .addHeader("Content-Type", "application/json")
                                     .build()
@@ -756,11 +911,15 @@ class OAuthManager(
                                     if (meshResponse.isSuccessful) {
                                         val (meshToken, meshRefreshToken, _) = parseMeshAuthJson(meshRespJson)
                                         if (!meshToken.isNullOrBlank()) {
-                                            sessionManager.authToken = meshToken
+                                            val clean = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(meshToken)
+                                            sessionManager.authToken = clean
                                             if (!meshRefreshToken.isNullOrBlank()) {
                                                 sessionManager.meshRefreshToken = meshRefreshToken
                                             }
-                                            return@withLock Result.success(meshToken)
+                                            syncAupdCookieIfPresent(sessionManager, clean)
+                                            lastGlobalRefreshSuccessMs = System.currentTimeMillis()
+                                            lastGlobalRefreshedToken = clean
+                                            return@withLock Result.success(clean)
                                         }
                                     } else {
                                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
@@ -802,6 +961,9 @@ class OAuthManager(
                     }
                 }
 
+                if (lastIoError != null) {
+                    return@withLock Result.failure(lastIoError)
+                }
                 Result.failure(IllegalStateException("Не удалось обновить токен в фоне"))
             } catch (e: Exception) {
                 Result.failure(e)

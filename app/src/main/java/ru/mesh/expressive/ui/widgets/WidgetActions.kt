@@ -81,6 +81,9 @@ class ToggleHomeworkDoneAction : ActionCallback {
 
 class WidgetTickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            runCatching { ru.mesh.expressive.util.AppIconManager.ensureValidLauncherIcon(context) }
+        }
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {

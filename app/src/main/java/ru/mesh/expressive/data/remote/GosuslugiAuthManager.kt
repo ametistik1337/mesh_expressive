@@ -27,9 +27,9 @@ class GosuslugiAuthManager(
     private val okHttpClient: OkHttpClient = OkHttpClient()
 ) {
     private val gson = Gson()
-    private val refreshMutex = Mutex()
 
     companion object {
+        private val globalRefreshMutex = Mutex()
         const val CLIENT_ID = "PGU"
         const val REDIRECT_URI = "gosuslugi-school://delegatedauth"
         const val TOKEN_REDIRECT_URI = "https://www.gosuslugi.ru/tut-nichego-net"
@@ -316,7 +316,7 @@ class GosuslugiAuthManager(
     }
 
     suspend fun refreshSession(forceEsiaRefresh: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
-        refreshMutex.withLock {
+        globalRefreshMutex.withLock {
         try {
             val accessToken = sessionManager.epguAccessToken?.takeIf { it.isNotBlank() }
                 ?: return@withLock Result.failure(IllegalStateException("Отсутствует epguAccessToken для обновления сессии"))
@@ -329,7 +329,8 @@ class GosuslugiAuthManager(
                 ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
 
             val refreshToken = sessionManager.epguRefreshToken?.takeIf { it.isNotBlank() }
-            if (forceEsiaRefresh && refreshToken != null) {
+            val accessExpired = ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(accessToken)
+            if ((forceEsiaRefresh || accessExpired) && refreshToken != null) {
                 val refreshed = refreshEsiaAndCreateSession(userId, refreshToken, deviceId, entToken)
                 if (refreshed != null) {
                     return@withLock Result.success(refreshed)

@@ -88,7 +88,7 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
             matResp.body()?.additionalMaterials.orEmpty().forEach { wrapper ->
                 val isHomeworkGroup = !wrapper.purpose.equals("for_lesson", ignoreCase = true)
                 wrapper.materialGroups.orEmpty().forEach { group ->
-                    val hwEntryId = homework.homeworkEntryId ?: group.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
+                    val hwEntryId = homework.homeworkEntryId
                     val mode = group.selectedMode.orEmpty()
                     group.materials.orEmpty().forEach { dMat ->
                         val type = dMat.type.orEmpty().lowercase()
@@ -189,7 +189,7 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
 
     if (testMaterials.isEmpty() && fileMaterials.isEmpty()) {
         refs.filter { it.selectedMode.equals("execute", ignoreCase = true) }.forEach { ref ->
-            val hwEntryId = homework.homeworkEntryId ?: ref.homeworkEntryStudentId ?: homework.homeworkEntryStudentId
+            val hwEntryId = homework.homeworkEntryId
             val partnerLaunchUrl = if (hwEntryId != null && ref.uuid.isNotBlank()) {
                 fetchHomeworkLaunchUrl(
                     materialUuid = ref.uuid,
@@ -251,7 +251,7 @@ internal suspend fun MeshRepository.fetchLrsMaterialResults(
                 page = 0
             )
             if (resp.code() == 401) {
-                val freshToken = refreshAuthTokenSynchronously()?.removePrefix("Bearer ")?.trim()
+                val freshToken = refreshAuthTokenSynchronously(failedToken = currentBearer)?.removePrefix("Bearer ")?.trim()
                 if (!freshToken.isNullOrBlank()) {
                     currentBearer = "Bearer $freshToken"
                     resp = MeshExtendedNetworkClient.messagesAndKnowledgeApi.getLrsResults(
@@ -384,6 +384,7 @@ internal suspend fun MeshRepository.fetchHomeworkLaunchUrl(
             for (pid in pidCandidates) {
                 val request = okhttp3.Request.Builder()
                     .url(url)
+                    .addHeader("Accept", "application/json")
                     .addHeader("Authorization", "Bearer $rawToken")
                     .addHeader("Auth-Token", rawToken)
                     .addHeader("Profile-Id", pid)
@@ -431,7 +432,7 @@ internal suspend fun MeshRepository.fetchHomeworkLaunchUrl(
         }
 
         if (lastCode == 401 || lastCode == 403) {
-            val freshToken = refreshAuthTokenSynchronously()?.removePrefix("Bearer ")?.trim()
+            val freshToken = refreshAuthTokenSynchronously(failedToken = initialRawToken, force = lastCode == 403)?.removePrefix("Bearer ")?.trim()
             if (!freshToken.isNullOrBlank() && freshToken != initialRawToken) {
                 val retryRes = attemptWithToken(freshToken)
                 resolved = retryRes.first

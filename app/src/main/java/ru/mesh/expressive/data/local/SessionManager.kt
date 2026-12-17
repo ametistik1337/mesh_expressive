@@ -39,14 +39,22 @@ class SessionManager(context: Context) {
         private fun createEncryptedPrefsWithMigration(appContext: Context): SharedPreferences {
             val securePrefs = try {
                 openEncryptedPrefs(appContext)
-            } catch (e: Exception) {
-                Log.w("SessionManager", "Keystore error opening EncryptedSharedPreferences, recreating", e)
-                runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
-                try {
+            } catch (firstError: Exception) {
+                Log.w("SessionManager", "Error opening EncryptedSharedPreferences, retrying once", firstError)
+                runCatching {
                     openEncryptedPrefs(appContext)
-                } catch (fallbackError: Exception) {
-                    Log.e("SessionManager", "Fallback to plain SharedPreferences", fallbackError)
-                    appContext.getSharedPreferences(PLAIN_PREFS_NAME, Context.MODE_PRIVATE)
+                }.getOrElse { secondError ->
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "PREFS",
+                        "EncryptedPrefs failed twice (${secondError.javaClass.simpleName}: ${secondError.message?.take(100)}), recreating"
+                    )
+                    runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
+                    try {
+                        openEncryptedPrefs(appContext)
+                    } catch (fallbackError: Exception) {
+                        Log.e("SessionManager", "Fallback to plain SharedPreferences", fallbackError)
+                        appContext.getSharedPreferences(PLAIN_PREFS_NAME, Context.MODE_PRIVATE)
+                    }
                 }
             }
 

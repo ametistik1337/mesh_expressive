@@ -327,7 +327,7 @@ class CdzSolveViewModel(
                     } catch (linkErr: CdzInvalidLaunchLinkException) {
                         val freshUrl = runCatching { refreshLaunchUrl.invoke() }.getOrNull()
                         val freshClient = freshUrl
-                            ?.takeIf { CdzSolveClient.challengeOf(it) != null }
+                            ?.takeIf { it.isNotBlank() }
                             ?.let { url ->
                                 runCatching {
                                     CdzSolveClient.create(app, sessionManager, url).also {

@@ -19,6 +19,13 @@ enum class AppIconOption(
         aliasClassName = "ru.mesh.expressive.MainActivityAliasDefault",
         iconRes = R.mipmap.ic_launcher
     ),
+    MONO(
+        id = "MONO",
+        title = "Чёрно-белая",
+        subtitle = "Минимализм",
+        aliasClassName = "ru.mesh.expressive.MainActivityAliasMono",
+        iconRes = R.mipmap.ic_launcher_mono
+    ),
     MESH(
         id = "MESH",
         title = "Обычный МЭШ",
@@ -79,6 +86,39 @@ object AppIconManager {
                 )
             }
         }
+        return true
+    }
+
+    internal fun isOptionStateActive(option: AppIconOption, state: Int): Boolean =
+        when (state) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> option == AppIconOption.DEFAULT
+            else -> false
+        }
+
+    internal fun hasAnyActiveLauncherAlias(states: Map<AppIconOption, Int>): Boolean =
+        AppIconOption.entries.any { option ->
+            isOptionStateActive(option, states[option] ?: PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        }
+
+    /**
+     * Гарантирует, что хотя бы один LAUNCHER activity-alias активен.
+     * Если все алиасы оказались отключены (например, после обновления APK,
+     * где ранее выбранный alias отсутствовал), включает иконку по умолчанию.
+     */
+    fun ensureValidLauncherIcon(context: Context): Boolean {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val states = AppIconOption.entries.associateWith { option ->
+            pm.getComponentEnabledSetting(ComponentName(pkg, option.aliasClassName))
+        }
+        if (hasAnyActiveLauncherAlias(states)) return false
+
+        pm.setComponentEnabledSetting(
+            ComponentName(pkg, AppIconOption.DEFAULT.aliasClassName),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP
+        )
         return true
     }
 }

@@ -341,8 +341,6 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             normalizedTestMaterials.forEachIndexed { idx, testMat ->
                                 val resolvedEntryId = testMat.homeworkEntryId
                                     ?: hw.homeworkEntryId
-                                    ?: hw.homeworkEntryStudentId
-                                    ?: hw.id.toLongOrNull()
                                 val resolvedMaterialUuid = testMat.materialUuid
                                     ?: hw.materialRefs?.getOrNull(idx)?.uuid
                                     ?: hw.materialRefs?.firstOrNull()?.uuid
@@ -416,13 +414,13 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                     directUrl != null -> {
                                         Button(
                                             onClick = {
-                                                viewModel.openTestExecution(
-                                                    url = directUrl,
-                                                    title = "${hw.subject}: Тест",
-                                                    homeworkEntryId = hw.homeworkEntryId ?: hw.homeworkEntryStudentId ?: hw.id.toLongOrNull(),
-                                                    materialUuid = hw.materialRefs?.firstOrNull()?.uuid,
-                                                    lessonId = hw.lessonId
-                                                )
+                                            viewModel.openTestExecution(
+                                                url = directUrl,
+                                                title = "${hw.subject}: Тест",
+                                                homeworkEntryId = hw.homeworkEntryId,
+                                                materialUuid = hw.materialRefs?.firstOrNull()?.uuid,
+                                                lessonId = hw.lessonId
+                                            )
                                             },
                                             shape = PillShape
                                         ) {
@@ -481,7 +479,8 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     Spacer(modifier = Modifier.height(12.dp))
                     TeacherAttachmentsSection(
                         files = allTeacherFiles,
-                        viewModel = viewModel
+                        viewModel = viewModel,
+                        lessonId = hw.lessonId
                     )
                 }
 

@@ -4,6 +4,8 @@
 
 # Gson
 -keep class com.google.gson.** { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keep class * extends com.google.gson.TypeAdapter
 -keep class sun.misc.Unsafe { *; }
 -keep class com.google.gson.stream.** { *; }
 -keepclassmembers class * {
@@ -41,6 +43,8 @@
 -dontwarn kotlinx.coroutines.**
 
 # Security Crypto / Tink
+-dontwarn androidx.security.crypto.**
+-keep class androidx.security.crypto.** { *; }
 -dontwarn com.google.crypto.tink.**
 -keep class com.google.crypto.tink.** { *; }
 

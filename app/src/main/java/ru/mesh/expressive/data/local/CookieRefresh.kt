@@ -24,21 +24,43 @@ object CookieRefresh {
     private const val HTML_ACCEPT =
         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
-    private val DEFAULT_COOKIES = listOf(
-        "auth_flag" to "main",
-        "subsystem_id" to "2",
-        "aupd_current_role" to "2:2"
-    )
-
+    private const val MAX_REDIRECT_HOPS = 8
     private const val CALLBACK_MARK = "/v3/auth/sudir/callback?code="
     private val OAUTH_URL = Regex("https://login\\.mos\\.ru/sps/oauth/ae[^\"'<>\\s]*")
 
     data class Result(val token: String, val jar: Map<String, String>)
 
-    internal fun cookieHeader(jar: Map<String, String>): String {
+    internal fun defaultCookies(
+        isCollege: Boolean = false,
+        roleCookie: String = ""
+    ): List<Pair<String, String>> {
+        val subsystemId = if (isCollege) "59" else "2"
+        val defaultRole = roleCookie.takeIf { it.isNotBlank() }
+            ?: if (isCollege) "59:32" else "2:2"
+        return listOf(
+            "auth_flag" to "main",
+            "subsystem_id" to subsystemId,
+            "aupd_current_role" to defaultRole
+        )
+    }
+
+    internal fun cookieHeader(
+        jar: Map<String, String>,
+        isCollege: Boolean = false,
+        roleCookie: String = ""
+    ): String {
         val all = LinkedHashMap(jar)
-        DEFAULT_COOKIES.forEach { (key, value) -> if (!all.containsKey(key)) all[key] = value }
+        defaultCookies(isCollege = isCollege, roleCookie = roleCookie).forEach { (key, value) ->
+            if (!all.containsKey(key)) all[key] = value
+        }
         return all.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    internal fun hasRefreshableSessionCookies(jar: Map<String, String>): Boolean {
+        if (jar.isEmpty()) return false
+        return !jar["aupd_token"].isNullOrBlank() ||
+            !jar["Ltpatoken2"].isNullOrBlank() ||
+            !jar["session-cookie"].isNullOrBlank()
     }
 
     internal fun oauthUrlFromHtml(html: String): String? =
@@ -92,31 +114,58 @@ object CookieRefresh {
         return obj.toString()
     }
 
-    fun refresh(jar: Map<String, String>): Result? {
-        if (jar.isEmpty()) return null
+    fun refresh(
+        jar: Map<String, String>,
+        isCollege: Boolean = false,
+        roleCookie: String = ""
+    ): Result? {
+        if (!hasRefreshableSessionCookies(jar)) return null
         return try {
             val cookies = LinkedHashMap(jar)
             val old = cookies["aupd_token"]
-            if (old.isNullOrBlank()) return null
-            Log.d(TAG, "cookie refresh started (${cookies.size} cookies)")
+            Log.d(TAG, "cookie refresh started (${cookies.size} cookies, college=$isCollege)")
 
-            var response = get("$SCHOOL/v3/auth/sudir/login", "$SCHOOL/", cookies)
-            val oauth = response.location?.let { resolve(response.url, it) }
+            var response = get("$SCHOOL/v3/auth/sudir/login", "$SCHOOL/", cookies, isCollege, roleCookie)
+            var nextUrl = response.location?.let { resolve(response.url, it) }
                 ?: oauthUrlFromHtml(response.body)
                 ?: run {
                     Log.d(TAG, "cookie refresh: no OAuth entry")
                     return null
                 }
 
-            response = get(oauth, "$SCHOOL/", cookies)
-            val callback = response.location?.let { resolve(response.url, it) } ?: return null
-            if (!isCallbackUrl(callback)) {
-                Log.d(TAG, "cookie refresh: OAuth did not reach callback")
+            var referer = "$SCHOOL/"
+            var hops = 0
+            while (!isCallbackUrl(nextUrl) && hops < MAX_REDIRECT_HOPS) {
+                response = get(nextUrl, referer, cookies, isCollege, roleCookie)
+                referer = response.url
+                nextUrl = response.location?.let { resolve(response.url, it) }
+                    ?: oauthUrlFromHtml(response.body)
+                    ?: break
+                hops++
+            }
+            if (!isCallbackUrl(nextUrl)) {
+                Log.d(TAG, "cookie refresh: OAuth did not reach callback (hops=$hops)")
                 return null
             }
 
-            get(callback, oauth, cookies)
-            val fresh = cookies["aupd_token"]?.takeIf { it.isNotBlank() && it != old } ?: run {
+            var callbackUrl: String? = nextUrl
+            var callbackReferer = referer
+            var callbackHops = 0
+            while (callbackUrl != null && callbackHops < 3) {
+                val cbResp = get(callbackUrl, callbackReferer, cookies, isCollege, roleCookie)
+                val loc = cbResp.location?.let { resolve(cbResp.url, it) }
+                if (loc != null && loc != callbackUrl && (cookies["aupd_token"].isNullOrBlank() || cookies["aupd_token"] == old)) {
+                    callbackReferer = cbResp.url
+                    callbackUrl = loc
+                    callbackHops++
+                } else {
+                    break
+                }
+            }
+
+            val fresh = cookies["aupd_token"]?.takeIf { candidate ->
+                candidate.isNotBlank() && ((old != null && candidate != old) || TokenUtils.isFreshJwt(candidate))
+            } ?: run {
                 Log.d(TAG, "cookie refresh: aupd_token was not rotated")
                 return null
             }
@@ -130,7 +179,13 @@ object CookieRefresh {
 
     private class Http(val url: String, val location: String?, val body: String)
 
-    private fun get(url: String, referer: String, cookies: MutableMap<String, String>): Http {
+    private fun get(
+        url: String,
+        referer: String,
+        cookies: MutableMap<String, String>,
+        isCollege: Boolean,
+        roleCookie: String
+    ): Http {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 30_000
@@ -140,7 +195,12 @@ object CookieRefresh {
             runCatching { setRequestProperty("User-Agent", UA) }
             runCatching { setRequestProperty("Accept", HTML_ACCEPT) }
             runCatching { setRequestProperty("Referer", referer) }
-            runCatching { setRequestProperty("Cookie", cookieHeader(cookies)) }
+            runCatching {
+                setRequestProperty(
+                    "Cookie",
+                    cookieHeader(cookies, isCollege = isCollege, roleCookie = roleCookie)
+                )
+            }
         }
         try {
             connection.responseCode

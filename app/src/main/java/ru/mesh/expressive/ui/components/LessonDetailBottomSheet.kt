@@ -649,11 +649,13 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                 }
 
                 // Teacher Files Card
+                val lessonNumericId = lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
                 if (normalizedLessonFiles.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     TeacherAttachmentsSection(
                         files = normalizedLessonFiles,
-                        viewModel = viewModel
+                        viewModel = viewModel,
+                        lessonId = lessonNumericId
                     )
                 }
 
@@ -842,6 +844,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
+                            val lessonNumericId = lesson.id.replace("ev_", "").substringBefore("_").toLongOrNull()
                             normalizedLessonTests.forEach { testMat ->
                                 val testTitle = "${lesson.subject}: ${testMat.title}"
                                 DigitalTestMaterialRow(
@@ -852,6 +855,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             title = testTitle,
                                             homeworkEntryId = testMat.homeworkEntryId,
                                             materialUuid = testMat.materialUuid,
+                                            lessonId = lessonNumericId,
                                             typeName = testMat.typeName,
                                         )
                                     },
@@ -860,7 +864,8 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             url = url,
                                             title = testTitle,
                                             homeworkEntryId = testMat.homeworkEntryId,
-                                            materialUuid = testMat.materialUuid
+                                            materialUuid = testMat.materialUuid,
+                                            lessonId = lessonNumericId
                                         )
                                     }
                                 )

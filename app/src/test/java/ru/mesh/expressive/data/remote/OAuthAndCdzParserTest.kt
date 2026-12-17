@@ -106,4 +106,43 @@ class OAuthAndCdzParserTest {
         assertTrue(out.contains("Ячейка [2:2]: a) Москва | b) Тверь"))
         assertTrue(out.contains("прикреплённое изображение есть в буфере обмена"))
     }
+
+    @Test
+    fun `isRedirectStateMismatch allows missing returned state only for regional FGIS flow`() {
+        assertFalse(
+            OAuthManager.isRedirectStateMismatch(
+                isRegionalRedirect = true,
+                savedState = "uuid-123",
+                returnedState = null
+            )
+        )
+        assertFalse(
+            OAuthManager.isRedirectStateMismatch(
+                isRegionalRedirect = true,
+                savedState = "uuid-123",
+                returnedState = "uuid-123"
+            )
+        )
+        assertTrue(
+            OAuthManager.isRedirectStateMismatch(
+                isRegionalRedirect = true,
+                savedState = "uuid-123",
+                returnedState = "wrong"
+            )
+        )
+        assertTrue(
+            OAuthManager.isRedirectStateMismatch(
+                isRegionalRedirect = false,
+                savedState = "uuid-123",
+                returnedState = null
+            )
+        )
+        assertFalse(
+            OAuthManager.isRedirectStateMismatch(
+                isRegionalRedirect = false,
+                savedState = "uuid-123",
+                returnedState = "uuid-123"
+            )
+        )
+    }
 }

@@ -4,9 +4,23 @@ import android.util.Base64
 import org.json.JSONObject
 
 object TokenUtils {
+    /**
+     * Буфер до `exp` в официальном клиенте (`getIsNeedRefresh`: `Date.now() + 180000`).
+     */
+    const val EXPIRY_LEEWAY_MS = 180_000L
+
+    fun normalizeRawToken(token: String?): String {
+        val trimmed = token?.trim().orEmpty()
+        return if (trimmed.startsWith("Bearer ", ignoreCase = true)) {
+            trimmed.substring(7).trim()
+        } else {
+            trimmed
+        }
+    }
+
     private fun decodeJwtPayloadJson(token: String?): JSONObject? {
         if (token.isNullOrBlank()) return null
-        val raw = token.removePrefix("Bearer ").trim()
+        val raw = normalizeRawToken(token)
         val parts = raw.split(".")
         if (parts.size < 2) return null
         return try {
@@ -25,13 +39,17 @@ object TokenUtils {
         }
     }
 
-    fun isJwtExpired(token: String): Boolean {
+    fun isJwtExpired(
+        token: String,
+        leewayMs: Long = EXPIRY_LEEWAY_MS,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
         val obj = decodeJwtPayloadJson(token) ?: return false
         return try {
             if (obj.has("exp")) {
                 val expSeconds = obj.getLong("exp")
                 val expMillis = expSeconds * 1000L
-                System.currentTimeMillis() >= (expMillis - 30_000L)
+                nowMillis >= (expMillis - leewayMs)
             } else {
                 false
             }

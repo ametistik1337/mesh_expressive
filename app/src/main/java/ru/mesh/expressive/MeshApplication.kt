@@ -15,6 +15,7 @@ class MeshApplication : Application() {
         super.onCreate()
         appContext = applicationContext
         installCrashLogger()
+        runCatching { ru.mesh.expressive.util.AppIconManager.ensureValidLauncherIcon(this) }
         val sessionManager = SessionManager(this)
         if (sessionManager.bypassVpnForNetwork) {
             bindPhysicalNetwork(this)

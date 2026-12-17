@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -36,6 +38,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -98,7 +101,7 @@ fun CdzAnswerContent(
                     },
                 )
             }
-            "answer/number" -> TextAnswer(task, answer, onChanged, KeyboardType.Decimal)
+            "answer/number" -> NumberAnswer(task, answer, onChanged)
             "answer/number/interval" -> TextAnswer(task, answer, onChanged, KeyboardType.Text)
             "answer/string",
             "answer/string/multiple",
@@ -244,6 +247,106 @@ private data class TextFieldMeta(
     val icon: ImageVector,
     val minLines: Int,
 )
+
+@Composable
+private fun NumberAnswer(
+    task: CdzTask,
+    answer: JSONObject,
+    onChanged: (JSONObject) -> Unit,
+) {
+    var value by remember(task.id) {
+        mutableStateOf(formatCdzNumberDisplay(textAnswer(answer)))
+    }
+
+    LaunchedEffect(answer) {
+        val nextRaw = textAnswer(answer)
+        if (nextRaw.isBlank()) {
+            if (parseCdzNumber(value) != null) {
+                value = ""
+            }
+            return@LaunchedEffect
+        }
+        val currentNum = parseCdzNumber(value)
+        val nextNum = parseCdzNumber(nextRaw)
+        if (currentNum == null || nextNum == null || currentNum != nextNum) {
+            value = formatCdzNumberDisplay(nextRaw)
+        }
+    }
+
+    fun applyValue(rawInput: String) {
+        val normalized = normalizeCdzNumberInput(rawInput) ?: return
+        value = normalized
+        val parsed = parseCdzNumber(normalized)
+        if (parsed == null) {
+            onChanged(JSONObject())
+            return
+        }
+        val outNum: Any = if (parsed % 1.0 == 0.0) parsed.toLong() else parsed
+        onChanged(
+            JSONObject()
+                .put("@answer_type", task.type)
+                .put("number", JSONArray().put(outNum))
+        )
+    }
+
+    TextField(
+        value = value,
+        onValueChange = ::applyValue,
+        label = { Text("Числовой ответ") },
+        supportingText = { Text("Например: 42 или -3,5 (точка заменяется на запятую)") },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Rounded.Pin,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = {
+                        val toggled = if (value.startsWith("-")) {
+                            value.removePrefix("-")
+                        } else {
+                            "-$value"
+                        }
+                        applyValue(toggled)
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text(
+                        text = "±",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (value.isNotEmpty()) {
+                    IconButton(onClick = {
+                        value = ""
+                        onChanged(JSONObject())
+                    }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Очистить",
+                        )
+                    }
+                }
+            }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Decimal,
+            imeAction = ImeAction.Done,
+        ),
+        shape = RoundedCornerShape(16.dp),
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
 
 @Composable
 private fun TextAnswer(
@@ -1092,4 +1195,57 @@ private fun Collection<String>.toJsonArray(): JSONArray {
     val result = JSONArray()
     forEach { result.put(it) }
     return result
+}
+
+internal fun normalizeCdzNumberInput(raw: String): String? {
+    val compact = raw
+        .replace('−', '-')
+        .replace('–', '-')
+        .replace(" ", "")
+        .replace("\u00A0", "")
+    if (compact.isEmpty()) return ""
+
+    val builder = StringBuilder()
+    var hasSeparator = false
+    for (ch in compact) {
+        when {
+            ch in '0'..'9' -> builder.append(ch)
+            ch == '-' && builder.isEmpty() -> builder.append('-')
+            ch == '.' || ch == ',' -> {
+                if (hasSeparator) return null
+                hasSeparator = true
+                if (builder.isEmpty() || (builder.length == 1 && builder[0] == '-')) {
+                    builder.append("0,")
+                } else {
+                    builder.append(',')
+                }
+            }
+            else -> return null
+        }
+    }
+    return builder.toString()
+}
+
+internal fun parseCdzNumber(raw: String): Double? {
+    val normalized = raw
+        .trim()
+        .replace('−', '-')
+        .replace('–', '-')
+        .replace(',', '.')
+        .replace(" ", "")
+        .replace("\u00A0", "")
+    if (normalized.isEmpty() || normalized == "-" || normalized.endsWith(".")) {
+        return null
+    }
+    val value = normalized.toDoubleOrNull() ?: return null
+    if (!value.isFinite()) return null
+    return if (value == 0.0) 0.0 else value
+}
+
+internal fun formatCdzNumberDisplay(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    return trimmed
+        .replace('.', ',')
+        .replace(Regex("^(-?)0+,"), "$10,")
 }

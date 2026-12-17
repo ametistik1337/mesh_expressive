@@ -83,6 +83,11 @@ import ru.mesh.expressive.util.ProfileNameFormatter
 class MainActivity : ComponentActivity() {
     private var viewModelRef: MeshMainViewModel? = null
 
+    override fun onResume() {
+        super.onResume()
+        viewModelRef?.onAppForegrounded()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

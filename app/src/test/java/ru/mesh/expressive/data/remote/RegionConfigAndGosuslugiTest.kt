@@ -69,7 +69,7 @@ class RegionConfigAndGosuslugiTest {
         val moscow = RegionRegistry.MOSCOW
         assertFalse(moscow.isTatarstanRegion)
         assertEquals("Москвёнок", moscow.campusCardName)
-        assertEquals("https://moskvenok.mos.ru/payment/", moscow.campusCardRechargeUrl)
+        assertEquals("https://newpay.mos.ru/services/PIP", moscow.campusCardRechargeUrl)
         assertTrue(moscow.supportsCampusCardQr)
     }
 

@@ -1152,6 +1152,15 @@ data class MealMenuItem(
     val priceRub: Double? = null
 )
 
+data class MealTransactionItem(
+    @SerializedName("name")
+    val name: String = "",
+    @SerializedName("amount")
+    val amount: Int = 1,
+    @SerializedName("price")
+    val priceRub: Double? = null
+)
+
 data class MealTransaction(
     @SerializedName("id")
     val id: String = "",
@@ -1164,7 +1173,9 @@ data class MealTransaction(
     @SerializedName("isDebit")
     val isDebit: Boolean = true,
     @SerializedName("isPreferential")
-    val isPreferential: Boolean = false
+    val isPreferential: Boolean = false,
+    @SerializedName("items")
+    val items: List<MealTransactionItem> = emptyList()
 )
 
 /**

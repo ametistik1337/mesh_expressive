@@ -100,12 +100,12 @@ data class RegionConfig(
             "https://moskvenok.mos.ru/"
         }
 
-    /** Страница пополнения карты (в Татарстане — раздел пополнения в ЛК). */
+    /** Страница пополнения карты (в Татарстане — раздел пополнения в ЛК, в Москве — newpay.mos.ru). */
     val campusCardRechargeUrl: String
         get() = if (usesObrkarta) {
             "https://lk.obrkarta.ru/replenish-obrcard"
         } else {
-            "https://moskvenok.mos.ru/payment/"
+            "https://newpay.mos.ru/services/PIP"
         }
 
     /**

@@ -38,6 +38,7 @@ import ru.mesh.expressive.util.MeshFileDownloader
 fun TeacherAttachmentsSection(
     files: List<LessonMaterialItem>,
     viewModel: MeshMainViewModel,
+    lessonId: Long? = null,
     modifier: Modifier = Modifier
 ) {
     if (files.isEmpty()) return
@@ -148,6 +149,7 @@ fun TeacherAttachmentsSection(
                                     title = fileMat.title,
                                     homeworkEntryId = fileMat.homeworkEntryId,
                                     materialUuid = fileMat.materialUuid,
+                                    lessonId = lessonId,
                                     typeName = fileMat.typeName,
                                 )
                             } else if (isVideo) {
@@ -217,6 +219,7 @@ fun TeacherAttachmentsSection(
                                         title = fileMat.title,
                                         homeworkEntryId = fileMat.homeworkEntryId,
                                         materialUuid = fileMat.materialUuid,
+                                        lessonId = lessonId,
                                         typeName = fileMat.typeName,
                                     )
                                 }

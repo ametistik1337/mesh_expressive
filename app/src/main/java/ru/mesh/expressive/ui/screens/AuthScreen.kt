@@ -221,7 +221,7 @@ fun AuthScreen(
                         OAuthWaitingView(
                             isLoading = isOAuthLoading,
                             error = oAuthError,
-                            showInAppWebViewOption = selectedRegion.usesMosRuOAuth || selectedRegion.isGosuslugiProvider,
+                            showInAppWebViewOption = true,
                             onRetry = { viewModel.startOAuthLogin(context, useEsia = lastUseEsia) },
                             onOpenInAppWebView = {
                                 viewModel.resetOAuthState()
@@ -1376,7 +1376,11 @@ private fun InAppAuthWebView(
                                     request: WebResourceRequest?
                                 ): Boolean {
                                     val reqUri = request?.url ?: return false
-                                    if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "diary-po" || reqUri.scheme == "gosuslugi-school") {
+                                    if (reqUri.scheme == "dnevnik-mes" ||
+                                        reqUri.scheme == "dnevnik-myschool" ||
+                                        reqUri.scheme == "diary-po" ||
+                                        reqUri.scheme == "gosuslugi-school"
+                                    ) {
                                         if (!deepLinkCaptured) {
                                             deepLinkCaptured = true
                                             onDeepLinkCaptured(reqUri)

@@ -166,24 +166,45 @@ object MarksNotificationManager {
                 .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
                 .build()
 
+            var currentToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(token)
+            if (ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(currentToken)) {
+                val preRefreshed = kotlinx.coroutines.runBlocking {
+                    ru.mesh.expressive.data.remote.OAuthManager
+                        .refreshMeshOrCookieSession(sessionManager, client, failedToken = currentToken)
+                }.getOrNull()
+                if (!preRefreshed.isNullOrBlank()) {
+                    currentToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(preRefreshed)
+                }
+            }
+
             fun executeSearch(authToken: String): Pair<Int, String> {
-                val req = Request.Builder()
-                    .url("${region.apiSchoolUrl.trimEnd('/')}/api/family/mobile/v1/notifications/search?student_id=$studentId")
+                val baseReq = Request.Builder()
+                    .url("https://school.mos.ru/api/family/mobile/v1/notifications/search?student_id=$studentId")
                     .get()
                     .addHeader("Authorization", "Bearer $authToken")
                     .addHeader("Auth-Token", authToken)
                     .addHeader("Profile-Id", profileId)
-                    .addHeader("X-Mes-Subsystem", "familymp")
+                    .addHeader("X-Mes-Subsystem", region.mesSubsystem)
                     .build()
+                val req = ru.mesh.expressive.data.remote.MeshNetworkClient.applyRegionAndAuthHeaders(
+                    request = baseReq,
+                    region = region,
+                    collegeRoleId = ru.mesh.expressive.data.remote.RegionRegistry.collegeRoleId
+                )
                 return client.newCall(req).execute().use { resp ->
                     resp.code to resp.body?.string().orEmpty()
                 }
             }
 
-            var (code, body) = executeSearch(token)
-            if (code == 401) {
+            var (code, body) = executeSearch(currentToken)
+            if (code == 401 || (code == 403 && ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(currentToken))) {
                 val refreshed = kotlinx.coroutines.runBlocking {
-                    ru.mesh.expressive.data.remote.OAuthManager(sessionManager, client).refreshTokens()
+                    ru.mesh.expressive.data.remote.OAuthManager.refreshMeshOrCookieSession(
+                        sessionManager = sessionManager,
+                        okHttpClient = client,
+                        failedToken = currentToken,
+                        force = code == 403
+                    )
                 }.getOrNull()
                 if (!refreshed.isNullOrBlank()) {
                     val retried = executeSearch(refreshed)
@@ -307,7 +328,10 @@ object MarksNotificationManager {
                 .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
                 .build()
-            pollClassmateBirthdays(context, sessionManager, client, token, profileId)
+            val latestToken = ru.mesh.expressive.data.local.TokenUtils
+                .normalizeRawToken(sessionManager.authToken)
+                .ifBlank { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(token) }
+            pollClassmateBirthdays(context, sessionManager, client, latestToken, profileId)
         } catch (_: Exception) {}
     }
 
@@ -340,7 +364,7 @@ object MarksNotificationManager {
             .post(reqBody)
             .addHeader("Authorization", "Bearer $token")
             .addHeader("Profile-id", profileId)
-            .addHeader("X-Mes-Subsystem", "familymp")
+            .addHeader("X-Mes-Subsystem", ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.mesSubsystem)
             .addHeader("client-type", "diary-mobile")
             .build()
 
