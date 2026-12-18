@@ -646,7 +646,8 @@ class CdzResultRepository(
 
     private companion object {
         const val BASE = "https://uchebnik.mos.ru"
-        const val UA = "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
+        val UA: String
+            get() = ru.mesh.expressive.data.remote.MeshAntiFraudGuard.browserUserAgent
         val TEXT_KEYS = setOf("text", "caption", "description", "comment")
         val ANSWER_KEYS = setOf(
             "ids", "options", "options_ids", "ids_order", "input_strings",

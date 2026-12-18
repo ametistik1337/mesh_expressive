@@ -49,8 +49,8 @@ class CdzSolveClient private constructor(
     companion object {
         const val BASE = "https://uchebnik.mos.ru"
         private const val SECURE = "$BASE/webtests/exam/rest/secure"
-        private const val UA =
-            "Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0"
+        private val UA: String
+            get() = ru.mesh.expressive.data.remote.MeshAntiFraudGuard.browserUserAgent
 
         private val CHALLENGE = Regex("""(?:/webtests)?(?:/exam)?/challenge/([0-9]+)""")
         private val SPEC_OR_TASK = Regex("""/(specification|task)/([0-9]+)""")

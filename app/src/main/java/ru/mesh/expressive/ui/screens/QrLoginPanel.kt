@@ -62,8 +62,8 @@ private const val QR_REDIRECT_URI = "$QR_SCHOOL/v3/auth/sudir/callback"
 private const val QR_CLIENT_ID = "dnevnik.mos.ru"
 private const val QR_SCOPE =
     "openid profile birthday contacts snils blitz_user_rights blitz_change_password offline_access"
-private const val QR_USER_AGENT =
-    "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0"
+private val QR_USER_AGENT: String
+    get() = ru.mesh.expressive.data.remote.MeshAntiFraudGuard.browserUserAgent
 private const val QR_HTML_ACCEPT =
     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 private const val QR_JSON_ACCEPT = "application/json, text/javascript, */*; q=0.01"

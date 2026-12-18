@@ -17,15 +17,14 @@ class M3PressMorphShapeTest {
 
     @Test
     fun `circle button at 40dp morphs to 8dp when pressed`() {
-        var progress = 0f
-        val shape = M3PressMorphShape(CircleShape, progress = { progress })
         val size = Size(120f, 40f)
 
-        val rest = shape.createOutline(size, LayoutDirection.Ltr, density) as Outline.Rounded
+        val rest = M3PressMorphShape(CircleShape, progress = 0f)
+            .createOutline(size, LayoutDirection.Ltr, density) as Outline.Rounded
         assertEquals(20f, rest.roundRect.topLeftCornerRadius.x, 0.01f)
 
-        progress = 1f
-        val pressed = shape.createOutline(size, LayoutDirection.Ltr, density) as Outline.Rounded
+        val pressed = M3PressMorphShape(CircleShape, progress = 1f)
+            .createOutline(size, LayoutDirection.Ltr, density) as Outline.Rounded
         assertEquals(8f, pressed.roundRect.topLeftCornerRadius.x, 0.01f)
         assertEquals(8f, pressed.roundRect.topRightCornerRadius.x, 0.01f)
         assertEquals(8f, pressed.roundRect.bottomRightCornerRadius.x, 0.01f)
@@ -34,7 +33,7 @@ class M3PressMorphShapeTest {
 
     @Test
     fun `medium 56dp and large 96dp buttons follow M3 pressed corner tokens`() {
-        val shape = M3PressMorphShape(RoundedCornerShape(percent = 50), progress = { 1f })
+        val shape = M3PressMorphShape(RoundedCornerShape(percent = 50), progress = 1f)
 
         val medium = shape.createOutline(Size(180f, 56f), LayoutDirection.Ltr, density) as Outline.Rounded
         assertEquals(12f, medium.roundRect.topLeftCornerRadius.x, 0.01f)
@@ -51,18 +50,15 @@ class M3PressMorphShapeTest {
             topEnd = CornerSize(8.dp),
             bottomEnd = CornerSize(8.dp)
         )
-        var progress = 0.5f
-        val morph = M3PressMorphShape(firstShape, progress = { progress })
         val size = Size(100f, 40f)
 
-        val mid = morph.createOutline(size, LayoutDirection.Ltr, density) as Outline.Rounded
-        assertEquals(14f, mid.roundRect.topLeftCornerRadius.x, 0.01f)
-        assertEquals(11f, mid.roundRect.topRightCornerRadius.x, 0.01f)
+        val mid = computeMorphedCorners(firstShape, size, LayoutDirection.Ltr, density, progress = 0.5f)
+        assertEquals(14f, mid.topLeft, 0.01f)
+        assertEquals(11f, mid.topRight, 0.01f)
 
-        progress = 1f
-        val pressed = morph.createOutline(size, LayoutDirection.Ltr, density) as Outline.Rounded
-        assertEquals(8f, pressed.roundRect.topLeftCornerRadius.x, 0.01f)
-        assertEquals(14f, pressed.roundRect.topRightCornerRadius.x, 0.01f)
-        assertTrue(pressed.roundRect.topRightCornerRadius.x > 8f)
+        val pressed = computeMorphedCorners(firstShape, size, LayoutDirection.Ltr, density, progress = 1f)
+        assertEquals(8f, pressed.topLeft, 0.01f)
+        assertEquals(14f, pressed.topRight, 0.01f)
+        assertTrue(pressed.topRight > 8f)
     }
 }

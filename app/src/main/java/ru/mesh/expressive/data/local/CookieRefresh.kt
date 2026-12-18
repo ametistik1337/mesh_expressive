@@ -1,6 +1,7 @@
 package ru.mesh.expressive.data.local
 
 import android.util.Log
+import ru.mesh.expressive.data.remote.MeshAntiFraudGuard
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -19,8 +20,8 @@ object CookieRefresh {
     private const val TAG = "CookieRefresh"
     private const val SCHOOL = "https://school.mos.ru"
     private const val LOGIN = "https://login.mos.ru"
-    private const val UA =
-        "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0"
+    private val UA: String
+        get() = MeshAntiFraudGuard.browserUserAgent
     private const val HTML_ACCEPT =
         "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 
@@ -120,15 +121,25 @@ object CookieRefresh {
         roleCookie: String = ""
     ): Result? {
         if (!hasRefreshableSessionCookies(jar)) return null
+        if (!MeshAntiFraudGuard.canAttemptCookieRefresh()) {
+            Log.d(TAG, "cookie refresh skipped: antifraud cooldown active")
+            return null
+        }
         return try {
             val cookies = LinkedHashMap(jar)
             val old = cookies["aupd_token"]
             Log.d(TAG, "cookie refresh started (${cookies.size} cookies, college=$isCollege)")
 
             var response = get("$SCHOOL/v3/auth/sudir/login", "$SCHOOL/", cookies, isCollege, roleCookie)
+            if (MeshAntiFraudGuard.isSuspiciousOrBlocked(response.code, response.body)) {
+                MeshAntiFraudGuard.recordCookieRefreshFailure(hardBlock = true)
+                Log.w(TAG, "cookie refresh aborted: suspicious/captcha/429 on login entry (code=${response.code})")
+                return null
+            }
             var nextUrl = response.location?.let { resolve(response.url, it) }
                 ?: oauthUrlFromHtml(response.body)
                 ?: run {
+                    MeshAntiFraudGuard.recordCookieRefreshFailure(hardBlock = false)
                     Log.d(TAG, "cookie refresh: no OAuth entry")
                     return null
                 }
@@ -137,6 +148,11 @@ object CookieRefresh {
             var hops = 0
             while (!isCallbackUrl(nextUrl) && hops < MAX_REDIRECT_HOPS) {
                 response = get(nextUrl, referer, cookies, isCollege, roleCookie)
+                if (MeshAntiFraudGuard.isSuspiciousOrBlocked(response.code, response.body)) {
+                    MeshAntiFraudGuard.recordCookieRefreshFailure(hardBlock = true)
+                    Log.w(TAG, "cookie refresh aborted: suspicious/captcha/429 on hop $hops (code=${response.code})")
+                    return null
+                }
                 referer = response.url
                 nextUrl = response.location?.let { resolve(response.url, it) }
                     ?: oauthUrlFromHtml(response.body)
@@ -144,6 +160,7 @@ object CookieRefresh {
                 hops++
             }
             if (!isCallbackUrl(nextUrl)) {
+                MeshAntiFraudGuard.recordCookieRefreshFailure(hardBlock = false)
                 Log.d(TAG, "cookie refresh: OAuth did not reach callback (hops=$hops)")
                 return null
             }
@@ -153,6 +170,11 @@ object CookieRefresh {
             var callbackHops = 0
             while (callbackUrl != null && callbackHops < 3) {
                 val cbResp = get(callbackUrl, callbackReferer, cookies, isCollege, roleCookie)
+                if (MeshAntiFraudGuard.isSuspiciousOrBlocked(cbResp.code, cbResp.body)) {
+                    MeshAntiFraudGuard.recordCookieRefreshFailure(hardBlock = true)
+                    Log.w(TAG, "cookie refresh aborted: suspicious/captcha/429 on callback (code=${cbResp.code})")
+                    return null
+                }
                 val loc = cbResp.location?.let { resolve(cbResp.url, it) }
                 if (loc != null && loc != callbackUrl && (cookies["aupd_token"].isNullOrBlank() || cookies["aupd_token"] == old)) {
                     callbackReferer = cbResp.url
@@ -166,9 +188,11 @@ object CookieRefresh {
             val fresh = cookies["aupd_token"]?.takeIf { candidate ->
                 candidate.isNotBlank() && ((old != null && candidate != old) || TokenUtils.isFreshJwt(candidate))
             } ?: run {
+                MeshAntiFraudGuard.recordCookieRefreshFailure(hardBlock = false)
                 Log.d(TAG, "cookie refresh: aupd_token was not rotated")
                 return null
             }
+            MeshAntiFraudGuard.recordCookieRefreshSuccess()
             Log.d(TAG, "cookie refresh: token renewed")
             Result(fresh, cookies)
         } catch (e: Exception) {
@@ -177,7 +201,7 @@ object CookieRefresh {
         }
     }
 
-    private class Http(val url: String, val location: String?, val body: String)
+    private class Http(val url: String, val code: Int, val location: String?, val body: String)
 
     private fun get(
         url: String,
@@ -194,6 +218,7 @@ object CookieRefresh {
             useCaches = false
             runCatching { setRequestProperty("User-Agent", UA) }
             runCatching { setRequestProperty("Accept", HTML_ACCEPT) }
+            runCatching { setRequestProperty("Accept-Language", MeshAntiFraudGuard.ACCEPT_LANGUAGE_RU) }
             runCatching { setRequestProperty("Referer", referer) }
             runCatching {
                 setRequestProperty(
@@ -203,12 +228,12 @@ object CookieRefresh {
             }
         }
         try {
-            connection.responseCode
+            val code = connection.responseCode
             storeCookies(connection, cookies)
             val location = connection.getHeaderField("Location")
             val stream = runCatching { connection.inputStream }.getOrNull() ?: connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            return Http(url, location, body)
+            return Http(url, code, location, body)
         } finally {
             connection.disconnect()
         }

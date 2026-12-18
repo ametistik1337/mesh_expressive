@@ -1592,8 +1592,16 @@ object MeshNetworkClient {
         }
 
         val now = System.currentTimeMillis()
+        if (response.code == 429) {
+            val pauseMs = MeshAntiFraudGuard.recordRateLimit(response.header("Retry-After"), now)
+            ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                "ANTIFRAUD",
+                "HTTP 429 on $path, pause ${pauseMs / 1000}s (skip refresh)"
+            )
+            return@Interceptor response
+        }
         val tokenForExpiryCheck = requestToken.orEmpty()
-        val shouldRefresh = shouldAttemptTokenRefreshOnResponse(
+        val shouldRefresh = !MeshAntiFraudGuard.isRateLimited(now) && shouldAttemptTokenRefreshOnResponse(
             statusCode = response.code,
             path = path,
             hasAuthHeader = requestToken != null,

@@ -59,7 +59,7 @@ fun CdzRemoteImage(
                 connection.instanceFollowRedirects = true
                 connection.setRequestProperty(
                     "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/147.0 Mobile Safari/537.36"
+                    ru.mesh.expressive.data.remote.MeshAntiFraudGuard.browserUserAgent
                 )
                 connection.setRequestProperty("Referer", "https://uchebnik.mos.ru/")
                 CookieManager.getInstance().getCookie(url)

@@ -80,13 +80,75 @@ object M3ButtonMotionDefaults {
     }
 }
 
+internal data class MorphedCornerRadii(
+    val topLeft: Float,
+    val topRight: Float,
+    val bottomRight: Float,
+    val bottomLeft: Float
+)
+
+internal fun computeMorphedCorners(
+    baseShape: Shape,
+    size: Size,
+    layoutDirection: LayoutDirection,
+    density: Density,
+    progress: Float,
+    pressedCornerRadius: Dp? = null,
+    innerCornerPressedRadius: Dp = 14.dp,
+    symmetricFallbackPx: Float? = null
+): MorphedCornerRadii {
+    val p = progress.coerceIn(0f, 1.15f)
+    val maxRadius = (minOf(size.width, size.height) * 0.5f).coerceAtLeast(0f)
+    val defaultPressedPx = pressedCornerRadius?.let { with(density) { it.toPx() } }
+        ?: M3ButtonMotionDefaults.pressedCornerPxForHeight(size.height, density)
+    val innerExpandedPx = with(density) { innerCornerPressedRadius.toPx() }.coerceAtMost(maxRadius)
+
+    val corners = if (baseShape is CornerBasedShape) {
+        baseShape
+    } else if (baseShape == CircleShape) {
+        RoundedCornerShape(percent = 50)
+    } else {
+        val fallback = symmetricFallbackPx ?: maxRadius
+        RoundedCornerShape(CornerSize(fallback))
+    }
+
+    val baseTL = corners.topStart.toPx(size, density).coerceIn(0f, maxRadius)
+    val baseTR = corners.topEnd.toPx(size, density).coerceIn(0f, maxRadius)
+    val baseBR = corners.bottomEnd.toPx(size, density).coerceIn(0f, maxRadius)
+    val baseBL = corners.bottomStart.toPx(size, density).coerceIn(0f, maxRadius)
+
+    fun morphCorner(basePx: Float): Float {
+        // Если базовый угол уже маленький (например, внутренний угол сегмента <= 10dp),
+        // плавно смягчаем его в сторону innerExpandedPx; иначе — сжимаем к M3 pressed radius.
+        val targetPx = if (basePx <= defaultPressedPx + 2f && pressedCornerRadius == null) {
+            innerExpandedPx
+        } else {
+            defaultPressedPx.coerceAtMost(maxRadius)
+        }
+        return (basePx + (targetPx - basePx) * p).coerceIn(0f, maxRadius)
+    }
+
+    val tl = morphCorner(baseTL)
+    val tr = morphCorner(baseTR)
+    val br = morphCorner(baseBR)
+    val bl = morphCorner(baseBL)
+
+    return MorphedCornerRadii(
+        topLeft = if (layoutDirection == LayoutDirection.Ltr) tl else tr,
+        topRight = if (layoutDirection == LayoutDirection.Ltr) tr else tl,
+        bottomRight = if (layoutDirection == LayoutDirection.Ltr) br else bl,
+        bottomLeft = if (layoutDirection == LayoutDirection.Ltr) bl else br
+    )
+}
+
 /**
  * Форма с пружинной интерполяцией всех 4 углов при нажатии и удержании.
- * Читает progress внутри createOutline, чтобы не триггерить рекомпозицию родителя.
+ * data class с числовым progress гарантирует, что BackgroundNode/BorderNode/clip
+ * сбросят кэш Outline на каждом кадре анимации (иначе same-instance Shape кэшируется навсегда).
  */
-class M3PressMorphShape(
+data class M3PressMorphShape(
     private val baseShape: Shape,
-    private val progress: () -> Float,
+    private val progress: Float,
     private val pressedCornerRadius: Dp? = null,
     private val innerCornerPressedRadius: Dp = 14.dp,
     private val symmetricFallbackPx: Float? = null
@@ -96,57 +158,28 @@ class M3PressMorphShape(
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
-        val p = progress().coerceIn(0f, 1.15f)
+        val p = progress.coerceIn(0f, 1.15f)
         if (p <= 0.001f || size.width <= 0f || size.height <= 0f) {
             return baseShape.createOutline(size, layoutDirection, density)
         }
 
-        val maxRadius = (minOf(size.width, size.height) * 0.5f).coerceAtLeast(0f)
-        val defaultPressedPx = pressedCornerRadius?.let { with(density) { it.toPx() } }
-            ?: M3ButtonMotionDefaults.pressedCornerPxForHeight(size.height, density)
-        val innerExpandedPx = with(density) { innerCornerPressedRadius.toPx() }.coerceAtMost(maxRadius)
-
-        val corners = if (baseShape is CornerBasedShape) {
-            baseShape
-        } else if (baseShape == CircleShape) {
-            RoundedCornerShape(percent = 50)
-        } else {
-            val fallback = symmetricFallbackPx ?: maxRadius
-            RoundedCornerShape(CornerSize(fallback))
-        }
-
-        val baseTL = corners.topStart.toPx(size, density).coerceIn(0f, maxRadius)
-        val baseTR = corners.topEnd.toPx(size, density).coerceIn(0f, maxRadius)
-        val baseBR = corners.bottomEnd.toPx(size, density).coerceIn(0f, maxRadius)
-        val baseBL = corners.bottomStart.toPx(size, density).coerceIn(0f, maxRadius)
-
-        fun morphCorner(basePx: Float): Float {
-            // Если базовый угол уже маленький (например, внутренний угол сегмента <= 10dp),
-            // плавно смягчаем его в сторону innerExpandedPx; иначе — сжимаем к M3 pressed radius.
-            val targetPx = if (basePx <= defaultPressedPx + 2f && pressedCornerRadius == null) {
-                innerExpandedPx
-            } else {
-                defaultPressedPx.coerceAtMost(maxRadius)
-            }
-            return (basePx + (targetPx - basePx) * p).coerceIn(0f, maxRadius)
-        }
-
-        val tl = morphCorner(baseTL)
-        val tr = morphCorner(baseTR)
-        val br = morphCorner(baseBR)
-        val bl = morphCorner(baseBL)
-
-        val topLeft = if (layoutDirection == LayoutDirection.Ltr) tl else tr
-        val topRight = if (layoutDirection == LayoutDirection.Ltr) tr else tl
-        val bottomRight = if (layoutDirection == LayoutDirection.Ltr) br else bl
-        val bottomLeft = if (layoutDirection == LayoutDirection.Ltr) bl else br
+        val r = computeMorphedCorners(
+            baseShape = baseShape,
+            size = size,
+            layoutDirection = layoutDirection,
+            density = density,
+            progress = p,
+            pressedCornerRadius = pressedCornerRadius,
+            innerCornerPressedRadius = innerCornerPressedRadius,
+            symmetricFallbackPx = symmetricFallbackPx
+        )
 
         val roundRect = RoundRect(
             rect = Rect(0f, 0f, size.width, size.height),
-            topLeft = CornerRadius(topLeft, topLeft),
-            topRight = CornerRadius(topRight, topRight),
-            bottomRight = CornerRadius(bottomRight, bottomRight),
-            bottomLeft = CornerRadius(bottomLeft, bottomLeft)
+            topLeft = CornerRadius(r.topLeft, r.topLeft),
+            topRight = CornerRadius(r.topRight, r.topRight),
+            bottomRight = CornerRadius(r.bottomRight, r.bottomRight),
+            bottomLeft = CornerRadius(r.bottomLeft, r.bottomLeft)
         )
         return Outline.Rounded(roundRect)
     }
@@ -240,10 +273,13 @@ fun rememberM3PressMorphShape(
     pressedCornerRadius: Dp? = null
 ): Pair<Shape, State<Float>> {
     val pressProgress = rememberM3PressProgress(interactionSource, enabled)
-    val morphShape = remember(baseShape, pressedCornerRadius, pressProgress) {
+    val p = pressProgress.value
+    val morphShape = if (p <= 0.001f) {
+        baseShape
+    } else {
         M3PressMorphShape(
             baseShape = baseShape,
-            progress = { pressProgress.value },
+            progress = p,
             pressedCornerRadius = pressedCornerRadius
         )
     }

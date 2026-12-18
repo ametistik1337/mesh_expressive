@@ -91,7 +91,7 @@ object MarksNotificationManager {
             return
         }
 
-        val intervalMin = sessionManager.marksNotifyIntervalMin.coerceAtLeast(1)
+        val intervalMin = sessionManager.marksNotifyIntervalMin.coerceAtLeast(10)
         val intervalMs = intervalMin * 60_000L
 
         if (intervalMin < 15) {
@@ -203,13 +203,25 @@ object MarksNotificationManager {
             }
 
             var (code, body) = executeSearch(currentToken)
-            if (code == 401 || (code == 403 && ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(currentToken))) {
+            if (ru.mesh.expressive.data.remote.MeshAntiFraudGuard.isSuspiciousOrBlocked(code, body)) {
+                notificationsSearchBackoffUntilMs = System.currentTimeMillis() +
+                    ru.mesh.expressive.data.remote.MeshAntiFraudGuard.HARD_BLOCK_COOLDOWN_MS
+                ru.mesh.expressive.data.remote.MeshAntiFraudGuard.recordRateLimit(null)
+                RegionDiagnosticsLog.log(
+                    "ANTIFRAUD",
+                    "notifications/search HTTP $code suspicious/429 (rgn=${region.rgn}), backoff 60m"
+                )
+                return
+            }
+            if ((code == 401 || (code == 403 && ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(currentToken))) &&
+                !ru.mesh.expressive.data.remote.MeshAntiFraudGuard.isRateLimited()
+            ) {
                 val refreshed = kotlinx.coroutines.runBlocking {
                     ru.mesh.expressive.data.remote.OAuthManager.refreshMeshOrCookieSession(
                         sessionManager = sessionManager,
                         okHttpClient = client,
                         failedToken = currentToken,
-                        force = code == 403
+                        force = false
                     )
                 }.getOrNull()
                 if (!refreshed.isNullOrBlank()) {

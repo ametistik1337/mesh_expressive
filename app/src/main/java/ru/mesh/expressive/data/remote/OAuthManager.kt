@@ -177,7 +177,10 @@ class OAuthManager(
                     return@withLock Result.success(curRaw)
                 }
                 val rawCookies = sessionManager.authCookies
-                if (region.usesMosRuOAuth && !rawCookies.isNullOrBlank()) {
+                if (region.usesMosRuOAuth &&
+                    !rawCookies.isNullOrBlank() &&
+                    MeshAntiFraudGuard.canAttemptCookieRefresh()
+                ) {
                     val cookieRes = runCatching {
                         val jar = ru.mesh.expressive.data.local.CookieRefresh.parseJar(rawCookies)
                         ru.mesh.expressive.data.local.CookieRefresh.refresh(
