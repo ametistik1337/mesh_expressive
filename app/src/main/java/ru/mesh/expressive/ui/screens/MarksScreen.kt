@@ -1004,9 +1004,10 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                                 Text(
                                     text = "Оценка $grade",
