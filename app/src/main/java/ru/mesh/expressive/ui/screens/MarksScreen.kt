@@ -35,7 +35,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -182,6 +184,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     var gradeFilterMask by rememberSaveable { mutableIntStateOf(ALL_GRADES_MASK) }
     var showGradeFilterDialog by remember { mutableStateOf(false) }
     var gradeFilterStripVisible by rememberSaveable { mutableStateOf(false) }
+    var viewToggleWidthPx by remember { mutableIntStateOf(0) }
 
     val availableControlForms = remember(displaySubjectSummaries) {
         displaySubjectSummaries
@@ -541,97 +544,109 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     )
                 }
 
-                // 3. Mode Header with Segmented Selector (Предметы / Даты)
+                // 3. Mode Header with Segmented Selector (Предметы / Даты) + кнопка фильтра под ним
                 item(key = "mode_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Оценки",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = when {
-                                    activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
-                                    viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
-                                    else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Expressive Chip Segmented Selector (Чипсины)
-                        ExpressiveChipSegmentedToggle(
-                            items = listOf(MarksViewMode.BY_SUBJECT, MarksViewMode.BY_DATE),
-                            selectedItem = viewMode,
-                            onItemSelected = { viewModel.setMarksViewMode(it) },
-                            label = { when (it) { MarksViewMode.BY_SUBJECT -> "Предметы"; MarksViewMode.BY_DATE -> "Даты" } },
-                            icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject; MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth } }
-                        )
-                    }
-                }
-
-                // 3b. Кнопка фильтра по оценкам (5 / 4 / 3 / 2): открывает полоску, полоска — диалог
-                item(key = "grade_filter_button") {
                     val filterActive = gradeFilterMask != ALL_GRADES_MASK
                     val selectedGrades = FILTER_GRADES.filter { isGradeSelected(gradeFilterMask, it) }
-                    val buttonShape = RoundedCornerShape(16.dp)
+                    val buttonShape = RoundedCornerShape(12.dp)
                     val stripShape = RoundedCornerShape(22.dp)
                     val isDark = LocalIsDarkTheme.current
+                    val density = LocalDensity.current
+                    val isFilterExpanded = filterActive || gradeFilterStripVisible
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.End
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            onClick = { gradeFilterStripVisible = !gradeFilterStripVisible },
-                            shape = buttonShape,
-                            color = if (filterActive || gradeFilterStripVisible) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            contentColor = if (filterActive || gradeFilterStripVisible) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            modifier = Modifier
-                                .height(40.dp)
-                                .wrapContentWidth()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FilterList,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    text = "Оценки",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Фильтр оценок",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = when {
+                                        activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
+                                        viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
+                                        else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = if (gradeFilterStripVisible) "Свернуть фильтр" else "Развернуть фильтр",
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                // Expressive Chip Segmented Selector (Чипсины)
+                                ExpressiveChipSegmentedToggle(
+                                    items = listOf(MarksViewMode.BY_SUBJECT, MarksViewMode.BY_DATE),
+                                    selectedItem = viewMode,
+                                    onItemSelected = { viewModel.setMarksViewMode(it) },
+                                    label = { when (it) { MarksViewMode.BY_SUBJECT -> "Предметы"; MarksViewMode.BY_DATE -> "Даты" } },
+                                    icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject; MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth } },
+                                    modifier = Modifier.onGloballyPositioned { viewToggleWidthPx = it.size.width }
+                                )
+
+                                // 3b. Кнопка фильтра по оценкам: открывает полоску, полоска — диалог
+                                Surface(
+                                    onClick = { gradeFilterStripVisible = !gradeFilterStripVisible },
+                                    shape = buttonShape,
+                                    color = if (isFilterExpanded) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                                    contentColor = if (isFilterExpanded) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier
-                                        .size(20.dp)
-                                        .rotate(if (gradeFilterStripVisible) 180f else 0f)
-                                )
+                                        .then(
+                                            if (viewToggleWidthPx > 0) {
+                                                Modifier.width(with(density) { viewToggleWidthPx.toDp() })
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .height(36.dp)
+                                        .cardBackdropBlur(buttonShape)
+                                        .clip(buttonShape)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FilterList,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Фильтр",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isFilterExpanded) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = if (gradeFilterStripVisible) "Свернуть фильтр" else "Развернуть фильтр",
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .rotate(if (gradeFilterStripVisible) 180f else 0f)
+                                        )
+                                    }
+                                }
                             }
                         }
 
