@@ -264,6 +264,7 @@ internal fun mergeHomeworkLists(
                     val existing = merged[pk]
                     if (existing != null) {
                         merged[pk] = existing.copy(
+                            homeworkEntryId = existing.homeworkEntryId ?: item.homeworkEntryId,
                             lessonId = existing.lessonId ?: item.lessonId,
                             hasDigitalTest = existing.hasDigitalTest || item.hasDigitalTest,
                             digitalTestUrl = existing.digitalTestUrl ?: item.digitalTestUrl,
@@ -729,6 +730,9 @@ class MeshRepository(val sessionManager: SessionManager) {
     val isClassmatesLoading: StateFlow<Boolean> = _isClassmatesLoading.asStateFlow()
 
     internal val launchUrlCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    internal val materialToHomeworkEntryCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal val entryStudentToHomeworkEntryCache = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    internal val challengeToMaterialEntryCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
 
     internal val _rewards = MutableStateFlow<List<RewardItem>>(DemoMockDataProvider.rewards)
     val rewards: StateFlow<List<RewardItem>> = _rewards.asStateFlow()
@@ -2269,6 +2273,9 @@ class MeshRepository(val sessionManager: SessionManager) {
     suspend fun saveAuthToken(token: String) {
         sessionManager.clearCache()
         launchUrlCache.clear()
+        materialToHomeworkEntryCache.clear()
+        entryStudentToHomeworkEntryCache.clear()
+        challengeToMaterialEntryCache.clear()
         lastUnauthorizedNotifyMs = 0L
         MeshNetworkClient.resetAuthState()
         ru.mesh.expressive.data.remote.OAuthManager.resetGlobalRefreshState()
@@ -2281,6 +2288,9 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     private fun clearToEmpty() {
         launchUrlCache.clear()
+        materialToHomeworkEntryCache.clear()
+        entryStudentToHomeworkEntryCache.clear()
+        challengeToMaterialEntryCache.clear()
         _studentProfile.value = StudentProfile()
         _weekSchedule.value = emptyMap()
         _scheduleToday.value = emptyList()
@@ -3408,6 +3418,21 @@ class MeshRepository(val sessionManager: SessionManager) {
         // 3. Домашние задания (Mobile API + Web fallback + EventCalendar)
         try {
             val primaryHwList = if (dynamicStudentId > 0) {
+                val webHwDeferred = if (!RegionRegistry.currentRegion.isGosuslugiProvider && !RegionRegistry.currentRegion.isCollege) {
+                    async {
+                        runCatching {
+                            val (rawTok, bearerTok) = currentRawAndBearer()
+                            MeshNetworkClient.familyWebApi.getHomeworks(
+                                token = rawTok,
+                                profileId = dynamicProfileId,
+                                studentId = dynamicStudentId,
+                                from = twoWeeksAgoStr,
+                                to = twoWeeksAheadStr,
+                                bearerToken = bearerTok
+                            )
+                        }.getOrNull()
+                    }
+                } else null
                 val hwResp = runCatching {
                     fetchMobileOrWeb(
                         mobileCall = { bearer ->
@@ -3445,6 +3470,25 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "homeworks/short HTTP ${hwResp.code()} college=${RegionRegistry.currentRegion.isCollege} sid=$dynamicStudentId pid=$dynamicProfileId"
                     )
                 }
+                val webHwByEntryStudentId = mutableMapOf<Long, WebHomeworkItemDTO>()
+                val webHwResp = runCatching { webHwDeferred?.await() }.getOrNull()
+                if (webHwResp != null && webHwResp.isSuccessful) {
+                    webHwResp.body()?.payload.orEmpty().forEach { wHw ->
+                        val entryId = wHw.homeworkEntryId?.takeIf { it > 0L }
+                        val esId = wHw.homeworkEntryStudentId?.takeIf { it > 0L }
+                        if (entryId != null) {
+                            if (esId != null) {
+                                entryStudentToHomeworkEntryCache[esId] = entryId
+                                webHwByEntryStudentId[esId] = wHw
+                            }
+                            (wHw.materials.orEmpty() + wHw.additionalMaterials.orEmpty()).forEach { mat ->
+                                mat.uuid?.trim()?.takeIf { it.isNotBlank() }?.let { uuid ->
+                                    materialToHomeworkEntryCache[uuid.lowercase()] = entryId
+                                }
+                            }
+                        }
+                    }
+                }
                 if (hwResp != null && hwResp.isSuccessful && hwResp.body() != null) {
                     val payload = hwResp.body()!!.payload.orEmpty()
                     payload.mapIndexed { idx, item ->
@@ -3460,11 +3504,29 @@ class MeshRepository(val sessionManager: SessionManager) {
                         val formattedTargetDate = formatApiDateToReadable(rawTargetDate, todayStr, tomorrowStr)
                         val (parsedHasDigitalTest, parsedMaterialRefs, parsedMatUuidsCount) =
                             parseHomeworkMaterialsAmount(item.materialsAmount, item.homeworkEntryStudentId)
+                        val webHwMatch = item.homeworkEntryStudentId?.let { webHwByEntryStudentId[it] }
+                        val resolvedHwEntryId = webHwMatch?.homeworkEntryId?.takeIf { it > 0L }
+                            ?: item.homeworkEntryStudentId?.let { entryStudentToHomeworkEntryCache[it] }
+                            ?: parsedMaterialRefs.firstNotNullOfOrNull { materialToHomeworkEntryCache[it.uuid.lowercase()] }
+                        val effectiveMaterialRefs = if (parsedMaterialRefs.isNotEmpty()) {
+                            parsedMaterialRefs
+                        } else {
+                            (webHwMatch?.materials.orEmpty() + webHwMatch?.additionalMaterials.orEmpty())
+                                .mapNotNull { mat ->
+                                    val uuid = mat.uuid?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                    HomeworkMaterialRef(
+                                        uuid = uuid,
+                                        selectedMode = mat.selectedMode?.takeIf { it.isNotBlank() } ?: "execute",
+                                        homeworkEntryStudentId = item.homeworkEntryStudentId
+                                    )
+                                }.distinctBy { "${it.uuid}_${it.selectedMode}" }
+                        }
                         HomeworkItem(
                             id = item.homeworkEntryStudentId?.toString()
                                 ?: "hw_${item.lessonId ?: 0}_${item.subjectId ?: 0}_${dueDate}_${idx}",
                             homeworkEntryStudentId = item.homeworkEntryStudentId,
-                            lessonId = item.lessonId,
+                            homeworkEntryId = resolvedHwEntryId,
+                            lessonId = item.lessonId ?: webHwMatch?.lessonId,
                             subject = item.subjectName ?: "Предмет",
                             subjectId = item.subjectId ?: 0L,
                             description = deduplicateHomeworkText(item.description) ?: "Задание",
@@ -3493,12 +3555,12 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     url = downloadUrl
                                 )
                             },
-                            materialRefs = parsedMaterialRefs,
+                            materialRefs = effectiveMaterialRefs,
                             rawDueDate = dueDate,
                             rawTargetDate = rawTargetDate,
                             targetDate = formattedTargetDate,
                             assignedDate = dateAssigned,
-                            materialsCount = parsedMatUuidsCount + (item.attachments?.size ?: 0),
+                            materialsCount = maxOf(parsedMatUuidsCount, effectiveMaterialRefs.size) + (item.attachments?.size ?: 0),
                             type = item.type
                         )
                     }
@@ -5415,8 +5477,19 @@ class MeshRepository(val sessionManager: SessionManager) {
                     Triple(it, false, Pair<Long?, Long?>(null, null))
                 }
                 val hwEntries = b.lessonHomeworks.orEmpty().flatMap { hwItem ->
-                    val hwIds = hwItem.homeworkEntryStudentId to hwItem.homeworkEntryId
-                    hwItem.additionalMaterials.orEmpty().map { Triple(it, true, hwIds) }
+                    val realEntryId = hwItem.homeworkEntryId?.takeIf { it > 0L }
+                        ?: hwItem.homeworkEntryStudentId?.let { entryStudentToHomeworkEntryCache[it] }
+                    if (realEntryId != null && hwItem.homeworkEntryStudentId != null) {
+                        entryStudentToHomeworkEntryCache[hwItem.homeworkEntryStudentId] = realEntryId
+                    }
+                    val hwIds = hwItem.homeworkEntryStudentId to realEntryId
+                    hwItem.additionalMaterials.orEmpty().map { mat ->
+                        val matUuid = mat.uuid?.trim()?.takeIf { it.isNotBlank() }
+                        if (matUuid != null && realEntryId != null) {
+                            materialToHomeworkEntryCache[matUuid.lowercase()] = realEntryId
+                        }
+                        Triple(mat, true, hwIds)
+                    }
                 }
                 val rawMaterialEntries = (lessonEntries + hwEntries).distinctBy { (mat, isHw, hwIds) ->
                     "${isHw}_${hwIds.first ?: 0L}_${hwIds.second ?: 0L}_${mat.id ?: 0L}_${mat.uuid.orEmpty()}_${mat.urls?.firstOrNull()?.url.orEmpty()}_${mat.title.orEmpty()}"
@@ -5553,7 +5626,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 ?: mat.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
 
                             val isGosuslugiLink = rawLink?.contains("gosuslugi.ru") == true
-                            val launchHwEntryIds = listOfNotNull(hwIds.second).distinct()
+                            val resolvedEntryIdForMat = hwIds.second
+                                ?: materialUuid?.let { materialToHomeworkEntryCache[it.lowercase()] }
+                            val launchHwEntryIds = listOfNotNull(resolvedEntryIdForMat).distinct()
                             val partnerLaunchUrl = if (isHw && !isGosuslugiLink && !materialUuid.isNullOrBlank() && !bearerToken.isNullOrBlank()) {
                                 launchHwEntryIds.firstNotNullOfOrNull { entryId ->
                                     fetchHomeworkLaunchUrl(
@@ -5587,6 +5662,12 @@ class MeshRepository(val sessionManager: SessionManager) {
 
                             val lrsStatus = mat.uuid?.let { lrsResultsMap[it] }
 
+                            if (!materialUuid.isNullOrBlank() && resolvedEntryIdForMat != null && resolvedEntryIdForMat > 0L) {
+                                Regex("""/challenge/([0-9]+)""")
+                                    .find(java.net.URLDecoder.decode(finalUrl.orEmpty(), "UTF-8"))
+                                    ?.groupValues?.getOrNull(1)
+                                    ?.let { cid -> challengeToMaterialEntryCache[cid] = materialUuid to resolvedEntryIdForMat }
+                            }
                             testMaterials.add(
                                 LessonMaterialItem(
                                     title = matTitle,
@@ -5597,7 +5678,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     needsReview = lrsStatus?.needsReview == true,
                                     resultScoreText = lrsStatus?.scoreText,
                                     materialUuid = materialUuid,
-                                    homeworkEntryId = hwIds.second ?: hwIds.first
+                                    homeworkEntryId = resolvedEntryIdForMat
                                 )
                             )
                         } else {
@@ -5622,13 +5703,18 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 }
 
                             if (!fileUrl.isNullOrBlank()) {
+                                val fileMatUuid = detailed?.uuid?.takeIf { it.isNotBlank() } ?: mat.uuid?.takeIf { it.isNotBlank() }
+                                val fileEntryId = if (isHw) {
+                                    hwIds.second ?: fileMatUuid?.let { materialToHomeworkEntryCache[it.lowercase()] }
+                                } else null
                                 fileMaterials.add(
                                     LessonMaterialItem(
                                         title = matTitle,
                                         typeName = matTypeName,
                                         url = fileUrl,
                                         isFile = true,
-                                        materialUuid = detailed?.uuid?.takeIf { it.isNotBlank() } ?: mat.uuid?.takeIf { it.isNotBlank() },
+                                        materialUuid = fileMatUuid,
+                                        homeworkEntryId = fileEntryId,
                                         isLessonMaterial = !isHw
                                     )
                                 )
@@ -5765,51 +5851,33 @@ class MeshRepository(val sessionManager: SessionManager) {
         return vacations
     }
 
-    private fun isUsableEpguStudent(s: ru.mesh.expressive.data.remote.EpguStudentInfoDto): Boolean {
-        if (s.studentId.isBlank() || s.disabled == true) return false
-        val birth = s.birthDate?.take(10)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-        if (birth != null && java.time.Period.between(birth, java.time.LocalDate.now()).years < 6) {
-            return false
-        }
-        return !s.mdmId.isNullOrBlank() ||
-            !s.mdmUniversalId.isNullOrBlank() ||
-            s.regionActive == true ||
-            s.collegeRegionActive == true ||
-            !s.region.isNullOrBlank() ||
-            !s.collegeRegion.isNullOrBlank()
-    }
+    private fun isUsableEpguStudent(s: ru.mesh.expressive.data.remote.EpguStudentInfoDto): Boolean =
+        ru.mesh.expressive.data.remote.EpguStudentSelector.isUsableStudent(s)
 
     private fun pickBestEpguStudent(
         students: List<ru.mesh.expressive.data.remote.EpguStudentInfoDto>,
         savedStudentId: String?
-    ): ru.mesh.expressive.data.remote.EpguStudentInfoDto? {
-        val usable = students.filter(::isUsableEpguStudent)
-        if (!savedStudentId.isNullOrBlank()) {
-            usable.firstOrNull { it.studentId == savedStudentId }?.let { return it }
-        }
-        return usable.maxByOrNull { s ->
-            var score = 0
-            if (s.regionActive == true || s.collegeRegionActive == true) score += 8
-            if (!s.mdmId.isNullOrBlank() || !s.mdmUniversalId.isNullOrBlank()) score += 4
-            if (!s.region.isNullOrBlank() || !s.collegeRegion.isNullOrBlank()) score += 2
-            if (s.trusted != false) score += 1
-            score
-        } ?: students.firstOrNull { it.disabled != true } ?: students.firstOrNull()
-    }
+    ): ru.mesh.expressive.data.remote.EpguStudentInfoDto? =
+        ru.mesh.expressive.data.remote.EpguStudentSelector.pickBestStudent(students, savedStudentId)
 
-    private suspend fun fetchGosuslugiRemoteDataInternal() = withContext(Dispatchers.IO) {
+    private suspend fun fetchGosuslugiRemoteDataInternal(
+        forceRoleOverride: String? = null
+    ): Unit = withContext(Dispatchers.IO) {
         try {
             _epguSyncError.value = null
-            if (sessionManager.epguSessionId.isNullOrBlank() || sessionManager.epguAccessToken.isNullOrBlank()) {
-                val refreshRes = gosuslugiAuth.refreshSession(forceEsiaRefresh = true)
-                if (refreshRes.isFailure) {
+            val accessToken = sessionManager.epguAccessToken
+            val accessExpired = !accessToken.isNullOrBlank() &&
+                ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(accessToken)
+            if (sessionManager.epguSessionId.isNullOrBlank() || accessToken.isNullOrBlank() || accessExpired) {
+                val refreshRes = gosuslugiAuth.refreshSession(forceEsiaRefresh = accessExpired)
+                if (refreshRes.isFailure && (sessionManager.epguSessionId.isNullOrBlank() || accessToken.isNullOrBlank())) {
                     notifyUnauthorized()
                     return@withContext
                 }
             }
 
             // В ru.gosuslugi.school параметр role передается строго в верхнем регистре ("STUDENT" / "PARENT")
-            val hadSavedRole = sessionManager.epguRole?.takeIf { it == "STUDENT" || it == "PARENT" }
+            val hadSavedRole = forceRoleOverride ?: sessionManager.epguRole?.takeIf { it == "STUDENT" || it == "PARENT" }
             var detectedRole = hadSavedRole ?: "STUDENT"
             var studentsResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents(detectedRole) }
             if (studentsResp.code() == 401) {
@@ -5822,9 +5890,14 @@ class MeshRepository(val sessionManager: SessionManager) {
                 return@withContext
             }
             val primaryList = studentsResp.body().orEmpty()
-            val primaryHasUsable = studentsResp.isSuccessful && primaryList.any(::isUsableEpguStudent)
-            // Проверяем альтернативную роль не только при пустом списке, но и если при первом входе / текущей роли нет активных школьников (частый кейс родителя)
-            if (!primaryHasUsable || hadSavedRole == null) {
+            var cachedAltStudents: List<ru.mesh.expressive.data.remote.EpguStudentInfoDto>? = null
+            if (forceRoleOverride == null && ru.mesh.expressive.data.remote.EpguStudentSelector.shouldProbeAlternateRole(
+                    primaryRole = detectedRole,
+                    primarySuccess = studentsResp.isSuccessful,
+                    primaryList = primaryList,
+                    hadSavedRole = hadSavedRole
+                )
+            ) {
                 if (!studentsResp.isSuccessful || primaryList.isEmpty()) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "EPGU_SYNC",
@@ -5839,16 +5912,26 @@ class MeshRepository(val sessionManager: SessionManager) {
                     return@withContext
                 }
                 val altList = altResp.body().orEmpty()
-                val altHasUsable = altResp.isSuccessful && altList.any(::isUsableEpguStudent)
-                val shouldSwitchToAlt = when {
-                    !studentsResp.isSuccessful || primaryList.isEmpty() -> altResp.isSuccessful && altList.isNotEmpty()
-                    !primaryHasUsable && altHasUsable -> true
-                    hadSavedRole == null && altRole == "PARENT" && altHasUsable && primaryList.none { !it.mdmId.isNullOrBlank() || !it.mdmUniversalId.isNullOrBlank() || it.regionActive == true } -> true
-                    else -> false
+                if (altResp.isSuccessful && altRole == "PARENT") {
+                    cachedAltStudents = altList
                 }
-                if (shouldSwitchToAlt) {
+                if (ru.mesh.expressive.data.remote.EpguStudentSelector.shouldSwitchToAlternateRole(
+                        primaryRole = detectedRole,
+                        primarySuccess = studentsResp.isSuccessful,
+                        primaryList = primaryList,
+                        altSuccess = altResp.isSuccessful,
+                        altList = altList
+                    )
+                ) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_SYNC",
+                        "Switched role $detectedRole -> $altRole (primary=${primaryList.size}, alt=${altList.size})"
+                    )
                     detectedRole = altRole
                     studentsResp = altResp
+                    // Сбрасываем старый studentId, если он принадлежал предыдущей роли (например, родителю в STUDENT)
+                    sessionManager.selectedChildId = null
+                    sessionManager.epguStudentId = null
                 }
             }
             if (!studentsResp.isSuccessful) {
@@ -6115,6 +6198,17 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
             if (dmList.isEmpty() && lastCoreError != null) {
+                if (forceRoleOverride == null && detectedRole == "STUDENT" && welcomeNotFound &&
+                    cachedAltStudents.orEmpty().any { it.disabled != true }
+                ) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_SYNC",
+                        "STUDENT welcome 404 with non-empty PARENT list -> retrying as PARENT"
+                    )
+                    sessionManager.selectedChildId = null
+                    sessionManager.epguStudentId = null
+                    return@withContext fetchGosuslugiRemoteDataInternal(forceRoleOverride = "PARENT")
+                }
                 _epguSyncError.value = if (welcomeNotFound) {
                     "Ученик не найден в витрине Госуслуг (регион $regionCode). Проверьте привязку дневника на gosuslugi.ru"
                 } else {
@@ -6151,6 +6245,17 @@ class MeshRepository(val sessionManager: SessionManager) {
 
             val validDmResponses = dmList.filter { !it.dataStatus.equals("error", ignoreCase = true) }
             if (validDmResponses.isEmpty()) {
+                if (forceRoleOverride == null && detectedRole == "STUDENT" &&
+                    cachedAltStudents.orEmpty().any { it.disabled != true }
+                ) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EPGU_SYNC",
+                        "STUDENT returned ${dmList.size} datamart errors with non-empty PARENT list -> retrying as PARENT"
+                    )
+                    sessionManager.selectedChildId = null
+                    sessionManager.epguStudentId = null
+                    return@withContext fetchGosuslugiRemoteDataInternal(forceRoleOverride = "PARENT")
+                }
                 ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                     "EPGU_SYNC",
                     "All ${dmList.size} datamart responses returned error status (region=$regionCode, welcomeNotFound=$welcomeNotFound)"
@@ -6415,7 +6520,13 @@ class MeshRepository(val sessionManager: SessionManager) {
                         )
                     )
                 }
-            } catch (_: Throwable) {
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "EPGU_HTTP",
+                    "POST /api/myschool/v1/datamart/welcome failed (region=$regionCode): ${t.javaClass.simpleName}: ${t.message}"
+                )
                 return EpguWelcomeResult(lastCode, null)
             }
 
@@ -6627,13 +6738,35 @@ class MeshRepository(val sessionManager: SessionManager) {
                 ?: run {
                     val primaryRole = sessionManager.epguRole?.takeIf { it == "STUDENT" || it == "PARENT" } ?: "STUDENT"
                     val sResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents(primaryRole) }
-                    val resolvedList = if (sResp.isSuccessful && !sResp.body().isNullOrEmpty()) {
-                        sResp.body()
-                    } else {
+                    val primaryList = sResp.body().orEmpty()
+                    val resolvedList = if (ru.mesh.expressive.data.remote.EpguStudentSelector.shouldProbeAlternateRole(
+                            primaryRole = primaryRole,
+                            primarySuccess = sResp.isSuccessful,
+                            primaryList = primaryList,
+                            hadSavedRole = sessionManager.epguRole
+                        )
+                    ) {
                         val fallbackRole = if (primaryRole == "STUDENT") "PARENT" else "STUDENT"
-                        executeGosuslugiWithRefresh { gosuslugiApi.getStudents(fallbackRole) }.body()
+                        val altResp = executeGosuslugiWithRefresh { gosuslugiApi.getStudents(fallbackRole) }
+                        val altList = altResp.body().orEmpty()
+                        if (ru.mesh.expressive.data.remote.EpguStudentSelector.shouldSwitchToAlternateRole(
+                                primaryRole = primaryRole,
+                                primarySuccess = sResp.isSuccessful,
+                                primaryList = primaryList,
+                                altSuccess = altResp.isSuccessful,
+                                altList = altList
+                            )
+                        ) {
+                            sessionManager.epguRole = fallbackRole
+                            altList
+                        } else {
+                            primaryList
+                        }
+                    } else {
+                        primaryList
                     }
-                    resolvedList?.firstOrNull()?.studentId?.also { sessionManager.epguStudentId = it }
+                    pickBestEpguStudent(resolvedList, sessionManager.selectedChildId)?.studentId
+                        ?.also { sessionManager.epguStudentId = it }
                 }
                 ?: return@withContext false
 
@@ -7290,6 +7423,28 @@ internal data class LrsMaterialStatus(
     val bestScore: Double
 )
 
+private val LRS_ACTIVITY_UUID_REGEX = Regex(
+    "/materials/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+)
+
+internal fun shouldReplaceLrsStatus(prev: LrsMaterialStatus?, candidate: LrsMaterialStatus): Boolean {
+    if (prev == null) return true
+    if (candidate.bestScore > prev.bestScore) return true
+    if (candidate.bestScore < prev.bestScore) return false
+    if (!prev.isDone && candidate.isDone) return true
+    if (prev.isDone == candidate.isDone && !prev.needsReview && candidate.needsReview) return true
+    return prev.scoreText == null && candidate.scoreText != null
+}
+
+private fun com.google.gson.JsonObject.optFiniteDouble(key: String): Double? =
+    get(key)
+        ?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+        ?.asDouble
+        ?.takeIf { it.isFinite() }
+
+private fun formatLrsNumber(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else String.format(java.util.Locale.US, "%.1f", value)
+
 internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String, LrsMaterialStatus> {
     if (root == null || root.isJsonNull) return emptyMap()
     val items = when {
@@ -7303,9 +7458,16 @@ internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String,
     for (el in items) {
         if (!el.isJsonObject) continue
         val obj = el.asJsonObject
-        val materialId = obj.get("context")?.takeIf { it.isJsonObject }?.asJsonObject
-            ?.get("material_id")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
-            ?.asString?.takeIf { it.isNotBlank() } ?: continue
+        val contextObj = obj.get("context")?.takeIf { it.isJsonObject }?.asJsonObject
+        val activityId = obj.get("activity_id")
+            ?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+            ?.asString
+        val materialId = contextObj?.get("material_id")
+            ?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+            ?.asString
+            ?.takeIf { it.isNotBlank() }
+            ?: activityId?.let { LRS_ACTIVITY_UUID_REGEX.find(it)?.groupValues?.getOrNull(1) }
+            ?: continue
 
         val statusEl = obj.get("status")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
         val statusInt = statusEl?.asJsonPrimitive?.takeIf { it.isNumber }?.asInt
@@ -7317,25 +7479,36 @@ internal fun parseLrsResultsMap(root: com.google.gson.JsonElement?): Map<String,
         val isDone = statusInt == 2 ||
             statusStr.equals("allHomeworksChecked", ignoreCase = true)
 
-        val recMark = obj.get("recommended_mark")?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
-        val recScale = obj.get("recommended_mark_scale")?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+        val recMark = obj.optFiniteDouble("recommended_mark")
+        val recScale = obj.optFiniteDouble("recommended_mark_scale")
+        val rawScore = obj.optFiniteDouble("score")
+        val rawMaxScore = obj.optFiniteDouble("max_score")
 
-        if (!isDone && !needsReview && recMark == null) continue
+        if (!isDone && !needsReview && recMark == null && rawScore == null) continue
 
-        val scoreText = if (recMark != null && recScale != null && recScale > 0.0) {
-            val mStr = if (recMark % 1.0 == 0.0) recMark.toInt().toString() else String.format(java.util.Locale.US, "%.1f", recMark)
-            val sStr = if (recScale % 1.0 == 0.0) recScale.toInt().toString() else String.format(java.util.Locale.US, "%.1f", recScale)
-            "$mStr/$sStr"
-        } else null
+        val effectivePair: Pair<Double, Double>? = when {
+            recMark != null && recScale != null && recScale > 0.0 -> {
+                if (recMark == 0.0 && rawScore != null && rawScore > 0.0 && rawMaxScore != null && rawMaxScore > 0.0) {
+                    rawScore to rawMaxScore
+                } else {
+                    recMark to recScale
+                }
+            }
+            rawScore != null && rawMaxScore != null && rawMaxScore > 0.0 -> rawScore to rawMaxScore
+            else -> null
+        }
+
+        val scoreText = effectivePair?.let { (got, max) ->
+            "${formatLrsNumber(got)}/${formatLrsNumber(max)}"
+        }
 
         val candidate = LrsMaterialStatus(
             isDone = isDone,
             needsReview = needsReview,
             scoreText = scoreText,
-            bestScore = recMark ?: -1.0
+            bestScore = effectivePair?.first ?: recMark ?: rawScore ?: -1.0
         )
-        val prev = result[materialId]
-        if (prev == null || candidate.bestScore > prev.bestScore || (!prev.isDone && candidate.isDone)) {
+        if (shouldReplaceLrsStatus(result[materialId], candidate)) {
             result[materialId] = candidate
         }
     }

@@ -84,7 +84,11 @@ class CdzSolveViewModel(
 
     var attemptCount by mutableIntStateOf(0)
         private set
+    var allowedTries by mutableIntStateOf(0)
+        private set
     var lastAttemptId by mutableStateOf<String?>(null)
+        private set
+    var attemptError by mutableStateOf<String?>(null)
         private set
 
     var historyVisible by mutableStateOf(false)
@@ -200,6 +204,7 @@ class CdzSolveViewModel(
     fun onEomAuthCompleted() {
         requiresEomAuth = false
         error = null
+        attemptError = null
         message = null
         if (phase != CdzPhase.Game) {
             openChallenge()
@@ -210,6 +215,8 @@ class CdzSolveViewModel(
         val shouldRefreshLink = error != null && refreshLaunchUrl != null
         phase = CdzPhase.Loading
         error = null
+        attemptError = null
+        allowedTries = 0
         requiresEomAuth = false
         viewModelScope.launch {
             busy = true
@@ -308,6 +315,7 @@ class CdzSolveViewModel(
         // на границе явно переводим ответ в JSONObject.
         val info = JSONObject(api.challengeInfo(challenge).toString())
         attemptCount = maxOf(info.optInt("number_of_attempt", 0), readLocalAttempts().size)
+        allowedTries = info.optInt("allowed_tries", 0).coerceAtLeast(0)
         lastAttemptId = info.optString("last_attempt_id")
             .takeIf { it.isNotBlank() && it != "null" }
         phase = CdzPhase.Choice
@@ -318,6 +326,7 @@ class CdzSolveViewModel(
         if (busy) return
         val api = client ?: return
         error = null
+        attemptError = null
         viewModelScope.launch {
             busy = true
             try {
@@ -363,9 +372,17 @@ class CdzSolveViewModel(
                 throw cancelled
             } catch (authError: CdzEomAuthRequiredException) {
                 requiresEomAuth = true
-                message = authError.message ?: "Требуется авторизация в Библиотеке МЭШ."
+                val errText = authError.message ?: "Требуется авторизация в Библиотеке МЭШ."
+                attemptError = errText
+                message = errText
             } catch (failure: Exception) {
-                message = failure.message ?: "Не удалось начать попытку."
+                ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                    "CDZ_SOLVE",
+                    "beginAttempt failed ($challenge): ${failure.javaClass.simpleName}: ${failure.message?.take(220)}"
+                )
+                val errText = failure.message ?: "Не удалось начать попытку."
+                attemptError = errText
+                message = errText
             } finally {
                 busy = false
             }

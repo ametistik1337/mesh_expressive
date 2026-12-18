@@ -432,6 +432,27 @@ data class HomeworksShortItemDTO(
     @SerializedName("attachments") val attachments: List<HomeworkAttachmentDTO>? = null
 )
 
+data class WebHomeworksResponseDTO(
+    @SerializedName("payload") val payload: List<WebHomeworkItemDTO>? = null
+)
+
+data class WebHomeworkItemDTO(
+    @SerializedName("homework_entry_student_id") val homeworkEntryStudentId: Long? = null,
+    @SerializedName("homework_entry_id") val homeworkEntryId: Long? = null,
+    @SerializedName("homework_id") val homeworkId: Long? = null,
+    @SerializedName("lesson_id") val lessonId: Long? = null,
+    @SerializedName("subject_id") val subjectId: Long? = null,
+    @SerializedName("subject_name") val subjectName: String? = null,
+    @SerializedName("homework") val homework: String? = null,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("date") val date: String? = null,
+    @SerializedName("date_assigned_on") val dateAssignedOn: String? = null,
+    @SerializedName("is_done") val isDone: Boolean? = null,
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("materials") val materials: List<LessonMaterialDTO>? = null,
+    @SerializedName("additional_materials") val additionalMaterials: List<LessonMaterialDTO>? = null
+)
+
 // ======================== EventCalendar API DTOs ========================
 
 data class EventCalendarResponse(

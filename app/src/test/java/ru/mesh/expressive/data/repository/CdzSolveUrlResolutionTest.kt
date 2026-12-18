@@ -221,4 +221,143 @@ class CdzSolveUrlResolutionTest {
         assertFalse(thrown is CdzInvalidLaunchLinkException)
         assertTrue(thrown!!.message.orEmpty().contains("500"))
     }
+
+    @Test
+    fun `decodeQueryParam preserves plus chars on double decode and strips url fragments`() {
+        val doubleWithPlus = "%257B%2522k%2522%253A%2522a%252Bb%2522%257D"
+        assertEquals("{\"k\":\"a+b\"}", CdzSolveClient.decodeQueryParam(doubleWithPlus))
+
+        val url = "https://uchebnik.mos.ru/exam/challenge/10?context=abc.def.ghi#/attempt/start"
+        assertEquals("abc.def.ghi", CdzSolveClient.queryParamFromUrl(url, "context"))
+    }
+
+    @Test
+    fun `launcher url endpoint and activity-launch target extraction support cms materials redirect`() {
+        assertEquals(
+            "https://school.mos.ru/api/launcher/v1/url?activity_url=x",
+            CdzSolveClient.launcherUrlEndpoint("https://school.mos.ru/api/launcher/v1/launch?activity_url=x")
+        )
+        assertEquals(
+            "https://school.mos.ru/api/launcher/v2/url?activity_url=x",
+            CdzSolveClient.launcherUrlEndpoint("https://school.mos.ru/api/launcher/v2/launch?activity_url=x")
+        )
+
+        val attrs = CdzSolveClient.extractActivityLaunchAttrs(
+            """<div id="activity-launch" data-auth-bearer="tok-1" data-profile-id="15117751" data-skip-auth="true"></div>"""
+        )
+        assertNotNull(attrs)
+        assertEquals("tok-1", attrs!!.authBearer)
+        assertEquals("15117751", attrs.profileId)
+        assertTrue(attrs.skipAuth)
+
+        val plainCmsTarget = CdzSolveClient.extractLauncherUrlEndpointTarget(
+            loc = null,
+            body = "https://uchebnik.mos.ru/cms/materials/3f7a8cc9-8b4f-764e-e18f-136c843461ee/launch?actor=%7B%7D&context=jwt",
+            currentUrl = "https://school.mos.ru/api/launcher/v1/url"
+        )
+        assertEquals(
+            "https://uchebnik.mos.ru/cms/materials/3f7a8cc9-8b4f-764e-e18f-136c843461ee/launch?actor=%7B%7D&context=jwt",
+            plainCmsTarget
+        )
+    }
+
+    @Test
+    fun `buildStartAttemptLrsJson uses context mi claim for missing activityId and includes homePage in fallback actor`() {
+        val header = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9"
+        val payloadB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"mi":"1d53ff88-c499-3e00-af8b-a80878795a3e","pid":"uuid-1"}""".toByteArray()
+        )
+        val ctxJwt = "$header.$payloadB64.sig"
+        val url = "https://uchebnik.mos.ru/exam/challenge/42?context=$ctxJwt&registration=reg-9"
+        val json = CdzSolveClient.buildStartAttemptLrsJson(
+            pageUrl = url,
+            challenge = "42",
+            regionCode = 77,
+            fallbackPersonId = 15117751L
+        )
+        assertNotNull(json)
+        assertEquals(
+            "https://uchebnik.mos.ru/cms/materials/1d53ff88-c499-3e00-af8b-a80878795a3e/launch",
+            json!!.get("activityIdParam").asString
+        )
+        val actorObj = com.google.gson.JsonParser.parseString(json.get("actorParam").asString).asJsonObject
+        val account = actorObj.getAsJsonObject("account")
+        assertEquals("https://school.mos.ru", account.get("homePage").asString)
+        assertEquals("77:15117751", account.get("name").asString)
+    }
+
+    @Test
+    fun `parseFetchLaunchResponse and buildStartAttemptLrsJson hydrate missing params and region homePage`() {
+        val fetchJson = """
+            {
+              "actor": {"objectType":"Agent","account":{"homePage":"https://myschool.mosreg.ru","name":"50:99"}},
+              "registration": "reg-from-fetch",
+              "context": "ctx-from-fetch"
+            }
+        """.trimIndent()
+        val overrides = CdzSolveClient.parseFetchLaunchResponse(fetchJson)
+        assertEquals("reg-from-fetch", overrides["registration"])
+        assertEquals("ctx-from-fetch", overrides["context"])
+
+        val built = CdzSolveClient.buildStartAttemptLrsJson(
+            pageUrl = "https://uchebnik.mos.ru/exam/challenge/55?activityId=https://uchebnik.mos.ru/cms/materials/abc/launch",
+            challenge = "55",
+            regionCode = 50,
+            fallbackPersonId = 99L,
+            homePage = "https://myschool.mosreg.ru",
+            overrides = overrides
+        )
+        assertNotNull(built)
+        assertEquals("reg-from-fetch", built!!.get("registrationParam").asString)
+        assertEquals("ctx-from-fetch", built.get("context").asString)
+        assertFalse(built.get("contextCorrupted").asBoolean)
+
+        val fallbackBuilt = CdzSolveClient.buildStartAttemptLrsJson(
+            pageUrl = "https://uchebnik.mos.ru/exam/challenge/55?registration=r1",
+            challenge = "55",
+            regionCode = 50,
+            fallbackPersonId = 99L,
+            homePage = "https://myschool.mosreg.ru"
+        )
+        val fallbackActor = com.google.gson.JsonParser.parseString(
+            fallbackBuilt!!.get("actorParam").asString
+        ).asJsonObject.getAsJsonObject("account")
+        assertEquals("https://myschool.mosreg.ru", fallbackActor.get("homePage").asString)
+    }
+
+    @Test
+    fun `isResolvedNativeTarget ignores nested challenge inside uchebnik launcher activityId`() {
+        val intermediateHop1 = "https://uchebnik.mos.ru/launcher/api/v1/launch" +
+            "?activityId=https://uchebnik.mos.ru/exam/challenge/157302118" +
+            "&activity_url=https%3A%2F%2Fuchebnik.mos.ru%2Fexam%2Fchallenge%2F157302118" +
+            "&actor=%7B%7D&context=jwt1&registration=reg1&fetch=https%3A%2F%2Fuchebnik.mos.ru%2Flrs-dhw%2Ftoken%2Ffetch%2Fabc"
+        assertTrue(CdzSolveClient.isLauncherUrl(intermediateHop1))
+        assertFalse(CdzSolveClient.isResolvedNativeTarget(intermediateHop1))
+
+        val finalHop2 = "https://uchebnik.mos.ru/exam/challenge/157302118" +
+            "?activityId=https%3A%2F%2Fuchebnik.mos.ru%2Fexam%2Fchallenge%2F157302118" +
+            "&context=jwt1&registration=reg1"
+        assertFalse(CdzSolveClient.isLauncherUrl(finalHop2))
+        assertTrue(CdzSolveClient.isResolvedNativeTarget(finalHop2))
+    }
+
+    @Test
+    fun `buildStartAttemptLrsJson prefers pid guid from context jwt for fallback actor`() {
+        val header = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9"
+        val payloadB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"wt":"1","wti":361114476,"pid":"3473f068-8ec0-47a1-920a-a18e75d6c389","mi":"c03d9650-66b7-5de6-8109-4d880155c864"}""".toByteArray()
+        )
+        val ctxJwt = "$header.$payloadB64.sig"
+        val url = "https://uchebnik.mos.ru/exam/challenge/157302118?context=$ctxJwt&registration=reg-42"
+        val built = CdzSolveClient.buildStartAttemptLrsJson(
+            pageUrl = url,
+            challenge = "157302118",
+            regionCode = 77,
+            fallbackPersonId = 17486681L
+        )
+        assertNotNull(built)
+        assertFalse(built!!.get("contextCorrupted").asBoolean)
+        val actorObj = com.google.gson.JsonParser.parseString(built.get("actorParam").asString).asJsonObject
+        assertEquals("77:3473f068-8ec0-47a1-920a-a18e75d6c389", actorObj.getAsJsonObject("account").get("name").asString)
+    }
 }

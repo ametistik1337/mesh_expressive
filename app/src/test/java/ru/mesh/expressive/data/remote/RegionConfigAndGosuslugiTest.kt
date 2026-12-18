@@ -352,4 +352,83 @@ class RegionConfigAndGosuslugiTest {
         assertEquals("/api/family/mobile/v1/schedule/short", directCollegeOut.url.encodedPath)
         assertNull(directCollegeOut.header("X-Skip-Profeducation-Rewrite"))
     }
+
+    @Test
+    fun `epgu role selector recovers parent account even when old STUDENT role was persisted`() {
+        val today = java.time.LocalDate.of(2026, 12, 17)
+        val parentAdultRecord = EpguStudentInfoDto(
+            studentId = "ecfc4324-c319-4c6a-b845-d173a2daaaf0",
+            birthDate = "1985-04-10",
+            region = "48",
+            regionActive = false,
+            mdmId = null
+        )
+        val parentAdultActiveRegionNoMdm = parentAdultRecord.copy(regionActive = true)
+        val linkedChild = EpguStudentInfoDto(
+            studentId = "child-uuid-48",
+            kidId = "kid-48",
+            birthDate = "2014-05-01",
+            region = "48",
+            regionActive = true,
+            mdmId = "mdm-48"
+        )
+        val childBeforeWelcome = EpguStudentInfoDto(
+            studentId = "child-uuid-48",
+            kidId = "kid-48",
+            birthDate = "2014-05-01",
+            region = "48",
+            regionActive = false,
+            mdmId = null
+        )
+
+        // Старый epguRole="STUDENT" без mdmId обязан проверять роль PARENT
+        assertTrue(
+            EpguStudentSelector.shouldProbeAlternateRole(
+                primaryRole = "STUDENT",
+                primarySuccess = true,
+                primaryList = listOf(parentAdultRecord),
+                hadSavedRole = "STUDENT",
+                today = today
+            )
+        )
+        // При наличии привязанного ребёнка в PARENT переключение обязательно (даже если у взрослого regionActive=true)
+        assertTrue(
+            EpguStudentSelector.shouldSwitchToAlternateRole(
+                primaryRole = "STUDENT",
+                primarySuccess = true,
+                primaryList = listOf(parentAdultActiveRegionNoMdm),
+                altSuccess = true,
+                altList = listOf(linkedChild),
+                today = today
+            )
+        )
+        // Даже если ребёнок ещё без mdmId, взрослый 18+ без mdmId должен переключиться на PARENT
+        assertTrue(
+            EpguStudentSelector.shouldSwitchToAlternateRole(
+                primaryRole = "STUDENT",
+                primarySuccess = true,
+                primaryList = listOf(parentAdultActiveRegionNoMdm),
+                altSuccess = true,
+                altList = listOf(childBeforeWelcome),
+                today = today
+            )
+        )
+        // Если у самого STUDENT уже есть mdmId, лишний запрос PARENT не делается
+        assertFalse(
+            EpguStudentSelector.shouldProbeAlternateRole(
+                primaryRole = "STUDENT",
+                primarySuccess = true,
+                primaryList = listOf(linkedChild),
+                hadSavedRole = "STUDENT",
+                today = today
+            )
+        )
+        // pickBestStudent предпочитает ребёнка с mdmId старому сохранённому ID без mdmId
+        val picked = EpguStudentSelector.pickBestStudent(
+            students = listOf(parentAdultRecord, linkedChild),
+            savedStudentId = parentAdultRecord.studentId,
+            today = today
+        )
+        assertEquals(linkedChild.studentId, picked?.studentId)
+    }
 }

@@ -412,12 +412,14 @@ fun HomeworkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 val directUrl = hw.digitalTestUrl?.takeIf { it.isNotBlank() }
                                 when {
                                     directUrl != null -> {
+                                        val fallbackEntryId = hw.homeworkEntryId
+                                            ?: normalizedTestMaterials.firstOrNull { it.homeworkEntryId != null }?.homeworkEntryId
                                         Button(
                                             onClick = {
                                             viewModel.openTestExecution(
                                                 url = directUrl,
                                                 title = "${hw.subject}: Тест",
-                                                homeworkEntryId = hw.homeworkEntryId,
+                                                homeworkEntryId = fallbackEntryId,
                                                 materialUuid = hw.materialRefs?.firstOrNull()?.uuid,
                                                 lessonId = hw.lessonId
                                             )

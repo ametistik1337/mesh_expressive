@@ -3003,8 +3003,9 @@ class MeshMainViewModel(
         val hasUnenrichedTestUrl = normalizedHomework.testMaterials.any { item ->
             val u = item.url.orEmpty()
             u.isBlank() ||
-                (u.contains("/launcher/") && !u.contains("context=") && !u.contains("registration=")) ||
-                (!u.contains("/launcher/") && u.contains("uchebnik.mos.ru/cms/materials/"))
+                !u.contains("context=") ||
+                !u.contains("registration=") ||
+                (item.homeworkEntryId == null && !u.contains("gosuslugi.ru"))
         }
         val needsMaterialsFetch = forceRefresh ||
             hasMisclassifiedTestInFiles ||
@@ -3057,7 +3058,39 @@ class MeshMainViewModel(
                             resolvedFiles = (resolvedFiles + hwFiles).distinctBy { "${it.title}_${it.url}" }
                         }
                         if (hwTests.isNotEmpty()) {
-                            resolvedTests = (hwTests + resolvedTests).distinctBy { "${it.title}_${it.url}" }
+                            // Предпочитаем ссылки из lessonDetails (с homeworkEntryId и context/registration),
+                            // чтобы незаполненные ссылки из fetchHomeworkMaterials не затирали их.
+                            val merged = LinkedHashMap<String, ru.mesh.expressive.data.model.LessonMaterialItem>()
+                            fun mergeKey(item: ru.mesh.expressive.data.model.LessonMaterialItem): String =
+                                item.materialUuid?.takeIf { it.isNotBlank() }?.lowercase()
+                                    ?: "${item.title.trim().lowercase()}_${item.typeName.trim().lowercase()}"
+                            fun urlScore(item: ru.mesh.expressive.data.model.LessonMaterialItem): Int {
+                                val u = item.url.orEmpty()
+                                return when {
+                                    u.contains("context=") && u.contains("registration=") -> 3
+                                    item.homeworkEntryId != null && item.homeworkEntryId > 0L -> 2
+                                    u.isNotBlank() -> 1
+                                    else -> 0
+                                }
+                            }
+                            for (item in (resolvedTests + hwTests)) {
+                                val key = mergeKey(item)
+                                val prev = merged[key]
+                                if (prev == null) {
+                                    merged[key] = item
+                                } else {
+                                    val winner = if (urlScore(item) > urlScore(prev)) item else prev
+                                    val loser = if (winner === item) prev else item
+                                    merged[key] = winner.copy(
+                                        isDone = winner.isDone || loser.isDone,
+                                        needsReview = winner.needsReview || loser.needsReview,
+                                        resultScoreText = winner.resultScoreText ?: loser.resultScoreText,
+                                        homeworkEntryId = winner.homeworkEntryId ?: loser.homeworkEntryId,
+                                        materialUuid = winner.materialUuid ?: loser.materialUuid,
+                                    )
+                                }
+                            }
+                            resolvedTests = merged.values.toList()
                         }
                     }
 
@@ -3082,6 +3115,7 @@ class MeshMainViewModel(
                             val mergedFiles = if (fetchedFromServer || hasMisclassifiedTestInFiles) finalFiles else finalFiles.ifEmpty { current.teacherFiles }
                             val (safeFiles, safeTests) = ru.mesh.expressive.data.repository.partitionTestAndFileMaterials(mergedFiles, mergedTests)
                             _selectedHomeworkForDetails.value = current.copy(
+                                homeworkEntryId = current.homeworkEntryId ?: safeTests.firstNotNullOfOrNull { it.homeworkEntryId },
                                 lessonId = current.lessonId ?: lessonId,
                                 teacherFiles = safeFiles,
                                 testMaterials = safeTests,

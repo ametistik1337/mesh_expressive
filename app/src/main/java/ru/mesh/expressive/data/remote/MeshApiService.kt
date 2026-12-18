@@ -371,6 +371,18 @@ interface MeshFamilyWebApi {
         @Header("Authorization") bearerToken: String? = null
     ): Response<HomeworksShortResponseDTO>
 
+    @GET("homeworks")
+    suspend fun getHomeworks(
+        @Header("Auth-Token") token: String,
+        @Header("Profile-Id") profileId: Long,
+        @Header("X-Mes-Subsystem") subsystem: String = "familyweb",
+        @Header("Client-Type") clientType: String = "web",
+        @Query("student_id") studentId: Long,
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Header("Authorization") bearerToken: String? = null
+    ): Response<WebHomeworksResponseDTO>
+
     @GET("marks")
     suspend fun getMarks(
         @Header("Auth-Token") token: String,

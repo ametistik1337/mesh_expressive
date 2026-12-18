@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 
 package ru.mesh.expressive.feature.cdz
 
@@ -20,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1064,9 +1068,11 @@ private fun ChoicePanel(
 ) {
     CdzChoicePanelContent(
         attemptCount = viewModel.attemptCount,
+        allowedTries = viewModel.allowedTries,
         hasLastAttempt = viewModel.lastAttemptId != null,
         busy = viewModel.busy,
         error = viewModel.error,
+        attemptError = viewModel.attemptError,
         requiresEomAuth = viewModel.requiresEomAuth,
         onAuthenticateEom = onAuthenticateEom,
         onContinue = onContinue,
@@ -1080,9 +1086,11 @@ private fun ChoicePanel(
 @Composable
 internal fun CdzChoicePanelContent(
     attemptCount: Int,
+    allowedTries: Int = 0,
     hasLastAttempt: Boolean,
     busy: Boolean,
     error: String?,
+    attemptError: String? = null,
     requiresEomAuth: Boolean = false,
     onAuthenticateEom: (() -> Unit)? = null,
     onContinue: () -> Unit,
@@ -1091,8 +1099,13 @@ internal fun CdzChoicePanelContent(
     onRetry: () -> Unit,
     onOpenInBrowser: (() -> Unit)? = null,
 ) {
+    val attemptsExhausted = allowedTries > 0 && attemptCount >= allowedTries && !hasLastAttempt
     val statusLine = when {
+        attemptCount > 0 && hasLastAttempt && allowedTries > 0 ->
+            "Попыток: $attemptCount из $allowedTries · есть незавершённая"
         attemptCount > 0 && hasLastAttempt -> "Попыток: $attemptCount · есть незавершённая"
+        attemptsExhausted -> "Попытки исчерпаны ($attemptCount из $allowedTries)"
+        attemptCount > 0 && allowedTries > 0 -> "Предыдущих попыток: $attemptCount из $allowedTries"
         attemptCount > 0 -> "Предыдущих попыток: $attemptCount"
         else -> "Черновик сохраняется на устройстве"
     }
@@ -1151,19 +1164,18 @@ internal fun CdzChoicePanelContent(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = if (hasLastAttempt) onContinue else onStart,
-                        enabled = !busy,
+                        enabled = !busy && !attemptsExhausted,
                         shape = PillShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
                     ) {
                         Text(
-                            text = if (hasLastAttempt) {
-                                "Продолжить попытку"
-                            } else if (attemptCount > 0) {
-                                "Начать новую попытку"
-                            } else {
-                                "Начать попытку"
+                            text = when {
+                                attemptsExhausted -> "Попытки исчерпаны"
+                                hasLastAttempt -> "Продолжить попытку"
+                                attemptCount > 0 -> "Начать новую попытку"
+                                else -> "Начать попытку"
                             },
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1238,21 +1250,31 @@ internal fun CdzChoicePanelContent(
                 }
             }
         }
-        error?.let { errorMessage ->
+        val displayedError = attemptError ?: error
+        displayedError?.let { errorMessage ->
             CdzCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(errorMessage, color = MaterialTheme.colorScheme.error)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         if (requiresEomAuth && onAuthenticateEom != null) {
                             Button(onClick = onAuthenticateEom, shape = PillShape) {
                                 Text("Войти")
                             }
                         }
-                        TextButton(onClick = onRetry) {
-                            Text("Повторить")
+                        if (attemptError != null && !attemptsExhausted) {
+                            TextButton(onClick = if (hasLastAttempt) onContinue else onStart) {
+                                Text("Повторить")
+                            }
+                        } else if (error != null) {
+                            TextButton(onClick = onRetry) {
+                                Text("Повторить")
+                            }
                         }
                         if (onOpenInBrowser != null) {
                             FilledTonalButton(onClick = onOpenInBrowser, shape = PillShape) {

@@ -43,9 +43,10 @@ data class CdzResultTaskDto(
     @SerializedName("id") val id: Long? = null,
     @SerializedName("task_order") val taskOrder: Int? = null,
     @SerializedName("question_elements") val questionElements: JsonElement? = null,
-    @SerializedName("answer") val answer: JsonObject? = null,
-    @SerializedName("user_answer") val userAnswer: JsonObject? = null,
-    @SerializedName("answer_feedback") val feedback: JsonObject? = null,
+    // Gson бросает JsonSyntaxException на null для поля типа JsonObject, поэтому храним JsonElement.
+    @SerializedName("answer") val answer: JsonElement? = null,
+    @SerializedName("user_answer") val userAnswer: JsonElement? = null,
+    @SerializedName("answer_feedback") val feedback: JsonElement? = null,
     @SerializedName("score") val score: Double? = null,
     @SerializedName("max_score") val maxScore: Double? = null,
     @SerializedName("status") val status: String? = null
@@ -54,7 +55,7 @@ data class CdzResultTaskDto(
 data class CdzAttemptResultResponse(
     @SerializedName("attempt_info") val attemptInfo: CdzAttemptInfoDto? = null,
     @SerializedName("results") val results: List<CdzResultGroupDto>? = null,
-    @SerializedName("groups_context_info") val groupsContextInfo: JsonObject? = null
+    @SerializedName("groups_context_info") val groupsContextInfo: JsonElement? = null
 )
 
 /**

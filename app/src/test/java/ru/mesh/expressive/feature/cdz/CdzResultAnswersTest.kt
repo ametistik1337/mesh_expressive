@@ -1,5 +1,6 @@
 package ru.mesh.expressive.feature.cdz
 
+import com.google.gson.GsonBuilder
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -7,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ru.mesh.expressive.data.remote.CdzAttemptResultResponse
 
 class CdzResultAnswersTest {
 
@@ -108,5 +110,44 @@ class CdzResultAnswersTest {
             .put("nested", JSONObject().put("text", "nested answer"))
 
         assertEquals(listOf("answer", "nested answer"), resultTextValues(payload))
+    }
+
+    @Test
+    fun `cdz attempt result dto deserializes null user_answer without JsonObject crash`() {
+        val json = """
+            {
+              "attempt_info": {
+                "got_score": 8,
+                "max_score": 10
+              },
+              "results": [
+                {
+                  "test_group_num": 1,
+                  "challenge_tasks": [
+                    {
+                      "id": 1001,
+                      "task_order": 1,
+                      "answer": null,
+                      "user_answer": null,
+                      "answer_feedback": null,
+                      "score": 0,
+                      "max_score": 1,
+                      "status": "WRONG"
+                    }
+                  ]
+                }
+              ],
+              "groups_context_info": null
+            }
+        """.trimIndent()
+
+        val dto = GsonBuilder().setLenient().create()
+            .fromJson(json, CdzAttemptResultResponse::class.java)
+        val task = dto.results!!.single().tasks!!.single()
+        assertEquals(1001L, task.id)
+        assertTrue(task.userAnswer?.isJsonNull == true)
+        assertNull(task.userAnswer?.takeIf { it.isJsonObject }?.asJsonObject)
+        assertNull(task.answer?.takeIf { it.isJsonObject }?.asJsonObject)
+        assertNull(task.feedback?.takeIf { it.isJsonObject }?.asJsonObject)
     }
 }

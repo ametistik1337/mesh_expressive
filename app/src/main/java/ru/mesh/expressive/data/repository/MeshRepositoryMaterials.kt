@@ -88,9 +88,13 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
             matResp.body()?.additionalMaterials.orEmpty().forEach { wrapper ->
                 val isHomeworkGroup = !wrapper.purpose.equals("for_lesson", ignoreCase = true)
                 wrapper.materialGroups.orEmpty().forEach { group ->
-                    val hwEntryId = homework.homeworkEntryId
+                    val fallbackGroupEntryId = homework.homeworkEntryId
+                        ?: group.homeworkEntryStudentId?.let { entryStudentToHomeworkEntryCache[it] }
+                        ?: homework.homeworkEntryStudentId?.let { entryStudentToHomeworkEntryCache[it] }
                     val mode = group.selectedMode.orEmpty()
                     group.materials.orEmpty().forEach { dMat ->
+                        val hwEntryId = fallbackGroupEntryId
+                            ?: dMat.uuid?.trim()?.takeIf { it.isNotBlank() }?.let { materialToHomeworkEntryCache[it.lowercase()] }
                         val type = dMat.type.orEmpty().lowercase()
                         val typeName = dMat.typeName.orEmpty().lowercase()
                         val actionName = dMat.actionName.orEmpty().lowercase()
@@ -150,6 +154,13 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
                                     materialId = null
                                 )
                                 val lrsStatus = dMat.uuid?.let { lrsResultsMap[it] }
+                                if (!materialUuid.isNullOrBlank() && hwEntryId != null && hwEntryId > 0L) {
+                                    materialToHomeworkEntryCache[materialUuid.lowercase()] = hwEntryId
+                                    Regex("""/challenge/([0-9]+)""")
+                                        .find(java.net.URLDecoder.decode(finalUrl.orEmpty(), "UTF-8"))
+                                        ?.groupValues?.getOrNull(1)
+                                        ?.let { cid -> challengeToMaterialEntryCache[cid] = materialUuid to hwEntryId }
+                                }
                                 testMaterials.add(
                                     LessonMaterialItem(
                                         title = dMat.title?.takeIf { it.isNotBlank() }
@@ -188,8 +199,13 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
     } catch (_: Exception) {}
 
     if (testMaterials.isEmpty() && fileMaterials.isEmpty()) {
-        refs.filter { it.selectedMode.equals("execute", ignoreCase = true) }.forEach { ref ->
+        refs.filter {
+            it.selectedMode.equals("execute", ignoreCase = true) ||
+                it.selectedMode.equals("homework_creation", ignoreCase = true)
+        }.forEach { ref ->
             val hwEntryId = homework.homeworkEntryId
+                ?: ref.homeworkEntryStudentId?.let { entryStudentToHomeworkEntryCache[it] }
+                ?: materialToHomeworkEntryCache[ref.uuid.lowercase()]
             val partnerLaunchUrl = if (hwEntryId != null && ref.uuid.isNotBlank()) {
                 fetchHomeworkLaunchUrl(
                     materialUuid = ref.uuid,
@@ -236,6 +252,7 @@ internal suspend fun MeshRepository.fetchLrsMaterialResults(
 ): Map<String, LrsMaterialStatus> {
     val merged = mutableMapOf<String, LrsMaterialStatus>()
     var currentBearer = bearerToken
+    val pageSize = 20
     for (workId in workIds.distinct().filter { it > 0L }) {
         try {
             val contextJson = org.json.JSONObject()
@@ -243,34 +260,45 @@ internal suspend fun MeshRepository.fetchLrsMaterialResults(
                 .put("work_id", workId.toString())
                 .put("work_type", 1)
                 .toString()
-            var resp = MeshExtendedNetworkClient.messagesAndKnowledgeApi.getLrsResults(
-                token = currentBearer,
-                subsystem = RegionRegistry.currentRegion.mesSubsystem,
-                context = contextJson,
-                size = 20,
-                page = 0
-            )
-            if (resp.code() == 401) {
-                val freshToken = refreshAuthTokenSynchronously(failedToken = currentBearer)?.removePrefix("Bearer ")?.trim()
-                if (!freshToken.isNullOrBlank()) {
-                    currentBearer = "Bearer $freshToken"
-                    resp = MeshExtendedNetworkClient.messagesAndKnowledgeApi.getLrsResults(
-                        token = currentBearer,
-                        subsystem = RegionRegistry.currentRegion.mesSubsystem,
-                        context = contextJson,
-                        size = 20,
-                        page = 0
-                    )
+            for (page in 0 until 5) {
+                var resp = MeshExtendedNetworkClient.messagesAndKnowledgeApi.getLrsResults(
+                    token = currentBearer,
+                    subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                    context = contextJson,
+                    size = pageSize,
+                    page = page
+                )
+                if (resp.code() == 401) {
+                    val freshToken = refreshAuthTokenSynchronously(failedToken = currentBearer)?.removePrefix("Bearer ")?.trim()
+                    if (!freshToken.isNullOrBlank()) {
+                        currentBearer = "Bearer $freshToken"
+                        resp = MeshExtendedNetworkClient.messagesAndKnowledgeApi.getLrsResults(
+                            token = currentBearer,
+                            subsystem = RegionRegistry.currentRegion.mesSubsystem,
+                            context = contextJson,
+                            size = pageSize,
+                            page = page
+                        )
+                    }
                 }
-            }
-            if (resp.isSuccessful && resp.body() != null) {
-                val parsed = parseLrsMaterialResultsJson(resp.body())
+                val body = resp.body()
+                if (!resp.isSuccessful || body == null) break
+                val parsed = parseLrsMaterialResultsJson(body)
                 parsed.forEach { (matId, status) ->
-                    val prev = merged[matId]
-                    if (prev == null || status.bestScore > prev.bestScore || (!prev.isDone && status.isDone)) {
+                    if (shouldReplaceLrsStatus(merged[matId], status)) {
                         merged[matId] = status
                     }
                 }
+                val bodyObj = body.takeIf { it.isJsonObject }?.asJsonObject
+                val isLast = bodyObj?.get("last")
+                    ?.takeIf { !it.isJsonNull && it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
+                    ?.asBoolean
+                val itemCount = when {
+                    body.isJsonArray -> body.asJsonArray.size()
+                    bodyObj != null -> (bodyObj.getAsJsonArray("content") ?: bodyObj.getAsJsonArray("items"))?.size() ?: 0
+                    else -> 0
+                }
+                if (isLast == true || itemCount < pageSize) break
             }
         } catch (_: Exception) {}
     }
@@ -299,6 +327,7 @@ fun MeshRepository.updateHomeworkWithMaterials(
             val baseTests = testMaterials.ifEmpty { hw.testMaterials }
             val (mergedFiles, mergedTests) = partitionTestAndFileMaterials(baseFiles, baseTests)
             hw.copy(
+                homeworkEntryId = hw.homeworkEntryId ?: mergedTests.firstNotNullOfOrNull { it.homeworkEntryId },
                 lessonId = hw.lessonId ?: lessonId,
                 teacherFiles = mergedFiles,
                 testMaterials = mergedTests,
@@ -513,11 +542,23 @@ suspend fun MeshRepository.resolveTestLaunchUrl(
 
         val decodedUrl = runCatching { java.net.URLDecoder.decode(rawUrl, "UTF-8") }.getOrDefault(rawUrl)
         if (!decodedUrl.contains("gosuslugi.ru")) {
+            val challengeIdInUrl = Regex("""/challenge/([0-9]+)""").find(decodedUrl)?.groupValues?.getOrNull(1)
+            val cachedPairForChallenge = challengeIdInUrl?.let { challengeToMaterialEntryCache[it] }
+            val urlMaterialUuid = Regex("""/cms/materials/([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
+                ?: Regex("""(?:material_id|materialId|uuid)=([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
+            var resolvedMaterialUuid = urlMaterialUuid?.takeIf { it.isNotBlank() }
+                ?: materialUuid?.takeIf { it.isNotBlank() }
+                ?: cachedPairForChallenge?.first
             var resolvedEntryId = homeworkEntryId?.takeIf { it > 0L }
                 ?: Regex("""homework_entry_id=(\d+)""").find(decodedUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
-            var resolvedMaterialUuid = materialUuid?.takeIf { it.isNotBlank() }
-                ?: Regex("""/cms/materials/([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
-                ?: Regex("""(?:material_id|materialId|uuid)=([0-9a-fA-F-]{8,})""").find(decodedUrl)?.groupValues?.getOrNull(1)
+                ?: resolvedMaterialUuid?.let { materialToHomeworkEntryCache[it.lowercase()] }
+                ?: cachedPairForChallenge?.second
+
+            fun isCompleteLaunchUrl(candidate: String?): Boolean {
+                val u = candidate.orEmpty()
+                return u.isNotBlank() && u.contains("context=") && u.contains("registration=")
+            }
+
             if (resolvedEntryId != null && resolvedEntryId > 0L && !resolvedMaterialUuid.isNullOrBlank() && token.isNotBlank() && pid > 0L) {
                 val freshUrl = fetchHomeworkLaunchUrl(
                     materialUuid = resolvedMaterialUuid,
@@ -526,8 +567,8 @@ suspend fun MeshRepository.resolveTestLaunchUrl(
                     profileId = pid,
                     bypassCache = true
                 )
-                if (!freshUrl.isNullOrBlank()) {
-                    return@withContext freshUrl
+                if (isCompleteLaunchUrl(freshUrl)) {
+                    return@withContext freshUrl!!
                 }
             }
             // Если передан homework_entry_student_id вместо homework_entry_id или launch вернул null —
@@ -539,7 +580,9 @@ suspend fun MeshRepository.resolveTestLaunchUrl(
                 } ?: lessonDetails?.testMaterials?.firstOrNull { it.homeworkEntryId != null }
                 val realEntryId = matchedMat?.homeworkEntryId?.takeIf { it > 0L }
                 val realUuid = matchedMat?.materialUuid?.takeIf { it.isNotBlank() } ?: resolvedMaterialUuid
-                if (realEntryId != null && !realUuid.isNullOrBlank() && realEntryId != resolvedEntryId) {
+                if (realEntryId != null && !realUuid.isNullOrBlank()) {
+                    resolvedMaterialUuid = realUuid
+                    materialToHomeworkEntryCache[realUuid.lowercase()] = realEntryId
                     val freshFromLesson = fetchHomeworkLaunchUrl(
                         materialUuid = realUuid,
                         homeworkEntryId = realEntryId,
@@ -547,15 +590,114 @@ suspend fun MeshRepository.resolveTestLaunchUrl(
                         profileId = pid,
                         bypassCache = true
                     )
-                    if (!freshFromLesson.isNullOrBlank()) {
-                        return@withContext freshFromLesson
+                    if (isCompleteLaunchUrl(freshFromLesson)) {
+                        return@withContext freshFromLesson!!
                     }
                 }
-                val alreadyFreshFromLesson = matchedMat?.url?.takeIf { u ->
-                    u.contains("context=") || u.contains("registration=")
-                }
+                val alreadyFreshFromLesson = matchedMat?.url?.takeIf(::isCompleteLaunchUrl)
                 if (!alreadyFreshFromLesson.isNullOrBlank()) {
                     return@withContext alreadyFreshFromLesson
+                }
+            }
+            // Последний надёжный контур для нешкольного/будущего ДЗ без lessonId:
+            // вытаскиваем актуальный homework_entry_id напрямую из /api/family/web/v1/homeworks.
+            val region = RegionRegistry.currentRegion
+            if (!region.isCollege && token.isNotBlank() && pid > 0L) {
+                val sid = sessionManager.studentId.takeIf { it > 0L } ?: pid
+                val webHwList = runCatching {
+                    val today = LocalDate.now()
+                    val resp = MeshNetworkClient.familyWebApi.getHomeworks(
+                        token = token,
+                        profileId = pid,
+                        studentId = sid,
+                        from = today.minusDays(28).toString(),
+                        to = today.plusDays(28).toString(),
+                        bearerToken = "Bearer $token"
+                    )
+                    if (resp.isSuccessful) resp.body()?.payload.orEmpty() else emptyList()
+                }.getOrDefault(emptyList())
+
+                val candidateReqItems = mutableListOf<MaterialRequestItem>()
+                val candidateEntryByUuid = LinkedHashMap<String, Long>()
+                webHwList.forEach { wHw ->
+                    val entryId = wHw.homeworkEntryId?.takeIf { it > 0L } ?: return@forEach
+                    wHw.homeworkEntryStudentId?.takeIf { it > 0L }?.let { esId ->
+                        entryStudentToHomeworkEntryCache[esId] = entryId
+                    }
+                    (wHw.materials.orEmpty() + wHw.additionalMaterials.orEmpty()).forEach matLoop@{ mat ->
+                        val matUuid = mat.uuid?.trim()?.takeIf { it.isNotBlank() } ?: return@matLoop
+                        val lower = matUuid.lowercase()
+                        materialToHomeworkEntryCache[lower] = entryId
+                        candidateEntryByUuid[lower] = entryId
+                        val mode = mat.selectedMode?.takeIf { it.isNotBlank() }
+                        val type = mat.type.orEmpty().lowercase()
+                        val looksTestable = mode.equals("execute", ignoreCase = true) ||
+                            mode.equals("homework_creation", ignoreCase = true) ||
+                            type.contains("test") ||
+                            type.contains("fizikon") ||
+                            type.contains("game") ||
+                            type.contains("atomic")
+                        if (looksTestable) {
+                            candidateReqItems += MaterialRequestItem(
+                                uuid = matUuid,
+                                selectedMode = mode ?: "execute",
+                                purpose = "for_home",
+                                homeworkEntryStudentId = wHw.homeworkEntryStudentId
+                            )
+                        }
+                    }
+                }
+
+                var matchedUuidForWeb: String? = resolvedMaterialUuid
+                var matchedEntryForWeb: Long? = matchedUuidForWeb?.let { candidateEntryByUuid[it.lowercase()] }
+
+                if (matchedEntryForWeb == null && !challengeIdInUrl.isNullOrBlank() && candidateReqItems.isNotEmpty()) {
+                    val distinctReqs = candidateReqItems.distinctBy { "${it.uuid}_${it.selectedMode}" }
+                    runCatching {
+                        val matResp = MeshNetworkClient.materialsApi.getAdditionalMaterials(
+                            token = "Bearer $token",
+                            profileId = pid,
+                            subsystem = region.mesSubsystem,
+                            globalRoleId = resolveMaterialsGlobalRoleId(region),
+                            body = AdditionalMaterialsRequest(materials = distinctReqs)
+                        )
+                        if (matResp.isSuccessful) {
+                            matResp.body()?.additionalMaterials.orEmpty().forEach { wrapper ->
+                                wrapper.materialGroups.orEmpty().forEach { group ->
+                                    group.materials.orEmpty().forEach dMatLoop@{ dMat ->
+                                        val uuid = dMat.uuid?.trim()?.takeIf { it.isNotBlank() } ?: return@dMatLoop
+                                        val eId = candidateEntryByUuid[uuid.lowercase()] ?: return@dMatLoop
+                                        dMat.urls.orEmpty().forEach { u ->
+                                            val dec = runCatching {
+                                                java.net.URLDecoder.decode(u.url.orEmpty(), "UTF-8")
+                                            }.getOrDefault(u.url.orEmpty())
+                                            val cid = Regex("""/challenge/([0-9]+)""").find(dec)?.groupValues?.getOrNull(1)
+                                            if (cid != null) {
+                                                challengeToMaterialEntryCache[cid] = uuid to eId
+                                                if (cid == challengeIdInUrl) {
+                                                    matchedUuidForWeb = uuid
+                                                    matchedEntryForWeb = eId
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!matchedUuidForWeb.isNullOrBlank() && matchedEntryForWeb != null && matchedEntryForWeb!! > 0L) {
+                    val freshFromWeb = fetchHomeworkLaunchUrl(
+                        materialUuid = matchedUuidForWeb!!,
+                        homeworkEntryId = matchedEntryForWeb!!,
+                        bearerToken = "Bearer $token",
+                        profileId = pid,
+                        bypassCache = true
+                    )
+                    if (isCompleteLaunchUrl(freshFromWeb)) {
+                        return@withContext freshFromWeb!!
+                    }
                 }
             }
         }

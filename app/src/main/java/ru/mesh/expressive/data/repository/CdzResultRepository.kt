@@ -299,7 +299,7 @@ class CdzResultRepository(
         }
     }
 
-    private fun parseResult(response: CdzAttemptResultResponse): CdzResultData {
+    internal fun parseResult(response: CdzAttemptResultResponse): CdzResultData {
         val info = response.attemptInfo?.let(::toInfoView)
         val taskDtos = response.results.orEmpty()
             .flatMapIndexed { groupIndex, group ->
@@ -361,14 +361,17 @@ class CdzResultRepository(
             ?.toString()
             ?.let { runCatching { JSONArray(it) }.getOrNull() }
             ?: JSONArray()
-        val answer = task.answer
+        val answerObj = task.answer?.takeIf { it.isJsonObject }?.asJsonObject
+        val userAnswerObj = task.userAnswer?.takeIf { it.isJsonObject }?.asJsonObject
+        val feedbackObj = task.feedback?.takeIf { it.isJsonObject }?.asJsonObject
+        val answer = answerObj
             ?.toString()
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?: JSONObject()
-        val userAnswer = task.userAnswer
+        val userAnswer = userAnswerObj
             ?.toString()
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val feedback = task.feedback
+        val feedback = feedbackObj
             ?.toString()
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
         val status = feedback?.optString("correctness")?.trim()?.takeIf { it.isNotBlank() }
@@ -384,7 +387,7 @@ class CdzResultRepository(
             answer = answer,
             userAnswer = userAnswer,
             feedback = feedback,
-            feedbackText = feedbackText(task.feedback)
+            feedbackText = feedbackText(feedbackObj)
         )
     }
 
@@ -394,7 +397,8 @@ class CdzResultRepository(
     }
 
     private fun correctAnswerElement(task: CdzResultTaskDto): JsonObject? {
-        val feedback = task.feedback
+        val feedback = task.feedback?.takeIf { it.isJsonObject }?.asJsonObject
+        val answer = task.answer?.takeIf { it.isJsonObject }?.asJsonObject
         if (feedback?.bool("hideCorrectAnswer") == true ||
             feedback?.bool("hide_correct_answer") == true
         ) {
@@ -402,8 +406,8 @@ class CdzResultRepository(
         }
         return feedback?.obj("correct_answer")?.takeIf { hasVisibleAnswer(it) }
             ?: feedback?.obj("correctAnswer")?.takeIf { hasVisibleAnswer(it) }
-            ?: task.answer?.obj("reference_right_answer")?.takeIf { hasVisibleAnswer(it) }
-            ?: task.answer?.obj("right_answer")?.takeIf { hasVisibleAnswer(it) }
+            ?: answer?.obj("reference_right_answer")?.takeIf { hasVisibleAnswer(it) }
+            ?: answer?.obj("right_answer")?.takeIf { hasVisibleAnswer(it) }
     }
 
     private fun hasVisibleAnswer(answer: JsonObject?): Boolean {
