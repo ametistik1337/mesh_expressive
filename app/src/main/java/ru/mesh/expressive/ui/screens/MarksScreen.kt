@@ -583,25 +583,16 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 item(key = "grade_filter_button") {
                     val filterActive = gradeFilterMask != ALL_GRADES_MASK
                     val selectedGrades = FILTER_GRADES.filter { isGradeSelected(gradeFilterMask, it) }
-                    val buttonInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    val (buttonShape, buttonPress) = ru.mesh.expressive.ui.components.rememberM3PressMorphShape(
-                        interactionSource = buttonInteraction,
-                        baseShape = RoundedCornerShape(22.dp)
-                    )
-                    val stripInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    val (stripShape, stripPress) = ru.mesh.expressive.ui.components.rememberM3PressMorphShape(
-                        interactionSource = stripInteraction,
-                        baseShape = RoundedCornerShape(22.dp)
-                    )
+                    val pillShape = RoundedCornerShape(22.dp)
                     val isDark = LocalIsDarkTheme.current
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.End
                     ) {
                         Surface(
                             onClick = { gradeFilterStripVisible = !gradeFilterStripVisible },
-                            interactionSource = buttonInteraction,
-                            shape = buttonShape,
+                            shape = pillShape,
                             color = if (filterActive || gradeFilterStripVisible) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
@@ -614,12 +605,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                             },
                             modifier = Modifier
                                 .wrapContentWidth()
-                                .cardBackdropBlur(buttonShape)
-                                .graphicsLayer {
-                                    val s = 1f - 0.02f * buttonPress.value.coerceIn(0f, 1.15f)
-                                    scaleX = s
-                                    scaleY = s
-                                }
+                                .cardBackdropBlur(pillShape)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -636,31 +622,6 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                if (filterActive) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        FILTER_GRADES.forEach { grade ->
-                                            val selected = isGradeSelected(gradeFilterMask, grade)
-                                            val (container, content) = gradeFilterColors(grade, materialColors, isDark)
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (selected) container
-                                                        else MaterialTheme.colorScheme.surfaceContainerHighest
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = grade.toString(),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (selected) content else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = if (gradeFilterStripVisible) "Свернуть фильтр" else "Развернуть фильтр",
@@ -678,18 +639,12 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                         ) {
                             Surface(
                                 onClick = { showGradeFilterDialog = true },
-                                interactionSource = stripInteraction,
-                                shape = stripShape,
+                                shape = pillShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .cardBackdropBlur(stripShape)
-                                    .graphicsLayer {
-                                        val s = 1f - 0.02f * stripPress.value.coerceIn(0f, 1.15f)
-                                        scaleX = s
-                                        scaleY = s
-                                    }
+                                    .cardBackdropBlur(pillShape)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
