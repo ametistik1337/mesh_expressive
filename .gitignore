@@ -13,6 +13,8 @@ releases/
 *.apk
 *.mp4
 GEMINI.md
+gemini.md
+issues.md
 update.md
 tiktok_ads.md
 .agents/
