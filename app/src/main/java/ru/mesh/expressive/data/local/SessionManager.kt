@@ -648,6 +648,10 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("show_college_icons", true)
         set(value) = prefs.edit().putBoolean("show_college_icons", value).apply()
 
+    var mergeCollegePairs: Boolean
+        get() = prefs.getBoolean("merge_college_pairs", true)
+        set(value) = prefs.edit().putBoolean("merge_college_pairs", value).apply()
+
     var showScheduleTeacher: Boolean
         get() = prefs.getBoolean("show_schedule_teacher", true)
         set(value) = prefs.edit().putBoolean("show_schedule_teacher", value).apply()

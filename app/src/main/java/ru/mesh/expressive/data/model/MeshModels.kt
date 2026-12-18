@@ -144,7 +144,8 @@ data class LessonMaterialItem(
     val resultScoreText: String? = null,
     val materialUuid: String? = null,
     val homeworkEntryId: Long? = null,
-    val isLessonMaterial: Boolean = false
+    val isLessonMaterial: Boolean = false,
+    val isCached: Boolean = false
 )
 
 data class StudentWorkFileDTO(

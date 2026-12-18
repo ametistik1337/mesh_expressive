@@ -521,22 +521,23 @@ fun MeshMainApp(
         )
     }
 
-    val isGosuslugiProvider = region.isGosuslugiProvider
+    val campusCardOverride = ru.mesh.expressive.data.remote.RegionRegistry.campusCardOverride
 
-    val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
-        if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
+    val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion, region.rgn, campusCardOverride) {
+        if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs && region.isDrawerTabSupported(it.tab.name) } else emptyList()
     }
-    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement) {
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, region.rgn, campusCardOverride, eventsFeedPlacement) {
         schoolServices.filter { entry ->
+            if (!region.isDrawerTabSupported(entry.tab.name)) return@filter false
             if (entry.tab == MainTab.EVENTS_FEED) {
-                eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
+                eventsFeedPlacement == "DRAWER"
             } else {
-                entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES || entry.tab == MainTab.WORKBOOK) && isGosuslugiProvider)
+                entry.tab in drawerVisibleTabs
             }
         }
     }
-    val filteredAchievementServices = remember(achievementServices, drawerVisibleTabs) {
-        achievementServices.filter { it.tab in drawerVisibleTabs }
+    val filteredAchievementServices = remember(achievementServices, drawerVisibleTabs, region.rgn, campusCardOverride) {
+        achievementServices.filter { it.tab in drawerVisibleTabs && region.isDrawerTabSupported(it.tab.name) }
     }
     val filteredSystemServices = remember(systemServices, drawerVisibleTabs) {
         systemServices.filter { it.tab == MainTab.AUTH || it.tab == MainTab.SETTINGS || it.tab in drawerVisibleTabs }
@@ -2085,12 +2086,9 @@ fun MeshMainApp(
         }
 
         if (showDockTabsDialog) {
-            val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
+            val allAvailableTabs = remember(region.rgn, isCollegeRegion, campusCardOverride) {
                 MainTab.entries.filter {
-                    it != MainTab.AUTH &&
-                        !(it == MainTab.SOFT_SKILLS && isGosuslugiProvider) &&
-                        !(it == MainTab.WORKBOOK && isGosuslugiProvider) &&
-                        (isCollegeRegion || (it != MainTab.GRADEBOOK && it != MainTab.STUDENT_CARD))
+                    it != MainTab.AUTH && region.isDrawerTabSupported(it.name)
                 }
             }
             ru.mesh.expressive.ui.components.DockTabsEditorDialog(
@@ -2111,11 +2109,12 @@ fun MeshMainApp(
         }
 
         if (showDrawerVisibilityDialog) {
-            val allDrawerTabs = remember(isGosuslugiProvider, isCollegeRegion) {
+            val allDrawerTabs = remember(region.rgn, isCollegeRegion, campusCardOverride) {
                 ru.mesh.expressive.ui.components.buildAllDrawerTabs(
                     isCollegeRegion = isCollegeRegion,
-                    isGosuslugiProvider = isGosuslugiProvider,
-                    includeMoskvenok = true
+                    isGosuslugiProvider = region.isGosuslugiProvider,
+                    includeMoskvenok = true,
+                    region = region
                 )
             }
             ru.mesh.expressive.ui.components.DrawerVisibilityDialog(

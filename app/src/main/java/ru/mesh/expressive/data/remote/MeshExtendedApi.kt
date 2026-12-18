@@ -426,7 +426,8 @@ interface MeshAdditionalServicesApi {
     @GET("api/persondata/v1/persons/{personId}")
     suspend fun getPersonData(
         @Header("Authorization") token: String,
-        @Path("personId") personId: String
+        @Path("personId") personId: String,
+        @Header("X-Mes-Subsystem") subsystem: String? = null
     ): Response<JsonElement>
 
     @GET("api/fos/v1/url")

@@ -501,6 +501,8 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                             )
                         }
 
+                        Spacer(modifier = Modifier.width(12.dp))
+
                         Text(
                             text = when {
                                 tx.isPreferential || tx.amountRub <= 0.0 -> "Льгота"

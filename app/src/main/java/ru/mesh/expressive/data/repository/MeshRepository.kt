@@ -734,6 +734,9 @@ class MeshRepository(val sessionManager: SessionManager) {
     internal val entryStudentToHomeworkEntryCache = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     internal val challengeToMaterialEntryCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
 
+    @Volatile
+    private var eventsFeedBackoffUntilMs: Long = 0L
+
     internal val _rewards = MutableStateFlow<List<RewardItem>>(DemoMockDataProvider.rewards)
     val rewards: StateFlow<List<RewardItem>> = _rewards.asStateFlow()
 
@@ -1448,6 +1451,15 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         _isEventsFeedLoading.value = true
         try {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs < eventsFeedBackoffUntilMs) {
+                val fallback = buildLocalEventsFeedFallback()
+                if (fallback.isNotEmpty() && _eventsFeed.value.isEmpty()) {
+                    _eventsFeed.value = fallback
+                    sessionManager.cachedEventsFeed = fallback
+                }
+                return@withContext
+            }
             val resp = MeshNetworkClient.familyMobileApi.getNotificationsFeed(
                 token = "Bearer $rawToken",
                 profileId = profileId,
@@ -1455,6 +1467,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 studentId = studentId
             )
             if (resp.isSuccessful && resp.body() != null) {
+                eventsFeedBackoffUntilMs = 0L
                 val root = resp.body()!!
                 val arr = when {
                     root.isJsonArray -> root.asJsonArray
@@ -1540,6 +1553,17 @@ class MeshRepository(val sessionManager: SessionManager) {
                     sessionManager.cachedEventsFeed = list
                 }
             } else {
+                val code = resp.code()
+                val errBody = runCatching { resp.errorBody()?.string().orEmpty() }.getOrDefault("")
+                if (code in setOf(502, 503, 504) ||
+                    (code == 500 && errBody.contains("BAD_GATEWAY", ignoreCase = true))
+                ) {
+                    eventsFeedBackoffUntilMs = System.currentTimeMillis() + 10L * 60L * 1000L
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "EVENTS_FEED",
+                        "notifications/search HTTP $code (rgn=${RegionRegistry.currentRegion.rgn}), backoff 10m"
+                    )
+                }
                 val fallback = buildLocalEventsFeedFallback()
                 if (fallback.isNotEmpty() && _eventsFeed.value.isEmpty()) {
                     _eventsFeed.value = fallback
@@ -5668,8 +5692,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     ?.groupValues?.getOrNull(1)
                                     ?.let { cid -> challengeToMaterialEntryCache[cid] = materialUuid to resolvedEntryIdForMat }
                             }
-                            testMaterials.add(
-                                LessonMaterialItem(
+                            val testItem = ru.mesh.expressive.data.local.CdzLocalResultCache.applyToMaterial(
+                                context = ru.mesh.expressive.MeshApplication.appContext,
+                                sessionManager = sessionManager,
+                                item = LessonMaterialItem(
                                     title = matTitle,
                                     typeName = matTypeName,
                                     url = finalUrl,
@@ -5681,6 +5707,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                     homeworkEntryId = resolvedEntryIdForMat
                                 )
                             )
+                            testMaterials.add(testItem)
                         } else {
                             val fileUrl = detailed?.urls?.find { it.type == "download" || it.type == "view" || it.type == "player" || it.type == "launch" }?.url
                                 ?: detailed?.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
@@ -7522,7 +7549,7 @@ internal fun buildMealTransactionDetails(order: OrderItemDTO): Pair<String, List
         if (complex != null) {
             val complexAmount = (complex.amount ?: 1).coerceAtLeast(1)
             val subDishes = complex.complexItems.orEmpty().filter { !it.name.isNullOrBlank() }
-            if (complex.allowSelectItems == true && subDishes.isNotEmpty()) {
+            if (subDishes.isNotEmpty() && (complex.allowSelectItems == true || subDishes.size > 1 || complex.name.isNullOrBlank())) {
                 subDishes.forEach { ci ->
                     receiptItems += MealTransactionItem(
                         name = ci.name!!.trim(),

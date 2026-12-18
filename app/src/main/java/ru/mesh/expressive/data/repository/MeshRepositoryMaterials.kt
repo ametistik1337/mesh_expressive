@@ -161,8 +161,10 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
                                         ?.groupValues?.getOrNull(1)
                                         ?.let { cid -> challengeToMaterialEntryCache[cid] = materialUuid to hwEntryId }
                                 }
-                                testMaterials.add(
-                                    LessonMaterialItem(
+                                val item = ru.mesh.expressive.data.local.CdzLocalResultCache.applyToMaterial(
+                                    context = ru.mesh.expressive.MeshApplication.appContext,
+                                    sessionManager = sessionManager,
+                                    item = LessonMaterialItem(
                                         title = dMat.title?.takeIf { it.isNotBlank() }
                                             ?: dMat.typeName?.takeIf { it.isNotBlank() }
                                             ?: "Тестовое задание",
@@ -176,6 +178,7 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
                                         homeworkEntryId = hwEntryId
                                     )
                                 )
+                                testMaterials.add(item)
                             } else {
                                 val fileUrl = dMat.urls?.find { it.type == "download" || it.type == "view" || it.type == "player" }?.url
                                     ?: dMat.urls?.firstOrNull { !it.url.isNullOrBlank() }?.url
@@ -225,8 +228,10 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
             )
             val lrsStatus = lrsResultsMap[ref.uuid]
             if (!finalUrl.isNullOrBlank()) {
-                testMaterials.add(
-                    LessonMaterialItem(
+                val item = ru.mesh.expressive.data.local.CdzLocalResultCache.applyToMaterial(
+                    context = ru.mesh.expressive.MeshApplication.appContext,
+                    sessionManager = sessionManager,
+                    item = LessonMaterialItem(
                         title = "Тестовое задание",
                         typeName = "Тест",
                         url = finalUrl,
@@ -238,6 +243,7 @@ suspend fun MeshRepository.fetchHomeworkMaterials(
                         homeworkEntryId = hwEntryId
                     )
                 )
+                testMaterials.add(item)
             }
         }
     }

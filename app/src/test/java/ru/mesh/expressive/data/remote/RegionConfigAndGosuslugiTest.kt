@@ -431,4 +431,52 @@ class RegionConfigAndGosuslugiTest {
         )
         assertEquals(linkedChild.studentId, picked?.studentId)
     }
+
+    @Test
+    fun `isDrawerTabSupported hides unsupported sections per region`() {
+        RegionRegistry.applyCampusCardOverride(CampusCardKind.AUTO)
+        // Москва (школа): школьные и геймификация доступны, колледж скрыт
+        assertTrue(RegionRegistry.MOSCOW.isDrawerTabSupported("MOSKVENOK"))
+        assertTrue(RegionRegistry.MOSCOW.isDrawerTabSupported("MEALS"))
+        assertTrue(RegionRegistry.MOSCOW.isDrawerTabSupported("GIFTS"))
+        assertTrue(RegionRegistry.MOSCOW.isDrawerTabSupported("RATING"))
+        assertFalse(RegionRegistry.MOSCOW.isDrawerTabSupported("GRADEBOOK"))
+        assertFalse(RegionRegistry.MOSCOW.isDrawerTabSupported("STUDENT_CARD"))
+
+        // Колледж МЭШ: колледжские вкладки доступны, школьная геймификация/одноклассники/QR скрыты
+        assertTrue(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("GRADEBOOK"))
+        assertTrue(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("STUDENT_CARD"))
+        assertTrue(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("MEALS"))
+        assertFalse(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("MOSKVENOK"))
+        assertFalse(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("GIFTS"))
+        assertFalse(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("TOURNAMENTS"))
+        assertFalse(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("RATING"))
+        assertFalse(RegionRegistry.MOSCOW_COLLEGE.isDrawerTabSupported("CLASSMATES"))
+
+        // Татарстан: Обркарта доступна
+        val tatarstan = RegionRegistry.findById(RegionRegistry.REGION_TATARSTAN)
+        assertTrue(tatarstan.isDrawerTabSupported("MOSKVENOK"))
+
+        // Другой региональный ФГИС (МО): Москвёнок QR скрыт без ручного выбора Обркарты
+        val mo = RegionRegistry.findById(50)
+        assertFalse(mo.isDrawerTabSupported("MOSKVENOK"))
+        assertTrue(mo.isDrawerTabSupported("MEALS"))
+
+        // ЕПГУ Моя школа (Липецк rgn=48): недоступные разделы скрыты автоматически
+        val lipetsk = RegionRegistry.findById(48)
+        assertTrue(lipetsk.isDrawerTabSupported("DASHBOARD"))
+        assertTrue(lipetsk.isDrawerTabSupported("PORTFOLIO"))
+        assertFalse(lipetsk.isDrawerTabSupported("MEALS"))
+        assertFalse(lipetsk.isDrawerTabSupported("MOSKVENOK"))
+        assertFalse(lipetsk.isDrawerTabSupported("ATTENDANCE"))
+        assertFalse(lipetsk.isDrawerTabSupported("CLASSMATES"))
+        assertFalse(lipetsk.isDrawerTabSupported("CIRCLES"))
+        assertFalse(lipetsk.isDrawerTabSupported("SOFT_SKILLS"))
+        assertFalse(lipetsk.isDrawerTabSupported("WORKBOOK"))
+        assertFalse(lipetsk.isDrawerTabSupported("EVENTS_FEED"))
+        assertFalse(lipetsk.isDrawerTabSupported("GIFTS"))
+        assertFalse(lipetsk.isDrawerTabSupported("TOURNAMENTS"))
+        assertFalse(lipetsk.isDrawerTabSupported("RATING"))
+        assertFalse(lipetsk.isDrawerTabSupported("GRADEBOOK"))
+    }
 }

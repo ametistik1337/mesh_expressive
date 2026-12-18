@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -1821,7 +1822,8 @@ fun AppIconPickerCard(
 fun buildAllDrawerTabs(
     isCollegeRegion: Boolean,
     isGosuslugiProvider: Boolean,
-    includeMoskvenok: Boolean = true
+    includeMoskvenok: Boolean = true,
+    region: ru.mesh.expressive.data.remote.RegionConfig? = null
 ): List<MainTab> = buildList {
     if (isCollegeRegion) {
         add(MainTab.STUDENT_CARD)
@@ -1839,6 +1841,8 @@ fun buildAllDrawerTabs(
     add(MainTab.TOURNAMENTS)
     add(MainTab.RATING)
     add(MainTab.SETTINGS)
+}.let { tabs ->
+    if (region != null) tabs.filter { region.isDrawerTabSupported(it.name) } else tabs
 }
 
 data class ExpressivePopupMenuItem(
@@ -2136,6 +2140,7 @@ fun ScheduleDisplaySettingsSheet(
     val showScheduleReplacement by viewModel.showScheduleReplacement.collectAsState()
     val showScheduleTeacher by viewModel.showScheduleTeacher.collectAsState()
     val showCollegeIcons by viewModel.showCollegeIcons.collectAsState()
+    val mergeCollegePairs by viewModel.mergeCollegePairs.collectAsState()
     val isCompactSchedule by viewModel.isCompactSchedule.collectAsState()
     val hideEmptyScheduleDays by viewModel.hideEmptyScheduleDays.collectAsState()
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
@@ -2145,6 +2150,7 @@ fun ScheduleDisplaySettingsSheet(
         Triple("Номера кабинетов на виджетах", "Отображать кабинет в виджетах расписания", Icons.Rounded.Widgets),
         Triple("Имена учителей в расписании", "Показывать ФИО преподавателя на карточках уроков", Icons.Rounded.Person),
         Triple("Бейджи замен и отмен", "Подсвечивать замену учителя и отмену урока", Icons.Rounded.SwapHoriz),
+        Triple("Объединять уроки в пары", "Группировать одинаковые подряд идущие уроки колледжа в пару", Icons.Rounded.MergeType),
         Triple("Иконки расписания колледжа", "Звёздочки и маркеры начала/числа пар на днях", Icons.Rounded.AutoAwesome),
         Triple("Компактный вид карточек", "Уменьшенные карточки уроков для плотного списка", Icons.Rounded.ViewAgenda),
         Triple("Скрывать пустые дни", "Убирать из недельной полоски дни без уроков", Icons.Rounded.EventBusy),
@@ -2155,6 +2161,7 @@ fun ScheduleDisplaySettingsSheet(
         widgetShowRoom to { v: Boolean -> viewModel.toggleWidgetShowRoom(v, context) },
         showScheduleTeacher to { v: Boolean -> viewModel.toggleShowScheduleTeacher(v) },
         showScheduleReplacement to { v: Boolean -> viewModel.toggleShowScheduleReplacement(v) },
+        mergeCollegePairs to { v: Boolean -> viewModel.toggleMergeCollegePairs(v) },
         showCollegeIcons to { v: Boolean -> viewModel.toggleShowCollegeIcons(v) },
         isCompactSchedule to { v: Boolean -> viewModel.toggleCompactSchedule(v) },
         hideEmptyScheduleDays to { v: Boolean -> viewModel.toggleHideEmptyScheduleDays(v) },

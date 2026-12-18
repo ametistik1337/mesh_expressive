@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Info
@@ -27,10 +29,13 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.ShortText
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.FilledTonalButton
+import ru.mesh.expressive.ui.theme.PillShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,8 +68,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -82,6 +89,7 @@ fun CdzAnswerContent(
     answer: JSONObject,
     onChanged: (JSONObject) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenInBrowser: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -107,7 +115,7 @@ fun CdzAnswerContent(
             "answer/string/multiple",
             "answer/free" -> TextAnswer(task, answer, onChanged, KeyboardType.Text)
             "answer/order" -> OrderAnswer(task, answer, onChanged)
-            "answer/order/multiple" -> OrderMultipleAnswer(task, answer, onChanged)
+            "answer/order/multiple" -> OrderMultipleAnswer(task, answer, onChanged, onOpenInBrowser)
             "answer/groups" -> GroupsAnswer(task, answer, onChanged)
             "answer/table" -> CdzTableAnswer(task, answer, onChanged)
             "answer/grid" -> CdzGridAnswer(task, answer, onChanged)
@@ -119,7 +127,7 @@ fun CdzAnswerContent(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> UnsupportedAnswer(task, answer, onChanged)
+            else -> UnsupportedAnswer(task, answer, onChanged, onOpenInBrowser)
         }
     }
 }
@@ -254,28 +262,40 @@ private fun NumberAnswer(
     answer: JSONObject,
     onChanged: (JSONObject) -> Unit,
 ) {
-    var value by remember(task.id) {
-        mutableStateOf(formatCdzNumberDisplay(textAnswer(answer)))
+    var fieldValue by remember(task.id) {
+        val initial = formatCdzNumberDisplay(textAnswer(answer))
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
 
     LaunchedEffect(answer) {
         val nextRaw = textAnswer(answer)
         if (nextRaw.isBlank()) {
-            if (parseCdzNumber(value) != null) {
-                value = ""
+            if (parseCdzNumber(fieldValue.text) != null) {
+                fieldValue = TextFieldValue("")
             }
             return@LaunchedEffect
         }
-        val currentNum = parseCdzNumber(value)
+        val currentNum = parseCdzNumber(fieldValue.text)
         val nextNum = parseCdzNumber(nextRaw)
         if (currentNum == null || nextNum == null || currentNum != nextNum) {
-            value = formatCdzNumberDisplay(nextRaw)
+            val formatted = formatCdzNumberDisplay(nextRaw)
+            fieldValue = TextFieldValue(formatted, TextRange(formatted.length))
         }
     }
 
-    fun applyValue(rawInput: String) {
-        val normalized = normalizeCdzNumberInput(rawInput) ?: return
-        value = normalized
+    fun applyValue(rawInput: TextFieldValue) {
+        val normalized = normalizeCdzNumberInput(rawInput.text) ?: return
+        val lengthDelta = normalized.length - rawInput.text.length
+        val nextSelection = if (lengthDelta > 0) {
+            // При автоподстановке ведущего нуля (например "." -> "0,") сдвигаем курсор после запятой.
+            val shifted = (rawInput.selection.end + lengthDelta).coerceIn(0, normalized.length)
+            TextRange(shifted)
+        } else {
+            val start = rawInput.selection.start.coerceIn(0, normalized.length)
+            val end = rawInput.selection.end.coerceIn(0, normalized.length)
+            TextRange(start, end)
+        }
+        fieldValue = TextFieldValue(normalized, nextSelection)
         val parsed = parseCdzNumber(normalized)
         if (parsed == null) {
             onChanged(JSONObject())
@@ -290,7 +310,7 @@ private fun NumberAnswer(
     }
 
     TextField(
-        value = value,
+        value = fieldValue,
         onValueChange = ::applyValue,
         label = { Text("Числовой ответ") },
         supportingText = { Text("Например: 42 или -3,5 (точка заменяется на запятую)") },
@@ -305,12 +325,13 @@ private fun NumberAnswer(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = {
-                        val toggled = if (value.startsWith("-")) {
-                            value.removePrefix("-")
+                        val text = fieldValue.text
+                        val toggled = if (text.startsWith("-")) {
+                            text.removePrefix("-")
                         } else {
-                            "-$value"
+                            "-$text"
                         }
-                        applyValue(toggled)
+                        applyValue(TextFieldValue(toggled, TextRange(toggled.length)))
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
@@ -320,9 +341,9 @@ private fun NumberAnswer(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                if (value.isNotEmpty()) {
+                if (fieldValue.text.isNotEmpty()) {
                     IconButton(onClick = {
-                        value = ""
+                        fieldValue = TextFieldValue("")
                         onChanged(JSONObject())
                     }) {
                         Icon(
@@ -706,10 +727,11 @@ private fun OrderMultipleAnswer(
     task: CdzTask,
     answer: JSONObject,
     onChanged: (JSONObject) -> Unit,
+    onOpenInBrowser: (() -> Unit)? = null,
 ) {
     val groups = remember(task.answer) { parseOrderMultiple(task.answer) }
     if (groups.isEmpty()) {
-        UnsupportedAnswer(task, answer, onChanged)
+        UnsupportedAnswer(task, answer, onChanged, onOpenInBrowser)
         return
     }
     var grouped by remember(task.id) { mutableStateOf(orderMultipleSelections(answer, groups)) }
@@ -966,7 +988,7 @@ private fun GroupsAnswer(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = groupLabel.ifBlank { "Группа ${groupIndex + 1}" },
@@ -987,6 +1009,8 @@ private fun GroupsAnswer(
                             text = if (selectedCount > 0) "$selectedCount выбр." else "Пусто",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
                             color = if (selectedCount > 0) {
                                 MaterialTheme.colorScheme.onTertiaryContainer
                             } else {
@@ -1073,7 +1097,7 @@ private fun GroupsAnswer(
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     CdzOptionMedia(option)
                                     val label = option.label()
@@ -1087,20 +1111,20 @@ private fun GroupsAnswer(
                                             color = textColor,
                                         )
                                     }
-                                }
-                                if (!assignedOtherGroup.isNullOrBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    ) {
-                                        Text(
-                                            text = assignedOtherGroup,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        )
+                                    if (!assignedOtherGroup.isNullOrBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 1f),
+                                        ) {
+                                            Text(
+                                                text = "В группе: $assignedOtherGroup",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1117,46 +1141,73 @@ private fun UnsupportedAnswer(
     task: CdzTask,
     @Suppress("UNUSED_PARAMETER") answer: JSONObject,
     @Suppress("UNUSED_PARAMETER") onChanged: (JSONObject) -> Unit,
+    onOpenInBrowser: (() -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer),
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(20.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Неподдерживаемый интерактивный тип",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Формат «${task.type}» нельзя отправить как текст — откройте задание во встроенном браузере.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "Неподдерживаемый интерактивный тип",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "Формат «${task.type}» нельзя отправить как текст — откройте задание во встроенном браузере.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (onOpenInBrowser != null) {
+                FilledTonalButton(
+                    onClick = onOpenInBrowser,
+                    shape = PillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInBrowser,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Открыть во встроенном браузере",
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -1224,6 +1275,8 @@ internal fun normalizeCdzNumberInput(raw: String): String? {
         }
     }
     return builder.toString()
+        .replace(Regex("^(-?)0+,"), "$10,")
+        .replace(Regex("^(-?)0([1-9]+)"), "$1$2")
 }
 
 internal fun parseCdzNumber(raw: String): Double? {
@@ -1248,4 +1301,5 @@ internal fun formatCdzNumberDisplay(raw: String): String {
     return trimmed
         .replace('.', ',')
         .replace(Regex("^(-?)0+,"), "$10,")
+        .replace(Regex("^(-?)0([1-9]+)"), "$1$2")
 }

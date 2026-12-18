@@ -787,7 +787,7 @@ private fun AiSheetSegmentItem(
     onClick: () -> Unit,
 ) {
     val bgColor = when {
-        !enabled -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f)
+        !enabled -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f)
         highlighted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
         else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     }

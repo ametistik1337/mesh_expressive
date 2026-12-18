@@ -487,15 +487,25 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                 // Сегментированная группа: Тема урока + Домашнее задание (M3 Expressive: зазор 2.dp)
                 val hasTopic = !lesson.topic.isNullOrBlank()
                 val lessonSegCount = if (hasTopic) 2 else 1
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     if (hasTopic) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = expressiveSheetSegmentShape(0, lessonSegCount),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Icon(
                                         Icons.Rounded.MenuBook,
                                         contentDescription = null,
@@ -513,6 +523,7 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 LinkifiedText(
                                     text = lesson.topic!!,
+                                    modifier = Modifier.fillMaxWidth(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -1912,6 +1923,23 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
     }
 }
 
+private fun isZeroScoreText(scoreText: String?): Boolean {
+    val trimmed = scoreText?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val match = Regex("""^(\d+(?:[.,]\d+)?)\s*(?:/|из)\s*(\d+(?:[.,]\d+)?)$""", RegexOption.IGNORE_CASE)
+        .find(trimmed)
+    if (match != null) {
+        val score = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return false
+        val maxScore = match.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return false
+        return maxScore > 0.0 && score == 0.0
+    }
+    val pctMatch = Regex("""^(\d+(?:[.,]\d+)?)\s*%$""").find(trimmed)
+    if (pctMatch != null) {
+        val pct = pctMatch.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return false
+        return pct == 0.0
+    }
+    return false
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DigitalTestMaterialRow(
@@ -1947,8 +1975,18 @@ fun DigitalTestMaterialRow(
                 modifier = Modifier.align(Alignment.CenterVertically)
             )
             if (testMat.isDone) {
-                val greenBg = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
-                val greenFg = if (isDark) ScoreGreenDark else ScoreGreenLight
+                val isZeroScore = isZeroScoreText(testMat.resultScoreText)
+                val badgeBg = if (isZeroScore) {
+                    if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
+                } else {
+                    if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+                }
+                val badgeFg = if (isZeroScore) {
+                    if (isDark) ScoreOrangeDark else ScoreOrangeLight
+                } else {
+                    if (isDark) ScoreGreenDark else ScoreGreenLight
+                }
+                val badgeIcon = if (isZeroScore) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle
                 val statusLabel = if (!testMat.resultScoreText.isNullOrBlank()) {
                     "Выполнено • ${testMat.resultScoreText}"
                 } else {
@@ -1956,7 +1994,7 @@ fun DigitalTestMaterialRow(
                 }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = greenBg,
+                    color = badgeBg,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .then(
@@ -1970,16 +2008,16 @@ fun DigitalTestMaterialRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = badgeIcon,
                             contentDescription = null,
-                            tint = greenFg,
+                            tint = badgeFg,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
                             text = statusLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = greenFg,
+                            color = badgeFg,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -2014,6 +2052,33 @@ fun DigitalTestMaterialRow(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = orangeFg,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+            if (testMat.isCached) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cached,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "из кэша",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1,
                             softWrap = false
                         )

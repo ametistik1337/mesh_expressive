@@ -135,5 +135,28 @@ class MoskvenokApiTest {
         assertEquals("Сок \"Сады Придонья\" ×2", qtyTitle)
         assertEquals(2, qtyList.single().amount)
         assertEquals(47.0, qtyList.single().priceRub ?: 0.0, 0.01)
+
+        val nonSelectableMultiComplex = OrderItemDTO(
+            orderId = 103L,
+            price = 12900,
+            items = listOf(
+                OrderSubItemDTO(
+                    complex = ComplexDTO(
+                        name = "Сок \"Сады Придонья\"",
+                        allowSelectItems = false,
+                        amount = 1,
+                        complexItems = listOf(
+                            ComplexItemDTO(name = "Сок \"Сады Придонья\"", price = 4900, amount = 1),
+                            ComplexItemDTO(name = "Пицца школьная", price = 8000, amount = 1)
+                        )
+                    )
+                )
+            )
+        )
+        val (complexTitle, complexList) = ru.mesh.expressive.data.repository.buildMealTransactionDetails(nonSelectableMultiComplex)
+        assertEquals("Сок \"Сады Придонья\", Пицца школьная", complexTitle)
+        assertEquals(2, complexList.size)
+        assertEquals(49.0, complexList[0].priceRub ?: 0.0, 0.01)
+        assertEquals(80.0, complexList[1].priceRub ?: 0.0, 0.01)
     }
 }

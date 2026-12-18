@@ -55,6 +55,8 @@ data class CdzSolveLaunch(
     val url: String,
     val title: String,
     val nonce: Long,
+    val materialUuid: String? = null,
+    val homeworkEntryId: Long? = null,
 )
 
 enum class DashboardDay {
@@ -388,6 +390,9 @@ class MeshMainViewModel(
 
     private val _showCollegeIcons = MutableStateFlow(sessionManager.showCollegeIcons)
     val showCollegeIcons: StateFlow<Boolean> = _showCollegeIcons.asStateFlow()
+
+    private val _mergeCollegePairs = MutableStateFlow(sessionManager.mergeCollegePairs)
+    val mergeCollegePairs: StateFlow<Boolean> = _mergeCollegePairs.asStateFlow()
 
     private val _showScheduleTeacher = MutableStateFlow(sessionManager.showScheduleTeacher)
     val showScheduleTeacher: StateFlow<Boolean> = _showScheduleTeacher.asStateFlow()
@@ -2179,9 +2184,8 @@ class MeshMainViewModel(
                 base
             }
         }
-        val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         for ((tab, title, keywords) in tabEntries) {
-            if ((tab == MainTab.SOFT_SKILLS || tab == MainTab.WORKBOOK) && isGosuslugiProvider) continue
+            if (!region.isDrawerTabSupported(tab.name)) continue
             if (tab == MainTab.MOSKVENOK && region.supportsCampusCardQr && !_cookieSessionLogin.value) continue
             val score = fuzzyScore(q, title, keywords)
             if (score != null) {
@@ -2296,7 +2300,7 @@ class MeshMainViewModel(
         val cleanedDigits = query.trim().removePrefix("#").removePrefix("id:").removePrefix("ID:").trim()
         val numericId = cleanedDigits.toLongOrNull()?.takeIf { it > 0L }
 
-        if (!isGosuslugiProvider) {
+        if (region.supportsCirclesTab) {
             for (group in aeGroups.value) {
                 val idMatch = group.id > 0L && (group.id.toString() == cleanedDigits || group.id.toString().contains(cleanedDigits))
                 val score = if (idMatch) 0 else fuzzyScore(q, group.name, group.organizationName, group.teacherName)
@@ -2496,6 +2500,11 @@ class MeshMainViewModel(
     fun toggleShowCollegeIcons(enabled: Boolean) {
         sessionManager.showCollegeIcons = enabled
         _showCollegeIcons.value = enabled
+    }
+
+    fun toggleMergeCollegePairs(enabled: Boolean) {
+        sessionManager.mergeCollegePairs = enabled
+        _mergeCollegePairs.value = enabled
     }
 
     fun toggleShowScheduleTeacher(enabled: Boolean) {
@@ -3081,12 +3090,23 @@ class MeshMainViewModel(
                                 } else {
                                     val winner = if (urlScore(item) > urlScore(prev)) item else prev
                                     val loser = if (winner === item) prev else item
+                                    val mergedDone = winner.isDone || loser.isDone
+                                    val mergedNeedsReview = winner.needsReview || loser.needsReview
+                                    val serverConfirmed = (winner.isDone && !winner.isCached) ||
+                                        (loser.isDone && !loser.isCached) ||
+                                        (winner.needsReview && !winner.isCached) ||
+                                        (loser.needsReview && !loser.isCached)
+                                    val winnerHasResult = winner.isDone || winner.needsReview || !winner.resultScoreText.isNullOrBlank()
+                                    val mergedScore = winner.resultScoreText ?: loser.resultScoreText
+                                    val mergedCached = !serverConfirmed && mergedDone &&
+                                        if (winnerHasResult) winner.isCached else loser.isCached
                                     merged[key] = winner.copy(
-                                        isDone = winner.isDone || loser.isDone,
-                                        needsReview = winner.needsReview || loser.needsReview,
-                                        resultScoreText = winner.resultScoreText ?: loser.resultScoreText,
+                                        isDone = mergedDone,
+                                        needsReview = mergedNeedsReview,
+                                        resultScoreText = mergedScore,
                                         homeworkEntryId = winner.homeworkEntryId ?: loser.homeworkEntryId,
                                         materialUuid = winner.materialUuid ?: loser.materialUuid,
+                                        isCached = mergedCached,
                                     )
                                 }
                             }
@@ -3492,7 +3512,9 @@ class MeshMainViewModel(
                 _activeCdzSolve.value = CdzSolveLaunch(
                     url = nativeTargetUrl ?: effectiveUrl,
                     title = title,
-                    nonce = cdzSolveNonce
+                    nonce = cdzSolveNonce,
+                    materialUuid = materialUuid,
+                    homeworkEntryId = homeworkEntryId,
                 )
             }
         }

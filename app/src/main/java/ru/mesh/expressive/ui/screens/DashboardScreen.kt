@@ -99,11 +99,12 @@ fun DashboardScreen(
     val recentMarks by viewModel.recentMarks.collectAsState()
 
     val isCollegeMode = isCollegeRegion || viewModel.sessionManager.epguIsCollege
+    val mergeCollegePairs by viewModel.mergeCollegePairs.collectAsState()
 
     val todayIso = remember { java.time.LocalDate.now().toString() }
     val tomorrowIso = remember { java.time.LocalDate.now().plusDays(1).toString() }
 
-    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso, isCollegeMode) {
+    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso, isCollegeMode, mergeCollegePairs) {
         val base = if (hideExtraActivities) {
             scheduleToday
                 .filterNot { it.isExtraActivity }
@@ -111,10 +112,10 @@ fun DashboardScreen(
         } else {
             scheduleToday
         }
-        val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
+        val withPairs = if (isCollegeMode && mergeCollegePairs) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, todayIso, customClubs)
     }
-    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso, isCollegeMode) {
+    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso, isCollegeMode, mergeCollegePairs) {
         val base = if (hideExtraActivities) {
             scheduleTomorrow
                 .filterNot { it.isExtraActivity }
@@ -122,7 +123,7 @@ fun DashboardScreen(
         } else {
             scheduleTomorrow
         }
-        val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
+        val withPairs = if (isCollegeMode && mergeCollegePairs) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, tomorrowIso, customClubs)
     }
 

@@ -419,7 +419,8 @@ fun parseOptions(answer: JSONObject): List<CdzOption> {
             text = styled.text,
             imageUrl = image,
             description = description,
-            source = option.optString("type") == "option_type/match/source",
+            source = option.optString("type") == "option_type/match/source" ||
+                option.optString("type") == "option_type/match/timeline/date",
             groupId = option.optString("group_id").trim(),
             textSpans = styled.spans,
             video = video,

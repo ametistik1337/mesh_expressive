@@ -98,7 +98,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -116,7 +121,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.local.CdzCookieJar
-import ru.mesh.expressive.data.local.CookieJarStore
 import ru.mesh.expressive.data.repository.AiRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.ui.components.AiCopyTasksIcon
@@ -373,6 +377,7 @@ fun CdzNativeScreen(
                             viewModel = viewModel,
                             onFinish = { confirmFinish = true },
                             onTimerClick = { timerDialogVisible = true },
+                            onOpenInBrowser = onOpenInBrowser,
                         )
                     }
                 }
@@ -653,9 +658,9 @@ fun CdzNativeScreen(
         CdzEomAuthDialog(
             entryUrl = viewModel.eomAuthEntryUrl,
             seedCookies = viewModel::seedEomWebViewCookies,
-            onCompleted = {
+            onCompleted = { capturedCookies ->
                 eomAuthVisible = false
-                viewModel.onEomAuthCompleted()
+                viewModel.onEomAuthCompleted(capturedCookies)
             },
             onOpenInBrowser = onOpenInBrowser?.let { openInBrowser ->
                 {
@@ -1293,6 +1298,7 @@ private fun GamePanel(
     viewModel: CdzSolveViewModel,
     onFinish: () -> Unit,
     onTimerClick: () -> Unit,
+    onOpenInBrowser: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val scrollState = rememberScrollState()
@@ -1412,6 +1418,7 @@ private fun GamePanel(
                                         onChanged = { next ->
                                             viewModel.updateAnswer(task.id, next)
                                         },
+                                        onOpenInBrowser = onOpenInBrowser,
                                     )
                                 }
                             }
@@ -1505,10 +1512,41 @@ internal fun CdzGameTopStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val fadeStart = listState.canScrollBackward
+        val fadeEnd = listState.canScrollForward
         LazyRow(
             state = listState,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    if (fadeStart || fadeEnd) {
+                        val fadeWidth = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
+                        if (fadeStart) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black),
+                                    startX = 0f,
+                                    endX = fadeWidth,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                        if (fadeEnd) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Black, Color.Transparent),
+                                    startX = (size.width - fadeWidth).coerceAtLeast(0f),
+                                    endX = size.width,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    }
+                },
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(end = 4.dp),
         ) {
             items(total) { index ->
                 TaskNumberChip(
@@ -1951,7 +1989,7 @@ private fun NavArrow(
 private fun CdzEomAuthDialog(
     entryUrl: String,
     seedCookies: () -> Unit,
-    onCompleted: () -> Unit,
+    onCompleted: (Map<String, String>) -> Unit,
     onOpenInBrowser: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -1960,61 +1998,81 @@ private fun CdzEomAuthDialog(
     var completed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentPageUrl by remember { mutableStateOf(entryUrl) }
-    var sessionRefreshRequested by remember { mutableStateOf(false) }
+    var lastRefreshUrl by remember { mutableStateOf<String?>(null) }
 
-    fun checkEomSessionReady(): Boolean {
+    fun checkEomSessionReady(urlOverride: String? = null): Boolean {
         if (completed) return true
-        val raw = CookieManager.getInstance().getCookie(CdzSolveClient.BASE).orEmpty()
-        if (raw.isBlank()) return false
-        val parsed = CookieJarStore.parseCookieHeader(raw)
-        if (!CdzCookieJar.hasSessionCookies(parsed)) return false
+        val manager = CookieManager.getInstance()
+        val activeUrl = urlOverride?.takeIf { it.isNotBlank() } ?: currentPageUrl
+        val cookieUrls = linkedSetOf(
+            CdzSolveClient.BASE,
+            "${CdzSolveClient.BASE}/acl/api/session/v2/refresh",
+            "${CdzSolveClient.BASE}/exam/",
+            activeUrl,
+        ).filter { it.startsWith("http", ignoreCase = true) }
+        val headers = cookieUrls.map { manager.getCookie(it) }
+        if (!CdzCookieJar.hasSessionCookiesInAny(headers)) return false
+        val parsed = CdzCookieJar.parseCookieHeaders(headers)
         completed = true
-        CookieManager.getInstance().flush()
-        onCompleted()
+        manager.flush()
+        onCompleted(parsed)
         return true
     }
 
-    fun probeWebViewSession(view: WebView?) {
+    fun probeWebViewSession(view: WebView?, urlOverride: String? = null) {
         val wv = view ?: return
-        if (completed || checkEomSessionReady()) return
-        val url = wv.url ?: currentPageUrl
+        val url = urlOverride?.takeIf { it.isNotBlank() } ?: wv.url ?: currentPageUrl
+        if (completed || checkEomSessionReady(url)) return
         if (!url.startsWith(CdzSolveClient.BASE, ignoreCase = true) ||
             url.contains("/authenticate", ignoreCase = true)
         ) {
             return
         }
-        val shouldRefresh = !sessionRefreshRequested
+        val shouldRefresh = lastRefreshUrl != url
         if (shouldRefresh) {
-            sessionRefreshRequested = true
+            lastRefreshUrl = url
         }
         val script = if (shouldRefresh) {
             """
             (function() {
                 try {
-                    fetch('/acl/api/session/v2/refresh', { method: 'POST', credentials: 'include' })
-                        .then(function() { return true; })
-                        .catch(function() { return false; });
-                    return !!window.sessionStorage.getItem('__auth_token');
-                } catch (e) { return false; }
+                    window.__eomRefreshState = 'pending';
+                    fetch('/acl/api/session/v2/refresh', {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json;charset=UTF-8',
+                            'X-Mes-Subsystem': 'testw'
+                        },
+                        body: 'null'
+                    }).then(function(resp) {
+                        window.__eomRefreshState = resp && resp.ok ? 'done' : 'failed';
+                    }).catch(function() {
+                        window.__eomRefreshState = 'failed';
+                    });
+                    return window.sessionStorage.getItem('__auth_token') ? 'token' : 'pending';
+                } catch (e) { return 'failed'; }
             })();
             """.trimIndent()
         } else {
             """
             (function() {
-                try { return !!window.sessionStorage.getItem('__auth_token'); }
-                catch (e) { return false; }
+                try {
+                    if (window.__eomRefreshState === 'done') return 'done';
+                    return window.sessionStorage.getItem('__auth_token') ? 'token' : (window.__eomRefreshState || 'idle');
+                } catch (e) { return 'failed'; }
             })();
             """.trimIndent()
         }
         runCatching {
             wv.evaluateJavascript(script) { result ->
                 if (!completed) {
-                    checkEomSessionReady()
-                    if (result == "true" && !completed) {
-                        // Если SPA держит токен в sessionStorage, но cookie ещё не успела сброситься
+                    val state = result?.trim('"').orEmpty()
+                    if (state == "done" || state == "token") {
                         CookieManager.getInstance().flush()
-                        checkEomSessionReady()
                     }
+                    checkEomSessionReady(url)
                 }
             }
         }
@@ -2131,9 +2189,10 @@ private fun CdzEomAuthDialog(
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
+                                    val activeUrl = url?.takeIf { it.isNotBlank() } ?: currentPageUrl
                                     if (!url.isNullOrBlank()) currentPageUrl = url
-                                    if (!checkEomSessionReady()) {
-                                        probeWebViewSession(view)
+                                    if (!checkEomSessionReady(activeUrl)) {
+                                        probeWebViewSession(view, activeUrl)
                                     }
                                 }
                             }

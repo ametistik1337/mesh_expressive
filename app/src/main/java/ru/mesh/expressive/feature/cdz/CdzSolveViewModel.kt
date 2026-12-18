@@ -58,6 +58,8 @@ class CdzSolveViewModel(
     private val sessionManager: SessionManager,
     private val startUrl: String,
     private val refreshLaunchUrl: (suspend () -> String?)? = null,
+    private val materialUuid: String? = null,
+    private val homeworkEntryId: Long? = null,
 ) : ViewModel() {
 
     private var activeStartUrl: String = startUrl
@@ -201,7 +203,19 @@ class CdzSolveViewModel(
         manager.flush()
     }
 
-    fun onEomAuthCompleted() {
+    fun onEomAuthCompleted(capturedCookies: Map<String, String> = emptyMap()) {
+        if (capturedCookies.isNotEmpty()) {
+            val merged = LinkedHashMap<String, String>()
+            merged.putAll(CookieJarStore.parseAuthCookies(sessionManager.authCookies))
+            capturedCookies.forEach { (key, value) ->
+                if (key.isNotBlank() && value.isNotBlank()) {
+                    merged[key] = value
+                }
+            }
+            if (merged.isNotEmpty()) {
+                sessionManager.authCookies = com.google.gson.Gson().toJson(merged)
+            }
+        }
         requiresEomAuth = false
         error = null
         attemptError = null
@@ -702,6 +716,17 @@ class CdzSolveViewModel(
                 if (info != null) storeLocalAttempt(info)
                 val score = info?.optInt("got_score", -1) ?: -1
                 val max = info?.optInt("max_score", -1) ?: -1
+                ru.mesh.expressive.data.local.CdzLocalResultCache.record(
+                    context = app,
+                    sessionManager = sessionManager,
+                    materialUuid = materialUuid,
+                    homeworkEntryId = homeworkEntryId,
+                    challengeId = challenge.takeIf { it.isNotBlank() }
+                        ?: CdzSolveClient.challengeOf(activeStartUrl),
+                    attemptId = attemptId,
+                    score = score,
+                    maxScore = max,
+                )
                 result = CdzSolveResult(score = score, max = max)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -924,11 +949,20 @@ class CdzSolveViewModel(
         private val sessionManager: SessionManager,
         private val url: String,
         private val refreshLaunchUrl: (suspend () -> String?)? = null,
+        private val materialUuid: String? = null,
+        private val homeworkEntryId: Long? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(CdzSolveViewModel::class.java))
-            return CdzSolveViewModel(app, sessionManager, url, refreshLaunchUrl) as T
+            return CdzSolveViewModel(
+                app = app,
+                sessionManager = sessionManager,
+                startUrl = url,
+                refreshLaunchUrl = refreshLaunchUrl,
+                materialUuid = materialUuid,
+                homeworkEntryId = homeworkEntryId,
+            ) as T
         }
     }
 }

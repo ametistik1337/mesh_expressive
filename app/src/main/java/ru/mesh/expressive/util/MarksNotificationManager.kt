@@ -40,6 +40,10 @@ object MarksNotificationManager {
     private const val CHANNEL_UPDATES = "marks_updates"
     private const val CHANNEL_ALERTS = "marks_alerts"
     private const val JOB_ID = 4201
+    private const val NOTIFICATIONS_SEARCH_BACKOFF_MS = 10L * 60L * 1000L
+
+    @Volatile
+    private var notificationsSearchBackoffUntilMs: Long = 0L
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -155,6 +159,8 @@ object MarksNotificationManager {
      */
     fun pollNotificationsSearch(context: Context, sessionManager: SessionManager) = synchronized(pollLock) {
         if (!sessionManager.marksNotifyEnabled) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs < notificationsSearchBackoffUntilMs) return
         val token = sessionManager.authToken?.takeIf { it.isNotBlank() } ?: return
         val studentId = sessionManager.studentId.takeIf { it > 0L } ?: return
         val profileId = sessionManager.profileId
@@ -212,7 +218,18 @@ object MarksNotificationManager {
                     body = retried.second
                 }
             }
+            if (code in setOf(502, 503, 504) ||
+                (code == 500 && body.contains("BAD_GATEWAY", ignoreCase = true))
+            ) {
+                notificationsSearchBackoffUntilMs = System.currentTimeMillis() + NOTIFICATIONS_SEARCH_BACKOFF_MS
+                RegionDiagnosticsLog.log(
+                    "NOTIFICATIONS",
+                    "notifications/search HTTP $code (rgn=${region.rgn}), backoff 10m"
+                )
+                return
+            }
             if (code !in 200..299 || body.isBlank()) return
+            notificationsSearchBackoffUntilMs = 0L
 
             val parsed = JsonParser.parseString(body)
             val arr = when {
