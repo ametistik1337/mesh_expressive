@@ -583,7 +583,8 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 item(key = "grade_filter_button") {
                     val filterActive = gradeFilterMask != ALL_GRADES_MASK
                     val selectedGrades = FILTER_GRADES.filter { isGradeSelected(gradeFilterMask, it) }
-                    val pillShape = RoundedCornerShape(22.dp)
+                    val buttonShape = RoundedCornerShape(16.dp)
+                    val stripShape = RoundedCornerShape(22.dp)
                     val isDark = LocalIsDarkTheme.current
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -592,23 +593,25 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     ) {
                         Surface(
                             onClick = { gradeFilterStripVisible = !gradeFilterStripVisible },
-                            shape = pillShape,
+                            shape = buttonShape,
                             color = if (filterActive || gradeFilterStripVisible) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
                             contentColor = if (filterActive || gradeFilterStripVisible) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
+                                MaterialTheme.colorScheme.onPrimary
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
                             modifier = Modifier
+                                .height(40.dp)
                                 .wrapContentWidth()
-                                .cardBackdropBlur(pillShape)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -639,12 +642,12 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                         ) {
                             Surface(
                                 onClick = { showGradeFilterDialog = true },
-                                shape = pillShape,
+                                shape = stripShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .cardBackdropBlur(pillShape)
+                                    .cardBackdropBlur(stripShape)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
