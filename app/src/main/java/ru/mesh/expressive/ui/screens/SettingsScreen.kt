@@ -37,6 +37,11 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import ru.mesh.expressive.ui.components.Button
+import ru.mesh.expressive.ui.components.FilledTonalButton
+import ru.mesh.expressive.ui.components.OutlinedButton
+import ru.mesh.expressive.ui.components.TextButton
+import ru.mesh.expressive.ui.components.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2749,18 +2754,20 @@ private fun GpaTargetScoreContent(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
+        val (scoreMorphShape, scorePress) = ru.mesh.expressive.ui.components.rememberM3PressMorphShape(interactionSource, PillShape)
         Surface(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onScoreClick()
             },
             interactionSource = interactionSource,
-            shape = PillShape,
+            shape = scoreMorphShape,
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scale * (1f - 0.025f * scorePress.value.coerceIn(0f, 1.15f))
+                scaleX = s
+                scaleY = s
             }
         ) {
             Row(

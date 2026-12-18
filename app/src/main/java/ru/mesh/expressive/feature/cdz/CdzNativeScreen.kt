@@ -67,23 +67,24 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.KeyboardType
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import ru.mesh.expressive.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import ru.mesh.expressive.ui.components.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import ru.mesh.expressive.ui.components.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import ru.mesh.expressive.ui.components.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ru.mesh.expressive.ui.components.TextButton
+import ru.mesh.expressive.ui.components.rememberM3PressMorphShape
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -103,6 +104,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -1961,17 +1963,30 @@ private fun NavArrow(
         animationSpec = CdzMotion.effectsFastColor(),
         label = "navArrowFg",
     )
+    val navInteraction = remember { MutableInteractionSource() }
+    val (navShape, navPress) = rememberM3PressMorphShape(
+        interactionSource = navInteraction,
+        baseShape = CircleShape,
+        enabled = enabled
+    )
     Surface(
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
+        interactionSource = navInteraction,
         enabled = enabled,
-        shape = CircleShape,
+        shape = navShape,
         color = container,
         contentColor = contentColor,
         modifier = Modifier
             .size(44.dp)
+            .graphicsLayer {
+                val p = navPress.value.coerceIn(0f, 1.15f)
+                val s = 1f - 0.04f * p
+                scaleX = s
+                scaleY = s
+            }
             .semantics { contentDescription = description },
     ) {
         Box(contentAlignment = Alignment.Center) {

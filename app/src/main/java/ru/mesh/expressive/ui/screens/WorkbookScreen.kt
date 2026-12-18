@@ -73,15 +73,16 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import ru.mesh.expressive.ui.components.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ru.mesh.expressive.ui.components.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1589,10 +1590,18 @@ private fun WorkbookSubjectChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val chipInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val (chipShape, chipPress) = ru.mesh.expressive.ui.components.rememberM3PressMorphShape(chipInteraction, PillShape)
     Surface(
         onClick = onClick,
-        modifier = if (!selected) Modifier.cardBackdropBlur(PillShape) else Modifier,
-        shape = PillShape,
+        interactionSource = chipInteraction,
+        modifier = (if (!selected) Modifier.cardBackdropBlur(chipShape) else Modifier)
+            .graphicsLayer {
+                val s = 1f - 0.03f * chipPress.value.coerceIn(0f, 1.15f)
+                scaleX = s
+                scaleY = s
+            },
+        shape = chipShape,
         color = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {

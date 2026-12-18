@@ -21,11 +21,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
+import ru.mesh.expressive.ui.components.Button
+import ru.mesh.expressive.ui.components.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import ru.mesh.expressive.ui.components.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -403,10 +404,10 @@ private fun ObrkartaPortalCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    androidx.compose.material3.TextButton(onClick = onLogin) {
+                    TextButton(onClick = onLogin) {
                         Text("Личный кабинет")
                     }
-                    androidx.compose.material3.TextButton(onClick = onLogout) {
+                    TextButton(onClick = onLogout) {
                         Text("Выйти")
                     }
                 }
@@ -599,7 +600,7 @@ private fun MoskvenokProcessingCard(
                 Text("Проверить снова")
             }
             Spacer(modifier = Modifier.height(6.dp))
-            androidx.compose.material3.TextButton(onClick = onOpenAuth) {
+            TextButton(onClick = onOpenAuth) {
                 Text("Переподключить QR-сессию")
             }
         }

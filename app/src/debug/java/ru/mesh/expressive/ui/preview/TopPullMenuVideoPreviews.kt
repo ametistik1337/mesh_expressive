@@ -25,6 +25,7 @@ import ru.mesh.expressive.DrawerMenuItem
 import ru.mesh.expressive.ExpressiveFloatingDock
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.ui.components.*
+import ru.mesh.expressive.ui.components.IconButton
 import ru.mesh.expressive.ui.screens.DashboardContent
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.DashboardDay

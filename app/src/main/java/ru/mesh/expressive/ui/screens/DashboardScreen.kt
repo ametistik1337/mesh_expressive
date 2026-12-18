@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.graphicsLayer
+import ru.mesh.expressive.ui.components.TextButton
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1943,10 +1945,18 @@ private fun DashboardHomeworkSection(
                 }
             }
             if (totalHomeworkCount > 0) {
+                val allHwInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val (allHwShape, allHwPress) = ru.mesh.expressive.ui.components.rememberM3PressMorphShape(allHwInteraction, PillShape)
                 Surface(
                     onClick = onNavigateToHomework,
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                    interactionSource = allHwInteraction,
+                    shape = allHwShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.graphicsLayer {
+                        val s = 1f - 0.03f * allHwPress.value.coerceIn(0f, 1.15f)
+                        scaleX = s
+                        scaleY = s
+                    }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
