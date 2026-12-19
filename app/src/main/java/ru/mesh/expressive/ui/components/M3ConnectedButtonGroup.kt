@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package ru.mesh.expressive.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
@@ -25,22 +27,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
 
 /**
  * Material 3 Connected Button Group (https://m3.material.io/components/button-groups/overview)
@@ -62,6 +76,7 @@ fun <T> M3ConnectedButtonGroup(
     showCheckmark: Boolean = true,
     showIndicatorDot: ((T) -> Boolean)? = null,
     scrollable: Boolean = true,
+    fillWidth: Boolean = false,
     vertical: Boolean = false,
     useBackdropBlur: Boolean = !LocalInsideBlurredContainer.current
 ) {
@@ -84,8 +99,61 @@ fun <T> M3ConnectedButtonGroup(
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+    val selectedIndex = items.indexOf(selectedItem)
+    val itemRects = remember { mutableStateMapOf<Int, Rect>() }
+    var viewportRect by remember { mutableStateOf(Rect.Zero) }
 
-    val itemContent: @Composable (Int, T) -> Unit = { index, item ->
+    // Прокручиваем только собственную ленту к выбранной вкладке, чтобы она не
+    // оставалась за краем экрана (например, при переходе из другого раздела).
+    // Раньше здесь вызывался bringIntoView(): он всплывает до всех родительских
+    // скроллов, включая HorizontalPager, и при старте/возврате из настроек
+    // сдвигал пейджер на офскрин-страницу с выбранным чипом.
+    LaunchedEffect(selectedIndex, scrollable, items.size) {
+        if (!scrollable || selectedIndex !in items.indices) return@LaunchedEffect
+        val (rect, viewport) = snapshotFlow { itemRects[selectedIndex] to viewportRect }
+            .first { it.first != null && it.second.width > 0f }
+        val itemRect = rect ?: return@LaunchedEffect
+        val delta = when {
+            itemRect.left < viewport.left -> itemRect.left - viewport.left
+            itemRect.right > viewport.right -> itemRect.right - viewport.right
+            else -> 0f
+        }
+        if (delta != 0f) {
+            val target = (scrollState.value + delta).roundToInt().coerceIn(0, scrollState.maxValue)
+            if (target != scrollState.value) scrollState.animateScrollTo(target)
+        }
+    }
+
+    // Для режима fillWidth распределяем ширину пропорционально тексту,
+    // а не обрезаем последнюю вкладку.
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val measuredLabelStyle = MaterialTheme.typography.labelMedium
+    val fillWeights = remember(
+        items,
+        selectedItem,
+        fillWidth,
+        showCheckmark,
+        measuredLabelStyle,
+        density
+    ) {
+        if (!fillWidth) {
+            emptyList()
+        } else {
+            items.map { item ->
+                val measured = textMeasurer.measure(
+                    text = label(item),
+                    style = measuredLabelStyle.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+                val textWidthDp = with(density) { measured.size.width.toDp().value }
+                val checkReserve = if (showCheckmark && item == selectedItem) 21f else 0f
+                (textWidthDp + 8f + checkReserve).coerceAtLeast(44f)
+            }
+        }
+    }
+
+    val itemContent: @Composable (Int, T, Modifier) -> Unit = { index, item, slotModifier ->
         val isSelected = item == selectedItem
         val isFirst = index == 0
         val isLast = index == items.size - 1
@@ -151,7 +219,8 @@ fun <T> M3ConnectedButtonGroup(
                 }
             },
             interactionSource = interactionSource,
-            modifier = (if (vertical) Modifier.fillMaxWidth().height(42.dp) else Modifier.height(40.dp))
+            modifier = slotModifier
+                .height(if (vertical) 42.dp else 40.dp)
                 .graphicsLayer {
                     val p = pressProgress.value.coerceIn(0f, 1.15f)
                     val s = 1f - 0.025f * p
@@ -165,7 +234,7 @@ fun <T> M3ConnectedButtonGroup(
         ) {
             Row(
                 modifier = Modifier.padding(
-                    horizontal = if (scrollable || vertical) 14.dp else 10.dp,
+                    horizontal = if (fillWidth) 4.dp else if (scrollable || vertical) 14.dp else 10.dp,
                     vertical = 8.dp
                 ),
                 verticalAlignment = Alignment.CenterVertically,
@@ -230,25 +299,50 @@ fun <T> M3ConnectedButtonGroup(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             items.forEachIndexed { index, item ->
-                itemContent(index, item)
+                itemContent(index, item, Modifier.fillMaxWidth())
+            }
+        }
+    } else if (scrollable) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { viewportRect = it.boundsInRoot() }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    val measureModifier = Modifier.onGloballyPositioned { coords ->
+                        itemRects[index] = coords.boundsInRoot()
+                    }
+                    if (fillWidth) {
+                        Box(modifier = Modifier.weight(fillWeights.getOrNull(index) ?: 1f)) {
+                            itemContent(index, item, Modifier.fillMaxWidth().then(measureModifier))
+                        }
+                    } else {
+                        itemContent(index, item, measureModifier)
+                    }
+                }
             }
         }
     } else {
-        val rowModifier = if (scrollable) {
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(scrollState)
-        } else {
-            Modifier.fillMaxWidth()
-        }
-
         Row(
-            modifier = modifier.then(rowModifier),
+            modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEachIndexed { index, item ->
-                itemContent(index, item)
+                if (fillWidth) {
+                    Box(modifier = Modifier.weight(fillWeights.getOrNull(index) ?: 1f)) {
+                        itemContent(index, item, Modifier.fillMaxWidth())
+                    }
+                } else {
+                    itemContent(index, item, Modifier)
+                }
             }
         }
     }

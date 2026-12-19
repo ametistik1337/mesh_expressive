@@ -35,7 +35,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,12 +51,53 @@ import ru.mesh.expressive.ui.components.ExpressiveMarkPlaque
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.expressiveBounceClick
+import ru.mesh.expressive.ui.components.getMarkPlaqueColors
 import ru.mesh.expressive.ui.components.privacyCategoryBlur
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MarksViewMode
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlin.math.ceil
+
+private val FILTER_GRADES = listOf(5, 4, 3, 2)
+private const val ALL_GRADES_MASK = 0b1111
+
+private fun gradeFilterBit(grade: Int): Int = when (grade) {
+    5 -> 1
+    4 -> 2
+    3 -> 4
+    2 -> 8
+    else -> 0
+}
+
+private fun isGradeSelected(mask: Int, grade: Int): Boolean =
+    (mask and gradeFilterBit(grade)) != 0
+
+private fun toggleGradeFilter(mask: Int, grade: Int): Int =
+    mask xor gradeFilterBit(grade)
+
+private fun gradeFilterColors(
+    grade: Int,
+    materialColors: ru.mesh.expressive.ui.theme.MaterialColorPalette,
+    isDark: Boolean
+): Pair<Color, Color> {
+    val useMaterial = materialColors.hasScope(
+        ru.mesh.expressive.data.local.MaterialColorScope.GRADES
+    )
+    return if (useMaterial) {
+        materialColors.gradeContainer(grade) to materialColors.gradeContent(grade)
+    } else {
+        val (bg, fg, _) = getMarkPlaqueColors(
+            rawValue = null,
+            numericValue = grade,
+            isPoint = false,
+            isExpired = false,
+            isDark = isDark
+        )
+        bg to fg
+    }
+}
 
 @Composable
 fun MarksScreen(viewModel: MeshMainViewModel) {
@@ -138,6 +181,10 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     }
 
     var selectedControlForm by remember { mutableStateOf<String?>(null) }
+    var gradeFilterMask by rememberSaveable { mutableIntStateOf(ALL_GRADES_MASK) }
+    var showGradeFilterDialog by remember { mutableStateOf(false) }
+    var gradeFilterStripVisible by rememberSaveable { mutableStateOf(false) }
+    var viewToggleWidthPx by remember { mutableIntStateOf(0) }
 
     val availableControlForms = remember(displaySubjectSummaries) {
         displaySubjectSummaries
@@ -154,11 +201,14 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
         availableControlForms.any { it.first.equals(sel, ignoreCase = true) }
     }
 
-    val filteredSubjectSummaries = remember(displaySubjectSummaries, activeControlForm, showWeightedGpa) {
-        val filterForm = activeControlForm ?: return@remember displaySubjectSummaries
+    val filteredSubjectSummaries = remember(displaySubjectSummaries, activeControlForm, gradeFilterMask, showWeightedGpa) {
+        val filterForm = activeControlForm
+        val filterByGrade = gradeFilterMask != ALL_GRADES_MASK
+        if (filterForm == null && !filterByGrade) return@remember displaySubjectSummaries
         displaySubjectSummaries.mapNotNull { subj ->
-            val matchedMarks = subj.marks.filter {
-                it.controlFormName?.trim().equals(filterForm, ignoreCase = true)
+            val matchedMarks = subj.marks.filter { mark ->
+                (filterForm == null || mark.controlFormName?.trim().equals(filterForm, ignoreCase = true)) &&
+                    (!filterByGrade || isGradeSelected(gradeFilterMask, mark.effectiveValue))
             }
             if (matchedMarks.isEmpty()) return@mapNotNull null
             val valid = matchedMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
@@ -199,6 +249,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     var showGpaInfoDialog by remember { mutableStateOf(false) }
     var showFiveThresholdDialog by remember { mutableStateOf(false) }
     val activeGpa by viewModel.activeGpa.collectAsState()
+    val materialColors = ru.mesh.expressive.ui.theme.rememberMaterialColorPalette()
 
     // Серверный средний балл за выбранный период:
     // для конкретной четверти — среднее официальных средних баллов предметов за этот период;
@@ -259,10 +310,13 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
         if (idx >= 0) {
             expandedSearchSubject = filteredSubjectSummaries[idx].subject
             highlightedSubject = filteredSubjectSummaries[idx].subject
-            listState.animateScrollToItem(3 + idx)
+            val subjectStartIndex = 4 + if (availableControlForms.size >= 2) 1 else 0
+            listState.animateScrollToItem(subjectStartIndex + idx)
             viewModel.clearPendingMarkSubjectScroll()
         } else if (activeControlForm != null) {
             selectedControlForm = null
+        } else if (gradeFilterMask != ALL_GRADES_MASK) {
+            gradeFilterMask = ALL_GRADES_MASK
         } else if (selectedPeriod.id != "all") {
             selectedPeriod = allPeriodsOption
         } else {
@@ -337,7 +391,15 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                             text = if (serverPeriodGpa > 0.0) "Средний балл: ${String.format(java.util.Locale.US, "%.2f", serverPeriodGpa)}" else "Средний балл: —",
                                             style = MaterialTheme.typography.headlineMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            color = if (serverPeriodGpa > 0.0 &&
+                                                materialColors.hasScope(
+                                                    ru.mesh.expressive.data.local.MaterialColorScope.AVERAGE_TAB
+                                                )
+                                            ) {
+                                                materialColors.averageAccent(serverPeriodGpa)
+                                            } else {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            },
                                             modifier = Modifier.privacyCategoryBlur(
                                                 category = PrivacyMaskCategory.MARKS,
                                                 shape = RoundedCornerShape(10.dp),
@@ -482,41 +544,194 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     )
                 }
 
-                // 3. Mode Header with Segmented Selector (Предметы / Даты)
+                // 3. Mode Header with Segmented Selector (Предметы / Даты) + кнопка фильтра под ним
                 item(key = "mode_header") {
-                    Row(
+                    val filterActive = gradeFilterMask != ALL_GRADES_MASK
+                    val selectedGrades = FILTER_GRADES.filter { isGradeSelected(gradeFilterMask, it) }
+                    val buttonShape = RoundedCornerShape(12.dp)
+                    val stripShape = RoundedCornerShape(22.dp)
+                    val isDark = LocalIsDarkTheme.current
+                    val density = LocalDensity.current
+                    val isFilterExpanded = filterActive || gradeFilterStripVisible
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Оценки",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = when {
-                                    activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
-                                    viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
-                                    else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    text = "Оценки",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = when {
+                                        activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
+                                        viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
+                                        else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                // Expressive Chip Segmented Selector (Чипсины)
+                                ExpressiveChipSegmentedToggle(
+                                    items = listOf(MarksViewMode.BY_SUBJECT, MarksViewMode.BY_DATE),
+                                    selectedItem = viewMode,
+                                    onItemSelected = { viewModel.setMarksViewMode(it) },
+                                    label = { when (it) { MarksViewMode.BY_SUBJECT -> "Предметы"; MarksViewMode.BY_DATE -> "Даты" } },
+                                    icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject; MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth } },
+                                    modifier = Modifier.onGloballyPositioned { viewToggleWidthPx = it.size.width }
+                                )
+
+                                // 3b. Кнопка фильтра по оценкам: открывает полоску, полоска — диалог
+                                Surface(
+                                    onClick = { gradeFilterStripVisible = !gradeFilterStripVisible },
+                                    shape = buttonShape,
+                                    color = if (isFilterExpanded) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                                    contentColor = if (isFilterExpanded) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier
+                                        .then(
+                                            if (viewToggleWidthPx > 0) {
+                                                Modifier.width(with(density) { viewToggleWidthPx.toDp() })
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .height(36.dp)
+                                        .cardBackdropBlur(buttonShape)
+                                        .clip(buttonShape)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FilterList,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Фильтр",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isFilterExpanded) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = if (gradeFilterStripVisible) "Свернуть фильтр" else "Развернуть фильтр",
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .rotate(if (gradeFilterStripVisible) 180f else 0f)
+                                        )
+                                    }
+                                }
+                            }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Expressive Chip Segmented Selector (Чипсины)
-                        ExpressiveChipSegmentedToggle(
-                            items = listOf(MarksViewMode.BY_SUBJECT, MarksViewMode.BY_DATE),
-                            selectedItem = viewMode,
-                            onItemSelected = { viewModel.setMarksViewMode(it) },
-                            label = { when (it) { MarksViewMode.BY_SUBJECT -> "Предметы"; MarksViewMode.BY_DATE -> "Даты" } },
-                            icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject; MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth } }
-                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = gradeFilterStripVisible,
+                            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                        ) {
+                            Surface(
+                                onClick = { showGradeFilterDialog = true },
+                                shape = stripShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .cardBackdropBlur(stripShape)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FilterList,
+                                        contentDescription = null,
+                                        tint = if (filterActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Фильтр оценок",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = when {
+                                                filterActive && selectedGrades.isEmpty() -> "Ничего не выбрано"
+                                                filterActive -> "Показаны: ${selectedGrades.joinToString(", ")}"
+                                                else -> "Показаны все оценки"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (filterActive) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            FILTER_GRADES.forEach { grade ->
+                                                val selected = isGradeSelected(gradeFilterMask, grade)
+                                                val (container, content) = gradeFilterColors(grade, materialColors, isDark)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(24.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (selected) container
+                                                            else MaterialTheme.colorScheme.surfaceContainerHighest
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = grade.toString(),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (selected) content else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "Все",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -557,10 +772,15 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     item(key = "marks_empty") {
                         ru.mesh.expressive.ui.components.ExpressiveEmptyState(
                             title = "Здесь ничего нет",
-                            subtitle = if (activeControlForm != null) {
-                                "Оценок с типом «$activeControlForm» в этом периоде нет"
-                            } else {
-                                "В выбранном учебном периоде выставленных оценок нет"
+                            subtitle = when {
+                                activeControlForm != null && gradeFilterMask != ALL_GRADES_MASK ->
+                                    "Нет оценок по выбранным фильтрам"
+                                activeControlForm != null ->
+                                    "Оценок с типом «$activeControlForm» в этом периоде нет"
+                                gradeFilterMask != ALL_GRADES_MASK ->
+                                    "Нет оценок по выбранному фильтру"
+                                else ->
+                                    "В выбранном учебном периоде выставленных оценок нет"
                             },
                             icon = Icons.Rounded.Inbox
                         )
@@ -769,6 +989,124 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     shape = PillShape
                 ) {
                     Text("Сохранить")
+                }
+            },
+            shape = ExpressiveCardShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+        )
+    }
+
+    if (showGradeFilterDialog) {
+        val isDark = LocalIsDarkTheme.current
+        AlertDialog(
+            onDismissRequest = { showGradeFilterDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.FilterList,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Фильтр оценок",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Отметьте оценки, которые нужно показывать в списке.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                    FILTER_GRADES.forEach { grade ->
+                        val selected = isGradeSelected(gradeFilterMask, grade)
+                        val (container, content) = gradeFilterColors(grade, materialColors, isDark)
+                        val label = when (grade) {
+                            5 -> "Отлично"
+                            4 -> "Хорошо"
+                            3 -> "Удовлетворительно"
+                            else -> "Плохо"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (selected) {
+                                        container.copy(alpha = if (isDark) 0.35f else 0.55f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .clickable {
+                                    gradeFilterMask = toggleGradeFilter(gradeFilterMask, grade)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(container),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = grade.toString(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = content
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Оценка $grade",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Checkbox(
+                                checked = selected,
+                                onCheckedChange = {
+                                    gradeFilterMask = toggleGradeFilter(gradeFilterMask, grade)
+                                },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = content,
+                                    checkmarkColor = container,
+                                    uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { gradeFilterMask = ALL_GRADES_MASK },
+                    shape = PillShape
+                ) {
+                    Text("Сбросить")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showGradeFilterDialog = false },
+                    shape = PillShape
+                ) {
+                    Text("Готово")
                 }
             },
             shape = ExpressiveCardShape,
@@ -1195,9 +1533,14 @@ fun SubjectMarksCard(
     val finalVal = subjectSummary.finalMark.orEmpty()
 
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+    val materialColors = ru.mesh.expressive.ui.theme.rememberMaterialColorPalette()
+    val useMaterialAverage = effAvg > 0.0 && materialColors.hasScope(
+        ru.mesh.expressive.data.local.MaterialColorScope.AVERAGE_TAB
+    )
 
     val markColor = when {
         effAvg <= 0.0 -> MaterialTheme.colorScheme.onSurfaceVariant
+        useMaterialAverage -> materialColors.averageContent(effAvg)
         effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenDark else ScoreGreenLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueDark else ScoreBlueLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeDark else ScoreOrangeLight
@@ -1206,13 +1549,21 @@ fun SubjectMarksCard(
 
     val markBgColor = when {
         effAvg <= 0.0 -> MaterialTheme.colorScheme.surfaceVariant
+        useMaterialAverage -> materialColors.averageContainer(effAvg)
         effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
         else -> if (isDark) ScoreRedContainerDark else ScoreRedContainerLight
     }
 
-    val (finalBgColor, finalFgColor) = getAttestationColors(finalVal, isDark)
+    val (finalBgColor, finalFgColor) = finalVal.trim().toIntOrNull()
+        ?.takeIf {
+            it in 2..5 && materialColors.hasScope(
+                ru.mesh.expressive.data.local.MaterialColorScope.GRADES
+            )
+        }
+        ?.let { materialColors.gradeContainer(it) to materialColors.gradeContent(it) }
+        ?: getAttestationColors(finalVal, isDark)
 
     Card(
         modifier = Modifier
@@ -1325,14 +1676,22 @@ fun SubjectMarksCard(
                                 }
                                 Surface(
                                     shape = PillShape,
-                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                    color = if (useMaterialAverage) {
+                                        materialColors.averageContainer(effAvg)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    }
                                 ) {
                                     Text(
                                         text = String.format(java.util.Locale.US, "%.2f", effAvg),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (useMaterialAverage) {
+                                            materialColors.averageContent(effAvg)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
                                 }
                             }

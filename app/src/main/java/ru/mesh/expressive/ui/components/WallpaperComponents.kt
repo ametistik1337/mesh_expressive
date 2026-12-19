@@ -99,7 +99,8 @@ data class BlurredWallpaperState(
     val screenWidthPx: Int = 1,
     val screenHeightPx: Int = 1,
     val isDarkTheme: Boolean = true,
-    val liquidGlass: Boolean = false
+    val liquidGlass: Boolean = false,
+    val frostedGlass: Boolean = false
 )
 
 val LocalBlurredWallpaper = compositionLocalOf { BlurredWallpaperState() }
@@ -230,25 +231,29 @@ fun rememberBlurredWallpaperState(
     isDarkTheme: Boolean,
     targetWidthPx: Int = 0,
     targetHeightPx: Int = 0,
-    liquidGlass: Boolean = false
+    liquidGlass: Boolean = false,
+    frostedGlass: Boolean = false
 ): BlurredWallpaperState {
     val context = LocalContext.current
     val dm = context.resources.displayMetrics
     val screenW = (if (targetWidthPx > 0) targetWidthPx else dm.widthPixels).coerceAtLeast(1)
     val screenH = (if (targetHeightPx > 0) targetHeightPx else dm.heightPixels).coerceAtLeast(1)
+    val glassActive = liquidGlass || frostedGlass
+    // Frosted Glass темнее только в тёмной теме; светлую не трогаем.
+    val effectiveDim = if (frostedGlass && isDarkTheme) maxOf(dimAlpha, 0.45f) else dimAlpha
 
     val scrimColor = if (isDarkTheme) {
-        Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 1f))
+        Color.Black.copy(alpha = effectiveDim.coerceIn(0f, 1f))
     } else {
-        Color.White.copy(alpha = (dimAlpha * 0.85f).coerceIn(0f, 1f))
+        Color.White.copy(alpha = (effectiveDim * 0.85f).coerceIn(0f, 1f))
     }
 
     var blurredAndroidBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var sharpAndroidBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var blurredBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(wallpaperPath, blurRadius, screenW, screenH, liquidGlass) {
-        if (wallpaperPath.isNullOrBlank() || (!liquidGlass && blurRadius <= 0.5f)) {
+    LaunchedEffect(wallpaperPath, blurRadius, screenW, screenH, liquidGlass, frostedGlass) {
+        if (wallpaperPath.isNullOrBlank() || (!glassActive && blurRadius <= 0.5f)) {
             blurredAndroidBitmap = null
             sharpAndroidBitmap = null
             blurredBitmap = null
@@ -307,14 +312,15 @@ fun rememberBlurredWallpaperState(
                 }
                 canvas.drawBitmap(oriented, cropMatrix, Paint(Paint.FILTER_BITMAP_FLAG))
                 oriented.recycle()
-                val sharp = if (liquidGlass) {
+                val sharp = if (glassActive) {
                     prewarmLiquidGlassShader()
                     cropped.copy(Bitmap.Config.ARGB_8888, false)
                 } else null
-                val r = if (liquidGlass) {
-                    6
-                } else {
-                    (blurRadius * (scale * 2.4f)).roundToInt().coerceIn(1, 35)
+                val r = when {
+                    // Frosted Glass: заметно более плотное размытие, чем у Liquid Glass.
+                    frostedGlass -> 18
+                    liquidGlass -> 6
+                    else -> (blurRadius * (scale * 2.4f)).roundToInt().coerceIn(1, 35)
                 }
                 stackBlurInPlace(cropped, r)
                 cropped to sharp
@@ -325,7 +331,17 @@ fun rememberBlurredWallpaperState(
         blurredBitmap = result?.first?.asImageBitmap()
     }
 
-    return remember(blurredBitmap, blurredAndroidBitmap, sharpAndroidBitmap, scrimColor, screenW, screenH, isDarkTheme, liquidGlass) {
+    return remember(
+        blurredBitmap,
+        blurredAndroidBitmap,
+        sharpAndroidBitmap,
+        scrimColor,
+        screenW,
+        screenH,
+        isDarkTheme,
+        glassActive,
+        frostedGlass
+    ) {
         BlurredWallpaperState(
             bitmap = blurredBitmap,
             androidBitmap = blurredAndroidBitmap,
@@ -334,7 +350,8 @@ fun rememberBlurredWallpaperState(
             screenWidthPx = screenW,
             screenHeightPx = screenH,
             isDarkTheme = isDarkTheme,
-            liquidGlass = liquidGlass
+            liquidGlass = glassActive,
+            frostedGlass = frostedGlass
         )
     }
 }
@@ -386,6 +403,41 @@ fun Modifier.cardBackdropBlur(
             }
             if (state.dimColor.alpha > 0f) {
                 drawRect(state.dimColor)
+            }
+        }
+}
+
+/**
+ * Фон дока. В стеклянных темах под полупрозрачной панелью показываем размытое
+ * живое содержимое экрана, а не картинку обоев. Без стекла сохраняем прежний
+ * размытый обойный фон, чтобы прозрачность дока выглядела как раньше.
+ */
+fun Modifier.glassDockBackdrop(shape: Shape): Modifier = composed {
+    val wpState = LocalBlurredWallpaper.current
+    if (!wpState.liquidGlass) {
+        return@composed this.cardBackdropBlur(shape)
+    }
+    val liveState = LocalLiveBackdropBlur.current
+    if (liveState == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return@composed this
+    }
+    var posInRoot by remember { mutableStateOf(Offset.Zero) }
+    this
+        .onGloballyPositioned { coords ->
+            posInRoot = coords.positionInRoot()
+        }
+        .clip(shape)
+        .drawBehind {
+            val bNode = liveState.blurredNode as? RenderNode ?: return@drawBehind
+            val nc = drawContext.canvas.nativeCanvas
+            if (nc.isHardwareAccelerated) {
+                nc.save()
+                nc.translate(
+                    liveState.sourcePosInRoot.x - posInRoot.x,
+                    liveState.sourcePosInRoot.y - posInRoot.y
+                )
+                nc.drawRenderNode(bNode)
+                nc.restore()
             }
         }
 }

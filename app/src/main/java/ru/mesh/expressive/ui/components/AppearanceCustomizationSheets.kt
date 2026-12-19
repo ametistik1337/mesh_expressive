@@ -150,6 +150,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ru.mesh.expressive.data.local.GlassStyle
 import ru.mesh.expressive.data.model.DashboardBlockType
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.viewmodel.MainTab
@@ -1009,7 +1010,7 @@ fun WallpaperSettingsCard(
     translucentCards: Boolean,
     cardOpacity: Float,
     dockOpacity: Float = 1f,
-    liquidGlass: Boolean = false,
+    glassStyle: GlassStyle = GlassStyle.OFF,
     onPickWallpaper: () -> Unit,
     onRemoveWallpaper: () -> Unit,
     onDimChange: (Float) -> Unit,
@@ -1017,7 +1018,7 @@ fun WallpaperSettingsCard(
     onToggleTranslucent: (Boolean) -> Unit,
     onCardOpacityChange: (Float) -> Unit,
     onDockOpacityChange: (Float) -> Unit = {},
-    onToggleLiquidGlass: (Boolean) -> Unit = {},
+    onGlassStyleChange: (GlassStyle) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1169,7 +1170,7 @@ fun WallpaperSettingsCard(
         }
 
         AnimatedVisibility(
-            visible = isBlurEnabled && !liquidGlass,
+            visible = isBlurEnabled && glassStyle == GlassStyle.OFF,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
@@ -1183,32 +1184,92 @@ fun WallpaperSettingsCard(
             )
         }
 
-        if (hasWallpaper) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onToggleLiquidGlass(!liquidGlass) }
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Liquid Glass",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Оптическое преломление по краям карточек и дока",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                ExpressiveSwitch(
-                    checked = liquidGlass,
-                    onCheckedChange = onToggleLiquidGlass
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Стекло",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Стиль прозрачных карточек и дока",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!hasWallpaper) {
+                Text(
+                    text = "Добавьте обои, чтобы включить стеклянные эффекты",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                GlassStyleOptionRow(
+                    title = "Без стекла",
+                    subtitle = "Обычные матовые карточки",
+                    selected = glassStyle == GlassStyle.OFF,
+                    onClick = { onGlassStyleChange(GlassStyle.OFF) }
+                )
+                GlassStyleOptionRow(
+                    title = "Liquid Glass",
+                    subtitle = "Оптическое преломление по краям карточек и дока",
+                    selected = glassStyle == GlassStyle.LIQUID,
+                    onClick = { onGlassStyleChange(GlassStyle.LIQUID) }
+                )
+                GlassStyleOptionRow(
+                    title = "Frosted Glass",
+                    subtitle = "Сильное размытие, матовое стекло без цветных переливов",
+                    selected = glassStyle == GlassStyle.FROSTED,
+                    onClick = { onGlassStyleChange(GlassStyle.FROSTED) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassStyleOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
+        label = "glassStyleOption"
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (selected) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Выбрано",
+                    tint = MaterialTheme.colorScheme.primary
                 )
             }
         }

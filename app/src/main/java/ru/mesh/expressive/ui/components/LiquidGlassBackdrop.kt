@@ -30,9 +30,12 @@ import kotlin.math.sin
 /**
  * Physically-based Apple iOS 26 Liquid Glass AGSL shader (API 33+).
  *
- * Uses a 4th-order squircle convex bevel heightfield + 3D Snell's law refraction
- * with per-channel IOR chromatic dispersion (R=1.42, G=1.48, B=1.56),
+ * Uses a 4th-order squircle convex bevel heightfield + 3D Snell's law refraction,
  * Fresnel rim reflectance, and dynamic screen-space lighting.
+ *
+ * Liquid Glass keeps a per-channel IOR split for a subtle prismatic edge.
+ * Frosted Glass uses a single IOR, a diffuse rim and no sharp refracted layer,
+ * so it reads as milky matte glass without rainbow fringing.
  */
 private const val LIQUID_GLASS_AGSL = """
 uniform shader blurredBg;
@@ -44,6 +47,7 @@ uniform float2 uLightDir;    // normalized dynamic light direction
 uniform float uBevelPx;      // width of curved glass bevel from edge inward
 uniform float uThicknessPx;  // virtual optical thickness of the glass lens
 uniform float uIsDark;       // 1.0 dark, 0.0 light
+uniform float uFrosted;      // 1.0 frosted (neutral edges, no dispersion)
 uniform float4 uDimColor;    // subtle adaptive tint
 
 float sdRoundBox4(float2 p, float2 b, float4 r) {
@@ -96,8 +100,8 @@ half4 main(float2 fragCoord) {
     // Fast path for flat interior (skips 4x SDF normals, 3x Snell dispersion, and sharp texture reads)
     if (inset >= bevelW && inset > 10.0) {
         half3 glassColor = blurredBg.eval(fragCoord + centerMag + uPos).rgb;
-        glassColor = boostSaturation(glassColor, uIsDark > 0.5 ? 1.28 : 1.22);
-        glassColor = mix(glassColor, half3(uDimColor.rgb), half(uDimColor.a * 0.55));
+        glassColor = boostSaturation(glassColor, uFrosted > 0.5 ? 1.04 : (uIsDark > 0.5 ? 1.28 : 1.22));
+        glassColor = mix(glassColor, half3(uDimColor.rgb), half(uDimColor.a * mix(0.55, 0.80, uFrosted)));
         return half4(clamp(glassColor, half3(0.0), half3(1.0)), half(1.0));
     }
 
@@ -114,19 +118,32 @@ half4 main(float2 fragCoord) {
     float2 n2 = sdfNormal(p, halfSize, uRadii);
     float3 N = normalize(float3(n2.x * slope, n2.y * slope, 1.0));
 
-    // 3D Snell refraction with physical chromatic dispersion (R/G/B IOR split)
-    float2 offR = snellOffset(N, 1.40, uThicknessPx);
-    float2 offG = snellOffset(N, 1.49, uThicknessPx);
-    float2 offB = snellOffset(N, 1.60, uThicknessPx);
+    // Liquid Glass: chromatic dispersion for a lively crystal edge.
+    // Frosted Glass: one IOR for all channels, so edges stay neutral and
+    // never produce rainbow fringing (real frosted glass does not do that).
+    float2 offR;
+    float2 offG;
+    float2 offB;
+    if (uFrosted > 0.5) {
+        float2 off = snellOffset(N, 1.48, uThicknessPx * 0.55);
+        offR = off;
+        offG = off;
+        offB = off;
+    } else {
+        offR = snellOffset(N, 1.40, uThicknessPx);
+        offG = snellOffset(N, 1.49, uThicknessPx);
+        offB = snellOffset(N, 1.60, uThicknessPx);
+    }
 
     // Subtle interior lens magnification (1.025x) so glass feels optically thick even in center
     float2 uvR = fragCoord + offR + centerMag + uPos;
     float2 uvG = fragCoord + offG + centerMag + uPos;
     float2 uvB = fragCoord + offB + centerMag + uPos;
 
-    // Sample crisp refracted wallpaper at bevel & soft crystal blur in interior
+    // Sample crisp refracted wallpaper at bevel & soft crystal blur in interior.
+    // Frosted glass stays diffuse all the way to the rim: almost no sharp layer.
     float bevelFactor = pow(1.0 - x, 1.55);
-    float sharpWeight = clamp(bevelFactor * 0.96, 0.0, 0.96);
+    float sharpWeight = clamp(bevelFactor * mix(0.96, 0.04, uFrosted), 0.0, 0.96);
 
     half3 blurSample = half3(
         blurredBg.eval(uvR).r,
@@ -141,11 +158,13 @@ half4 main(float2 fragCoord) {
 
     half3 glassColor = mix(blurSample, sharpSample, half(sharpWeight));
 
-    // Clean vibrancy boost (iOS 26 glass amplifies underlying colors instead of graying them out)
-    glassColor = boostSaturation(glassColor, uIsDark > 0.5 ? 1.28 : 1.22);
+    // Clean vibrancy boost (iOS 26 glass amplifies underlying colors instead of graying them out).
+    // Frosted glass is deliberately neutral and slightly desaturated.
+    glassColor = boostSaturation(glassColor, uFrosted > 0.5 ? 1.04 : (uIsDark > 0.5 ? 1.28 : 1.22));
 
-    // Very light adaptive tint in interior only; bevel remains crystal clear
-    float tintStrength = uDimColor.a * mix(0.55, 0.04, bevelFactor);
+    // Very light adaptive tint in interior only; bevel remains crystal clear.
+    // Frosted gets a denser milky tint so dark mode reads noticeably darker.
+    float tintStrength = uDimColor.a * mix(0.55, 0.04, bevelFactor) * mix(1.0, 1.45, uFrosted);
     glassColor = mix(glassColor, half3(uDimColor.rgb), half(tintStrength));
 
     // Physical Fresnel reflectance along curved edge
@@ -156,13 +175,14 @@ half4 main(float2 fragCoord) {
     float primaryArc = pow(max(align, 0.0), 2.2);
     float secondaryArc = pow(max(-align, 0.0), 2.8);
 
-    // Crisp 1.5px razor specular rim + subtle inner bevel sheen
-    float razorRim = 1.0 - smoothstep(0.35, 2.0, inset);
+    // Crisp 1.5px razor specular rim + subtle inner bevel sheen.
+    // Frosted glass gets a soft diffuse highlight instead of a razor streak.
+    float razorRim = (1.0 - smoothstep(0.35, 2.0, inset)) * mix(1.0, 0.30, uFrosted);
     float innerSheen = smoothstep(0.0, 0.30, 1.0 - x) * fresnel;
 
     // Tinted specular (takes slight hue from underlying wallpaper like real glass)
-    half3 specTint = mix(half3(1.0), boostSaturation(glassColor, 1.5), half(0.22));
-    float specGain = uIsDark > 0.5 ? 0.85 : 0.98;
+    half3 specTint = mix(half3(1.0), boostSaturation(glassColor, 1.5), half(uFrosted > 0.5 ? 0.08 : 0.22));
+    float specGain = (uIsDark > 0.5 ? 0.85 : 0.98) * mix(1.0, 0.45, uFrosted);
     half3 rimLight = specTint * half((primaryArc * 1.15 + secondaryArc * 0.52 + 0.14) * razorRim * specGain);
     half3 bevelLight = specTint * half((primaryArc * 0.36 + secondaryArc * 0.16 + 0.06) * innerSheen * (uIsDark > 0.5 ? 0.65 : 0.78));
 
@@ -382,6 +402,7 @@ private fun DrawScope.drawLiquidGlassAgsl(
         setFloatUniform("uBevelPx", bevelPx)
         setFloatUniform("uThicknessPx", thicknessPx)
         setFloatUniform("uIsDark", if (isDarkTheme) 1f else 0f)
+        setFloatUniform("uFrosted", if (state.frostedGlass) 1f else 0f)
         setFloatUniform(
             "uDimColor",
             state.dimColor.red,
@@ -451,20 +472,23 @@ private fun DrawScope.drawLiquidGlassCanvasFallback(
     }
     val rimRing = Path().apply { op(outerPath, innerPath, PathOperation.Difference) }
 
-    val saveRim = native.save()
-    try {
-        drawContext.canvas.clipPath(rimRing)
-        val lensZoom = 1.08f
-        val scaleX = state.screenWidthPx.toFloat() / sharpBmp.width.toFloat().coerceAtLeast(1f)
-        val scaleY = state.screenHeightPx.toFloat() / sharpBmp.height.toFloat().coerceAtLeast(1f)
-        native.translate(size.width * 0.5f, size.height * 0.5f)
-        native.scale(lensZoom, lensZoom)
-        native.translate(-size.width * 0.5f - posX, -size.height * 0.5f - posY)
-        native.scale(scaleX, scaleY)
-        paint.alpha = 200
-        native.drawBitmap(sharpBmp, 0f, 0f, paint)
-    } finally {
-        native.restoreToCount(saveRim)
+    // Frosted glass is diffuse everywhere: don't overlay the crisp refracted layer.
+    if (!state.frostedGlass) {
+        val saveRim = native.save()
+        try {
+            drawContext.canvas.clipPath(rimRing)
+            val lensZoom = 1.08f
+            val scaleX = state.screenWidthPx.toFloat() / sharpBmp.width.toFloat().coerceAtLeast(1f)
+            val scaleY = state.screenHeightPx.toFloat() / sharpBmp.height.toFloat().coerceAtLeast(1f)
+            native.translate(size.width * 0.5f, size.height * 0.5f)
+            native.scale(lensZoom, lensZoom)
+            native.translate(-size.width * 0.5f - posX, -size.height * 0.5f - posY)
+            native.scale(scaleX, scaleY)
+            paint.alpha = 200
+            native.drawBitmap(sharpBmp, 0f, 0f, paint)
+        } finally {
+            native.restoreToCount(saveRim)
+        }
     }
 
     if (state.dimColor.alpha > 0f) {
@@ -479,12 +503,14 @@ private fun DrawScope.drawLiquidGlassCanvasFallback(
         size.width * (0.5f + lightDirX * 0.6f),
         size.height * (0.5f + lightDirY * 0.6f)
     )
+    // Frosted rim is a soft diffuse highlight, not a glossy crystal line.
+    val rimScale = if (state.frostedGlass) 0.55f else 1f
     val rimBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.0f to Color.White.copy(alpha = if (isDarkTheme) 0.72f else 0.90f),
-            0.28f to Color.White.copy(alpha = if (isDarkTheme) 0.16f else 0.28f),
-            0.72f to Color.White.copy(alpha = if (isDarkTheme) 0.06f else 0.12f),
-            1.0f to Color.White.copy(alpha = if (isDarkTheme) 0.38f else 0.52f)
+            0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.72f else 0.90f) * rimScale),
+            0.28f to Color.White.copy(alpha = (if (isDarkTheme) 0.16f else 0.28f) * rimScale),
+            0.72f to Color.White.copy(alpha = (if (isDarkTheme) 0.06f else 0.12f) * rimScale),
+            1.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.38f else 0.52f) * rimScale)
         ),
         start = start,
         end = end
@@ -492,6 +518,6 @@ private fun DrawScope.drawLiquidGlassCanvasFallback(
     drawPath(
         path = outerPath,
         brush = rimBrush,
-        style = Stroke(width = 1.6.dp.toPx())
+        style = Stroke(width = if (state.frostedGlass) 1.1.dp.toPx() else 1.6.dp.toPx())
     )
 }

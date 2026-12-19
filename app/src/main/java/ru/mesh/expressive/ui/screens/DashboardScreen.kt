@@ -844,6 +844,7 @@ private fun DashboardBlockItemContent(
     onGpaLongClick: () -> Unit = {},
     vacationsCard: @Composable (Boolean) -> Unit
 ) {
+    val materialColors = ru.mesh.expressive.ui.theme.rememberMaterialColorPalette()
     when (block) {
         DashboardBlockType.PROFILE_HEADER -> {
             val openPrivacySheet = LocalOpenPrivacyModeSheet.current
@@ -976,6 +977,12 @@ private fun DashboardBlockItemContent(
         }
 
         DashboardBlockType.GPA_CARD -> {
+            val gpaColor = when {
+                activeGpa <= 0.0 -> MaterialTheme.colorScheme.onSurfaceVariant
+                materialColors.hasScope(ru.mesh.expressive.data.local.MaterialColorScope.AVERAGE_WIDGET) ->
+                    materialColors.averageAccent(activeGpa)
+                else -> ScoreGreen
+            }
             val heightModifier = if (pairedCompactHeight != null) {
                 Modifier.height(pairedCompactHeight)
             } else {
@@ -1013,7 +1020,7 @@ private fun DashboardBlockItemContent(
                         Icon(
                             imageVector = Icons.Rounded.TrendingUp,
                             contentDescription = null,
-                            tint = ScoreGreen,
+                            tint = gpaColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1022,7 +1029,7 @@ private fun DashboardBlockItemContent(
                         text = if (activeGpa > 0.0) String.format(java.util.Locale.getDefault(), "%.2f", activeGpa) else "—",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (activeGpa > 0.0) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = gpaColor,
                         modifier = Modifier.privacyCategoryBlur(
                             category = PrivacyMaskCategory.MARKS,
                             shape = RoundedCornerShape(10.dp),

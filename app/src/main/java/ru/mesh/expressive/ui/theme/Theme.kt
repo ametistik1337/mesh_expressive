@@ -80,6 +80,7 @@ fun MeshExpressiveTheme(
     cardAlpha: Float = 0.75f,
     hasWallpaper: Boolean = false,
     liquidGlass: Boolean = false,
+    frostedGlass: Boolean = false,
     fontId: String = APP_FONT_SYSTEM,
     fontScale: Float = 1.0f,
     fontWeightDelta: Int = 0,
@@ -125,7 +126,14 @@ fun MeshExpressiveTheme(
 
     val translucentColorScheme = if (translucentCards) {
         val clampedAlpha = if (liquidGlass && hasWallpaper) {
-            if (darkTheme) 0.14f else 0.18f
+            when {
+                // Frosted Glass: в тёмной теме карточки заметно плотнее и темнее,
+                // в светлой оставляем прежнюю матовую прозрачность.
+                frostedGlass && darkTheme -> 0.42f
+                frostedGlass -> 0.28f
+                darkTheme -> 0.14f
+                else -> 0.18f
+            }
         } else {
             cardAlpha.coerceIn(0.35f, 1f)
         }

@@ -22,7 +22,7 @@ android {
         applicationId = "ru.mesh.expressive"
         minSdk = 26
         targetSdk = 34
-        versionCode = 46
+        versionCode = 47
         versionName = "3.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -43,6 +43,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Параллельная установка рядом с официальной подписью для тестов.
+            applicationIdSuffix = ".frosted"
+            versionNameSuffix = "-frosted"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

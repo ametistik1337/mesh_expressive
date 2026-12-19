@@ -55,6 +55,8 @@ import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.formatWeightSuperscript
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.theme.PillShape
+import ru.mesh.expressive.ui.theme.rememberMaterialColorPalette
+import ru.mesh.expressive.data.local.MaterialColorScope
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.MarkCalculatorEngine
 import ru.mesh.expressive.util.MarkCombinationHint
@@ -1022,7 +1024,12 @@ private fun LimitSliderRow(
     }
 }
 
+@Composable
 private fun gradeColors(value: Int, isDark: Boolean): Pair<Color, Color> {
+    val materialColors = rememberMaterialColorPalette()
+    if (materialColors.hasScope(MaterialColorScope.GRADES)) {
+        return materialColors.gradeContainer(value) to materialColors.gradeContent(value)
+    }
     return when (value) {
         5 -> if (isDark) Color(0xFF1B3B22) to Color(0xFF81C784) else Color(0xFFE8F5E9) to Color(0xFF2E7D32)
         4 -> if (isDark) Color(0xFF1A3248) to Color(0xFF64B5F6) else Color(0xFFE3F2FD) to Color(0xFF1565C0)
