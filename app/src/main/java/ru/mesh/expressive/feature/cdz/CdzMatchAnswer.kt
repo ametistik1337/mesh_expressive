@@ -127,19 +127,18 @@ fun CdzMatchAnswer(
         val targetId = if (firstIsSource) second else first
         if (sourceId !in sourceIds || targetId !in targetIds) return
         val next = LinkedHashMap(links)
-        next.entries.removeIf { it.value == targetId }
         next[sourceId] = targetId
         applyLinks(next)
     }
 
     fun removeLink(nodeId: String) {
-        val sourceId = links.entries
-            .firstOrNull { it.key == nodeId || it.value == nodeId }
-            ?.key
-            ?: return
         val next = LinkedHashMap(links)
-        next.remove(sourceId)
-        applyLinks(next)
+        val removed = if (nodeId in sourceIds) {
+            next.remove(nodeId) != null
+        } else {
+            next.entries.removeIf { it.value == nodeId }
+        }
+        if (removed) applyLinks(next)
     }
 
     fun tap(id: String) {

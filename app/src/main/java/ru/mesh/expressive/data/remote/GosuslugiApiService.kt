@@ -676,7 +676,7 @@ interface GosuslugiApiService {
     @POST("api/myschool/v1/datamart/welcome")
     suspend fun sendWelcome(
         @Body body: EpguWelcomeRequest
-    ): Response<EpguWelcomeResponse>
+    ): Response<okhttp3.ResponseBody>
 
     @POST("api/myschool/v1/datamart")
     suspend fun fetchDatamart(

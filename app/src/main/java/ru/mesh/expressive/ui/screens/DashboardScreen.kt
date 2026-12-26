@@ -77,7 +77,8 @@ import kotlin.math.roundToInt
 @Composable
 fun DashboardScreen(
     viewModel: MeshMainViewModel,
-    onNavigate: (MainTab) -> Unit
+    onNavigate: (MainTab) -> Unit,
+    onYearWrappedAnchorChanged: (Rect) -> Unit = {}
 ) {
     val profile by viewModel.studentProfile.collectAsState()
     val scheduleToday by viewModel.scheduleToday.collectAsState()
@@ -161,6 +162,8 @@ fun DashboardScreen(
         onResetBlocks = { viewModel.resetDashboardBlocks() },
         onExitEditMode = { viewModel.exitDashboardEditMode() },
         onGpaLongClick = { if (!isEditMode) showGpaScopeSheet = true },
+        onOpenYearWrapped = { viewModel.openYearWrapped() },
+        onYearWrappedAnchorChanged = onYearWrappedAnchorChanged,
         vacationsCard = { editMode ->
             ru.mesh.expressive.ui.components.VacationsCard(
                 viewModel = viewModel,
@@ -307,8 +310,11 @@ fun DashboardContent(
     onAddBlock: (DashboardBlockType) -> Unit = {},
     onResetBlocks: () -> Unit = {},
     onExitEditMode: () -> Unit = {},
+    onOpenYearWrapped: () -> Unit = {},
+    onYearWrappedAnchorChanged: (Rect) -> Unit = {},
     vacationsCard: @Composable (Boolean) -> Unit = {}
 ) {
+    val (isYearWrappedAvailable, wrappedYear) = ru.mesh.expressive.feature.wrapped.rememberYearWrappedAvailability()
     val todayIso = remember { java.time.LocalDate.now().toString() }
     val nextSchoolDayInfo = remember(todayIso) { computeNextSchoolDayInfo() }
     val dayTitle = nextSchoolDayInfo.dayTitle
@@ -710,6 +716,10 @@ fun DashboardContent(
                             onToggleHomework = onToggleHomework,
                             onOpenMarkDetails = onOpenMarkDetails,
                             onGpaLongClick = onGpaLongClick,
+                            showYearWrapped = isYearWrappedAvailable,
+                            wrappedYear = wrappedYear,
+                            onOpenYearWrapped = onOpenYearWrapped,
+                            onYearWrappedAnchorChanged = onYearWrappedAnchorChanged,
                             vacationsCard = vacationsCard
                         )
                     }
@@ -842,6 +852,10 @@ private fun DashboardBlockItemContent(
     onToggleHomework: (String) -> Unit,
     onOpenMarkDetails: (MarkItem) -> Unit,
     onGpaLongClick: () -> Unit = {},
+    showYearWrapped: Boolean = false,
+    wrappedYear: Int = ru.mesh.expressive.feature.wrapped.YearWrappedAvailability.targetCalendarYear(),
+    onOpenYearWrapped: () -> Unit = {},
+    onYearWrappedAnchorChanged: (Rect) -> Unit = {},
     vacationsCard: @Composable (Boolean) -> Unit
 ) {
     when (block) {
@@ -901,30 +915,52 @@ private fun DashboardBlockItemContent(
 
                     Column(modifier = Modifier.weight(1f)) {
                         val firstName = ProfileNameFormatter.cleanPart(profile.firstName)
-                        Text(
-                            text = when {
-                                firstName.isNotBlank() -> "Привет, $firstName!"
-                                display.isError || display.isLoading -> display.name
-                                else -> "Дневник МЭШ"
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .combinedClickable(
-                                    onClick = {},
-                                    onDoubleClick = {
-                                        profileHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        openPrivacySheet()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    firstName.isNotBlank() -> "Привет, $firstName!"
+                                    display.isError || display.isLoading -> display.name
+                                    else -> "Дневник МЭШ"
+                                },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onDoubleClick = {
+                                            profileHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            openPrivacySheet()
+                                        }
+                                    )
+                                    .privacyCategoryBlur(
+                                        category = PrivacyMaskCategory.NAME,
+                                        shape = RoundedCornerShape(8.dp),
+                                        blurRadius = 10.dp
+                                    )
+                            )
+                            if (showYearWrapped && !isEditMode) {
+                                val wrappedHaptics = ru.mesh.expressive.feature.wrapped.rememberWrappedHaptics()
+                                ru.mesh.expressive.feature.wrapped.YearWrappedEntryChip(
+                                    year = wrappedYear,
+                                    onClick = {
+                                        wrappedHaptics.onOpen()
+                                        onOpenYearWrapped()
+                                    },
+                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                        onYearWrappedAnchorChanged(coords.boundsInRoot())
                                     }
                                 )
-                                .privacyCategoryBlur(
-                                    category = PrivacyMaskCategory.NAME,
-                                    shape = RoundedCornerShape(8.dp),
-                                    blurRadius = 10.dp
-                                )
-                        )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         if (profile.className.isNotBlank() || profile.schoolName.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

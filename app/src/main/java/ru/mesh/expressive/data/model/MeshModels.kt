@@ -689,9 +689,9 @@ data class MarkItem(
             val hasPoint = isPoint || !pointDate.isNullOrBlank() || rawValue.endsWith(".") || rawValue == "."
             if (hasPoint) {
                 if (isPointExpired) {
-                    return if (value in 2..5) value else 2
+                    return if (value in 1..5) value else 2
                 }
-                return if (value in 2..5) value else 0
+                return if (value in 1..5) value else 0
             }
             return value
         }
@@ -711,7 +711,7 @@ data class SubjectSummary(
     val teacher: String = "Учитель предмета"
 ) {
     fun getEffectiveAverage(showWeighted: Boolean): Double {
-        val validMarks = marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+        val validMarks = marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
         if (validMarks.isEmpty()) return averageMark
         return if (showWeighted) {
             val totalWeight = validMarks.sumOf { it.weight }

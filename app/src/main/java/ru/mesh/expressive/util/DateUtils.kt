@@ -486,7 +486,7 @@ object DateUtils {
         val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
             matchingPeriod!!.average
         } else if (periodMarks.isNotEmpty()) {
-            val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+            val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
             if (valid.isNotEmpty()) {
                 if (showWeighted) {
                     val wSum = valid.sumOf { it.effectiveValue * it.weight }

@@ -916,9 +916,9 @@ private fun RoundingLimitsDialog(
     onSave: (Double, Double, Double) -> Unit,
     onResetToServer: () -> Unit
 ) {
-    var l3 by remember { mutableFloatStateOf(currentLimits.three.toFloat()) }
-    var l4 by remember { mutableFloatStateOf(currentLimits.four.toFloat()) }
-    var l5 by remember { mutableFloatStateOf(currentLimits.five.toFloat()) }
+    var l3 by remember(currentLimits) { mutableFloatStateOf(currentLimits.three.toFloat()) }
+    var l4 by remember(currentLimits) { mutableFloatStateOf(currentLimits.four.toFloat()) }
+    var l5 by remember(currentLimits) { mutableFloatStateOf(currentLimits.five.toFloat()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -958,7 +958,12 @@ private fun LimitSliderRow(
     onChange: (Float) -> Unit
 ) {
     var isEditing by remember { mutableStateOf(false) }
-    var textInput by remember(value) { mutableStateOf(formatScore(value.toDouble())) }
+    var textInput by remember { mutableStateOf(formatScore(value.toDouble())) }
+    LaunchedEffect(value, isEditing) {
+        if (!isEditing) {
+            textInput = formatScore(value.toDouble())
+        }
+    }
 
     val commitInput = {
         val parsed = textInput.replace(',', '.').trim().toFloatOrNull()
@@ -983,6 +988,10 @@ private fun LimitSliderRow(
                     onValueChange = { input ->
                         if (input.length <= 5 && input.all { it.isDigit() || it == '.' || it == ',' }) {
                             textInput = input
+                            val parsed = input.replace(',', '.').trim().toFloatOrNull()
+                            if (parsed != null && parsed in range) {
+                                onChange(kotlin.math.round(parsed * 100f) / 100f)
+                            }
                         }
                     },
                     singleLine = true,
@@ -1016,7 +1025,7 @@ private fun LimitSliderRow(
         }
         Slider(
             value = value,
-            onValueChange = { onChange(((it * 20).toInt()) / 20f) },
+            onValueChange = { onChange(kotlin.math.round(it * 100f) / 100f) },
             valueRange = range
         )
     }

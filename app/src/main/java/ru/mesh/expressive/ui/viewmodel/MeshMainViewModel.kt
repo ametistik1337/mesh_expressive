@@ -977,7 +977,10 @@ class MeshMainViewModel(
             val safeToken = outcome.newToken?.takeIf { it.isNotBlank() }
             if (safeToken != null) {
                 onTokenRefreshSuccess(safeToken)
-            } else if (outcome.networkError || (!fromUnauthorizedEvent && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))) {
+            } else if (outcome.networkError ||
+                !outcome.shouldNotifyUnauthorized ||
+                (!fromUnauthorizedEvent && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))
+            ) {
                 _isTokenRefreshing.value = false
                 repository.loadCachedData()
             } else {
@@ -1059,19 +1062,28 @@ class MeshMainViewModel(
         viewModelScope.launch {
             repository.unauthorizedEvent.collect {
                 val now = System.currentTimeMillis()
+                val tokenValid = ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken)
+                if (tokenValid && now - lastAutoRefreshSuccessMs < 15_000L) {
+                    ru.mesh.expressive.util.RegionDiagnosticsLog.log(
+                        "AUTH_LOOP_GUARD",
+                        "Ignored stale unauthorized event within 15s of successful refresh"
+                    )
+                    return@collect
+                }
                 if (now - lastAutoRefreshSuccessMs < 60_000L) {
                     consecutivePostRefresh401Count++
                 } else {
                     consecutivePostRefresh401Count = 0
                 }
                 if (consecutivePostRefresh401Count >= 2) {
-                    val tokenValid = ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken)
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                         "AUTH_LOOP_GUARD",
                         "Suppressed repeated auto token refresh after 401 within 60s (count=$consecutivePostRefresh401Count, tokenValid=$tokenValid)"
                     )
                     _isTokenRefreshing.value = false
-                    _showReAuthDialog.value = true
+                    if (!tokenValid) {
+                        _showReAuthDialog.value = true
+                    }
                     return@collect
                 }
                 triggerTokenRefresh(fromUnauthorizedEvent = true)
@@ -2711,6 +2723,64 @@ class MeshMainViewModel(
 
     private val _isGiftSendActive = MutableStateFlow(false)
     val isGiftSendActive: StateFlow<Boolean> = _isGiftSendActive.asStateFlow()
+
+    private val yearWrappedRepository by lazy {
+        ru.mesh.expressive.feature.wrapped.YearWrappedRepository(repository, sessionManager)
+    }
+
+    private val _isYearWrappedActive = MutableStateFlow(false)
+    val isYearWrappedActive: StateFlow<Boolean> = _isYearWrappedActive.asStateFlow()
+
+    private val _yearWrappedUiState = MutableStateFlow<ru.mesh.expressive.feature.wrapped.YearWrappedUiState>(
+        ru.mesh.expressive.feature.wrapped.YearWrappedUiState.Idle
+    )
+    val yearWrappedUiState: StateFlow<ru.mesh.expressive.feature.wrapped.YearWrappedUiState> =
+        _yearWrappedUiState.asStateFlow()
+
+    private var yearWrappedLoadJob: kotlinx.coroutines.Job? = null
+
+    fun openYearWrapped(forceReload: Boolean = false) {
+        if (!ru.mesh.expressive.feature.wrapped.YearWrappedAvailability.isAvailable()) return
+        _isYearWrappedActive.value = true
+        val current = _yearWrappedUiState.value
+        if (!forceReload && current is ru.mesh.expressive.feature.wrapped.YearWrappedUiState.Ready) {
+            return
+        }
+        yearWrappedLoadJob?.cancel()
+        yearWrappedLoadJob = viewModelScope.launch {
+            val targetYear = ru.mesh.expressive.feature.wrapped.YearWrappedAvailability.targetCalendarYear()
+            _yearWrappedUiState.value = ru.mesh.expressive.feature.wrapped.YearWrappedUiState.Loading(
+                progress = 0.08f,
+                stageLabel = "Подготавливаем итоги $targetYear года..."
+            )
+            try {
+                val data = yearWrappedRepository.collectCalendarYearWrapped(
+                    year = targetYear,
+                    onProgress = { progress, stage ->
+                        _yearWrappedUiState.value = ru.mesh.expressive.feature.wrapped.YearWrappedUiState.Loading(
+                            progress = progress,
+                            stageLabel = stage
+                        )
+                    }
+                )
+                _yearWrappedUiState.value = ru.mesh.expressive.feature.wrapped.YearWrappedUiState.Ready(data)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _yearWrappedUiState.value = ru.mesh.expressive.feature.wrapped.YearWrappedUiState.Error(
+                    e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Проверь подключение к сети и попробуй снова."
+                )
+            }
+        }
+    }
+
+    fun retryYearWrapped() {
+        openYearWrapped(forceReload = true)
+    }
+
+    fun closeYearWrapped() {
+        _isYearWrappedActive.value = false
+    }
 
     private val _selectedGiftForSend = MutableStateFlow<RewardItem?>(null)
     val selectedGiftForSend: StateFlow<RewardItem?> = _selectedGiftForSend.asStateFlow()

@@ -457,7 +457,10 @@ interface MeshProfileInfoApi {
         @Header("Authorization") bearerToken: String,
         @Header("Auth-Token") authToken: String,
         @Header("Partner-Source-Id") partnerSourceId: String = "MOBILE",
-        @Header("x-mes-subsystem") subsystem: String = "familymp"
+        @Header("x-mes-subsystem") subsystem: String = "familymp",
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null,
+        @Header("X-Skip-Profeducation-Rewrite") skipProfeducationRewrite: String? = null
     ): Response<List<ProfileInfoItemDTO>>
 
     @GET("api/profeducation/acl/v1/mod-acl/users/profile_info")
@@ -675,7 +678,10 @@ interface MeshFamilyMobileApi {
         @Query("student_id") studentId: Long,
         @Query("from") from: String,
         @Query("to") to: String,
-        @Header("Cache-Control") cacheControl: String? = null
+        @Header("Cache-Control") cacheControl: String? = null,
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null,
+        @Header("X-Skip-Profeducation-Rewrite") skipProfeducationRewrite: String? = null
     ): Response<MarksResponseDTO>
 
     @GET("marks/{markId}")
@@ -769,7 +775,11 @@ interface MeshFamilyMobileApi {
         @Header("client-type") clientType: String = "diary-mobile",
         @Query("student_id") studentId: Long,
         @Query("person_id") personId: String? = null,
-        @Query("academic_year_id") academicYearId: Int? = null
+        @Query("academic_year_id") academicYearId: Int? = null,
+        @Query("is_year_marks_only") isYearMarksOnly: Boolean? = null,
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null,
+        @Header("X-Skip-Profeducation-Rewrite") skipProfeducationRewrite: String? = null
     ): Response<com.google.gson.JsonElement>
 
     @GET("notifications/search")
@@ -869,7 +879,10 @@ interface MeshEventCalendarApi {
         @Query("begin_date") beginDate: String,
         @Query("end_date") endDate: String,
         @Query("expand") expand: String = "homework,materials,marks",
-        @Query("with_replacement_groups") withReplacementGroups: Boolean = true
+        @Query("with_replacement_groups") withReplacementGroups: Boolean = true,
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null,
+        @Header("X-Skip-Profeducation-Rewrite") skipProfeducationRewrite: String? = null
     ): Response<EventCalendarResponse>
 
     @GET("api/events/{id}")
@@ -1389,7 +1402,7 @@ object MeshNetworkClient {
         if (region.isCollege) {
             val encodedPath = url.encodedPath
             when {
-                encodedPath.startsWith("/api/ej/") -> {
+                encodedPath.startsWith("/api/ej/") && !skipProfeducationRewrite -> {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/ej/", "/api/profeducation/"))
                     urlChanged = true
                 }
@@ -1397,7 +1410,7 @@ object MeshNetworkClient {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/family/mobile/", "/api/profeducation/family/mobile/"))
                     urlChanged = true
                 }
-                encodedPath.startsWith("/api/eventcalendar/") -> {
+                encodedPath.startsWith("/api/eventcalendar/") && !skipProfeducationRewrite -> {
                     urlBuilder.encodedPath(encodedPath.replaceFirst("/api/eventcalendar/", "/api/profeducation/eventcalendar/"))
                     urlChanged = true
                 }
@@ -1467,11 +1480,16 @@ object MeshNetworkClient {
             }
         }
 
+        val isEjOrProfCore = path.startsWith("/api/ej/core/family/") || path.startsWith("/api/profeducation/core/family/")
         if (region.isCollege && !path.contains("/acl/") && !path.startsWith("/api/family/web/") && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", collegeRoleId)
             reqChanged = true
-        } else if (region.isMoscowRegion && !region.isCollege && isFamilyMobilePath && request.header("X-Mes-RoleId") == null) {
+        } else if (region.isMoscowRegion && !region.isCollege && (isFamilyMobilePath || isEjOrProfCore) && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", if (collegeRoleId == "2") "2" else "1")
+            reqChanged = true
+        }
+        if (isEjOrProfCore && request.header("Accept-Language") != "ru") {
+            reqBuilder.header("Accept-Language", "ru")
             reqChanged = true
         }
         if (region.isCollege && path.startsWith("/api/family/materials/") && request.header("x-mes-globalroleid") != collegeRoleId) {
@@ -1573,7 +1591,11 @@ object MeshNetworkClient {
                     if (refreshed != null && refreshed != requestToken) {
                         activeRequest = rebuildRequestWithToken(activeRequest, refreshed, markRetried = false)
                         requestToken = refreshed
-                    } else if (outcome?.shouldNotifyUnauthorized == true && !outcome.networkError) {
+                    } else if (outcome?.shouldNotifyUnauthorized == true &&
+                        !outcome.networkError &&
+                        isCoreDiaryEndpoint(path) &&
+                        ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(effectiveToken, leewayMs = 0L)
+                    ) {
                         notifyUnauthorizedThrottled()
                     }
                 }
@@ -1632,7 +1654,11 @@ object MeshNetworkClient {
                         notifyUnauthorizedThrottled()
                     }
                     return@Interceptor retryResponse
-                } else if (outcome.shouldNotifyUnauthorized && !outcome.networkError) {
+                } else if (outcome.shouldNotifyUnauthorized &&
+                    !outcome.networkError &&
+                    isCoreDiaryEndpoint(path) &&
+                    !(was403 && !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(tokenForExpiryCheck, leewayMs = 0L))
+                ) {
                     notifyUnauthorizedThrottled()
                 }
             } else if (response.code == 401 && isCoreDiaryEndpoint(path)) {

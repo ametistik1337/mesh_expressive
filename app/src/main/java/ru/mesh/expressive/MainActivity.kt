@@ -296,9 +296,12 @@ fun MeshMainApp(
 ) {
     val currentTab by viewModel.currentTab.collectAsState()
     val isGiftSendActive by viewModel.isGiftSendActive.collectAsState()
+    val isYearWrappedActive by viewModel.isYearWrappedActive.collectAsState()
+    val yearWrappedUiState by viewModel.yearWrappedUiState.collectAsState()
+    var yearWrappedAnchorRect by remember { mutableStateOf<Rect?>(null) }
     val calculatorSubject by viewModel.calculatorSubject.collectAsState()
     val isCalculatorActive = calculatorSubject != null
-    val hasModalScreen = isCalculatorActive || isGiftSendActive
+    val hasModalScreen = isCalculatorActive || isGiftSendActive || isYearWrappedActive
     val showOnboardingGuide by viewModel.showOnboardingGuide.collectAsState()
     val isTokenRefreshing by viewModel.isTokenRefreshing.collectAsState()
     val isTokenRefreshOverlayDismissed by viewModel.isTokenRefreshOverlayDismissed.collectAsState()
@@ -380,7 +383,7 @@ fun MeshMainApp(
     }
 
     androidx.activity.compose.PredictiveBackHandler(
-        enabled = !isDashboardEditMode && (drawerState.isOpen || topMenuState.isOpen || isGiftSendActive || isCalculatorActive || canNavigateBack)
+        enabled = !isDashboardEditMode && (drawerState.isOpen || topMenuState.isOpen || isGiftSendActive || isCalculatorActive || isYearWrappedActive || canNavigateBack)
     ) { progressFlow ->
         var startTouchY: Float? = null
         isBackCompleting = false
@@ -417,6 +420,7 @@ fun MeshMainApp(
                 )
                 val destTab = frozenPrevTab ?: previousTab
                 when {
+                    isYearWrappedActive -> viewModel.closeYearWrapped()
                     isCalculatorActive -> viewModel.closeMarkCalculator()
                     isGiftSendActive -> viewModel.closeGiftSend()
                     else -> {
@@ -1584,7 +1588,8 @@ fun MeshMainApp(
                         when (dockTabs.getOrNull(page)) {
                             MainTab.DASHBOARD -> DashboardScreen(
                                 viewModel = viewModel,
-                                onNavigate = { viewModel.selectTab(it) }
+                                onNavigate = { viewModel.selectTab(it) },
+                                onYearWrappedAnchorChanged = { yearWrappedAnchorRect = it }
                             )
                             MainTab.SCHEDULE -> ScheduleScreen(viewModel = viewModel)
                             MainTab.HOMEWORK -> HomeworkScreen(viewModel = viewModel)
@@ -1629,7 +1634,8 @@ fun MeshMainApp(
                         when (tab) {
                             MainTab.DASHBOARD -> DashboardScreen(
                                 viewModel = viewModel,
-                                onNavigate = { viewModel.selectTab(it) }
+                                onNavigate = { viewModel.selectTab(it) },
+                                onYearWrappedAnchorChanged = { yearWrappedAnchorRect = it }
                             )
                             MainTab.EXAMS -> PortfolioScreen(viewModel = viewModel, initialTabIndex = 3)
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
@@ -1978,6 +1984,19 @@ fun MeshMainApp(
             Box(modifier = modalPredictiveModifier) {
                 GiftSendScreen(viewModel = viewModel)
             }
+        }
+
+        ru.mesh.expressive.feature.wrapped.YearWrappedLauncherOverlay(
+            visible = isYearWrappedActive,
+            anchorRect = yearWrappedAnchorRect,
+            year = ru.mesh.expressive.feature.wrapped.YearWrappedAvailability.targetCalendarYear(),
+            predictiveBackProgress = if (isYearWrappedActive) predictiveBackProgress else 0f
+        ) {
+            ru.mesh.expressive.feature.wrapped.YearWrappedScreen(
+                uiState = yearWrappedUiState,
+                onRetry = { viewModel.retryYearWrapped() },
+                onClose = { viewModel.closeYearWrapped() }
+            )
         }
 
         if (isTopMenu && currentTab != MainTab.AUTH) {

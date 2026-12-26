@@ -949,6 +949,8 @@ fun DetailedLessonCard(
                                 ) {
                                     Text(
                                         text = "КР",
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,

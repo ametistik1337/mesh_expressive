@@ -28,6 +28,8 @@ class CdzNumberInputTest {
         assertEquals(0.0, parseCdzNumber("-0") ?: 1.0, 0.0001)
         assertNull(parseCdzNumber("-"))
         assertNull(parseCdzNumber("3,"))
+        assertEquals(3.0, parseCdzNumber("3,", trimTrailingSeparator = true) ?: 0.0, 0.0001)
+        assertEquals(-12.0, parseCdzNumber("-12.", trimTrailingSeparator = true) ?: 0.0, 0.0001)
         assertNull(parseCdzNumber(""))
     }
 

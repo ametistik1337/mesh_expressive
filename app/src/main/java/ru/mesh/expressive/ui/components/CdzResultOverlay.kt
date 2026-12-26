@@ -887,10 +887,10 @@ private fun ResultAnswerPayload(
         "answer/text/line_highlighting/match" -> {
             val choices = remember(answer) { parseInlineChoices(answer) }
             val selected = remember(payload) { inlineSelections(payload) }
-            choices.forEach { choice ->
-                val optionId = selected[choice.positionId] ?: return@forEach
+            choices.forEachIndexed { idx, choice ->
+                val optionId = selected[choice.positionId] ?: return@forEachIndexed
                 val option = choice.options.firstOrNull { it.id == optionId } ?: optionById[optionId]
-                OptionLine(option, "${choice.position}.")
+                OptionLine(option, "${idx + 1}.")
             }
         }
 
@@ -1153,10 +1153,10 @@ private fun extractPayloadTextLines(
         "answer/text/line_highlighting/match" -> {
             val choices = parseInlineChoices(answer)
             val selected = inlineSelections(payload)
-            choices.mapNotNull { choice ->
-                val optionId = selected[choice.positionId] ?: return@mapNotNull null
+            choices.mapIndexedNotNull { idx, choice ->
+                val optionId = selected[choice.positionId] ?: return@mapIndexedNotNull null
                 val option = choice.options.firstOrNull { it.id == optionId } ?: optionById[optionId]
-                "${choice.position}. ${optionText(option, optionId)}"
+                "${idx + 1}. ${optionText(option, optionId)}"
             }
         }
 

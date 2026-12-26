@@ -225,7 +225,22 @@ interface MeshEjCoreExtendedApi {
         @Header("Authorization") token: String,
         @Header("Profile-id") profileId: Long,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
-        @Header("client-type") clientType: String = "diary-mobile"
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Header("Accept-Language") acceptLanguage: String = "ru",
+        @Header("X-Mes-RoleId") roleId: String? = null,
+        @Header("X-Skip-Unauth-Notify") skipUnauthNotify: String? = null,
+        @Header("X-Force-Subsystem") forceSubsystem: String? = null,
+        @Header("X-Skip-Profeducation-Rewrite") skipProfeducationRewrite: String? = null
+    ): Response<JsonElement>
+
+    @GET("api/ej/core/family/v1/academic_years")
+    suspend fun getAcademicYearsByProfileStr(
+        @Header("Authorization") token: String,
+        @Header("profile-id") profileId: String,
+        @Header("X-Mes-Subsystem") subsystem: String = "familymp",
+        @Header("client-type") clientType: String = "diary-mobile",
+        @Header("Accept-Language") acceptLanguage: String = "ru",
+        @Header("X-Mes-RoleId") roleId: String? = null
     ): Response<JsonElement>
 
     @GET("api/ej/core/family/v1/training_camp")

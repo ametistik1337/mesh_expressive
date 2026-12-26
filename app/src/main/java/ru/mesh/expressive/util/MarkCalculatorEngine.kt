@@ -29,7 +29,7 @@ data class SimulatedExistingMark(
         }
 
     val isIncludedInCalc: Boolean
-        get() = !isExcluded && effectiveSimValue in 2..5
+        get() = !isExcluded && effectiveSimValue in 1..5
 }
 
 data class VirtualMark(
@@ -105,7 +105,7 @@ object MarkCalculatorEngine {
         }
 
         for (vm in virtualMarks) {
-            if (vm.value in 2..5) {
+            if (vm.value in 1..5) {
                 val w = if (showWeighted) vm.weight.coerceAtLeast(0.1) else 1.0
                 sum += vm.value * w
                 weight += w

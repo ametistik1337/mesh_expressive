@@ -115,4 +115,21 @@ class MarkCalculatorEngineTest {
         assertEquals(0, margin!!.safeTwosX1)
         assertEquals(1, margin.safeThreesX1)
     }
+
+    @Test
+    fun `grade one affects average in calculator and subject summary`() {
+        val subject = SubjectSummary(
+            subject = "Химия",
+            averageMark = 3.0,
+            marks = listOf(
+                MarkItem(id = "1", value = 5, rawValue = "5", weight = 1.0),
+                MarkItem(id = "2", value = 1, rawValue = "1", weight = 1.0)
+            )
+        )
+        val initial = MarkCalculatorEngine.buildInitialExistingMarks(subject)
+        val res = MarkCalculatorEngine.calculate(subject, initial, emptyList(), showWeighted = true, limits = standardLimits)
+        assertEquals(3.0, res.simAverage, 0.001)
+        assertEquals(3, res.simFinalMark)
+        assertEquals(3.0, subject.getEffectiveAverage(showWeighted = true), 0.001)
+    }
 }

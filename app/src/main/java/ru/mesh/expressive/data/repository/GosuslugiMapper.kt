@@ -595,7 +595,7 @@ object GosuslugiMapper {
             val subjPeriodItems = periodItemsBySubject[subject].orEmpty()
             val subjYear = yearBySubject[subject]
 
-            val validForAvg = subjMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+            val validForAvg = subjMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
             val computedAvg = if (validForAvg.isNotEmpty()) {
                 val totalW = validForAvg.sumOf { it.weight }
                 if (totalW > 0.0) validForAvg.sumOf { it.effectiveValue * it.weight } / totalW
@@ -617,7 +617,7 @@ object GosuslugiMapper {
                         dateMatches
                     }
                 }
-                val pValid = pMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+                val pValid = pMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
                 val pAvg = if (pValid.isNotEmpty()) {
                     val w = pValid.sumOf { it.weight }
                     if (w > 0.0) pValid.sumOf { it.effectiveValue * it.weight } / w

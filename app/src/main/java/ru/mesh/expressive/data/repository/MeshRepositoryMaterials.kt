@@ -448,9 +448,15 @@ internal suspend fun MeshRepository.fetchHomeworkLaunchUrl(
                     if (!resolved.isNullOrBlank()) {
                         return Triple(resolved, lastCode, lastBody)
                     }
-                    val isAuthRetryable = response.code == 401 ||
-                        response.code == 403 ||
-                        rawBody.contains("access_denied", ignoreCase = true)
+                    val isTerminalAuthError = response.code == 401 && (
+                        rawBody.contains("authentication_error", ignoreCase = true) ||
+                            rawBody.contains("сессия работы в ЭЖД завершена", ignoreCase = true)
+                        )
+                    val isAuthRetryable = !isTerminalAuthError && (
+                        response.code == 401 ||
+                            response.code == 403 ||
+                            rawBody.contains("access_denied", ignoreCase = true)
+                        )
                     if (!isAuthRetryable) {
                         return Triple(null, lastCode, lastBody)
                     }

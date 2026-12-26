@@ -161,7 +161,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 it.controlFormName?.trim().equals(filterForm, ignoreCase = true)
             }
             if (matchedMarks.isEmpty()) return@mapNotNull null
-            val valid = matchedMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+            val valid = matchedMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
             val avg = if (valid.isNotEmpty()) {
                 if (showWeightedGpa) {
                     val wTotal = valid.sumOf { it.weight }
@@ -215,7 +215,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     // Локальный расчёт строго по оценкам выбранного периода (четверти / всего года)
     val localGpa = remember(displaySubjectSummaries, showWeightedGpa) {
         val subjAverages = displaySubjectSummaries.mapNotNull { subj ->
-            val validMarks = subj.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+            val validMarks = subj.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
             if (validMarks.isEmpty()) null
             else if (showWeightedGpa) {
                 val wTotal = validMarks.sumOf { it.weight }
@@ -1044,20 +1044,27 @@ fun DateMarksGroupCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
                                     text = mark.subject,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (mark.isExam) {
-                                    Spacer(modifier = Modifier.width(6.dp))
                                     Surface(
                                         shape = PillShape,
                                         color = MaterialTheme.colorScheme.errorContainer
                                     ) {
                                         Text(
                                             text = "КР",
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
@@ -1181,7 +1188,7 @@ fun SubjectMarksCard(
     }
 
     val effAvg = subjectSummary.getEffectiveAverage(showWeightedGpa)
-    val validMarks = subjectSummary.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+    val validMarks = subjectSummary.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
     val localAvg = if (validMarks.isNotEmpty()) {
         if (showWeightedGpa) {
             val wSum = validMarks.sumOf { it.effectiveValue * it.weight }
@@ -1239,7 +1246,7 @@ fun SubjectMarksCard(
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    val predictedMark = if (effAvg >= 4.60) 5 else if (effAvg >= 3.60) 4 else if (effAvg >= 2.60) 3 else 2
+                    val predictedMark = if (effAvg >= fiveColorThreshold) 5 else if (effAvg >= 3.60) 4 else if (effAvg >= 2.60) 3 else 2
                     val finalMarkLabel = remember(selectedPeriod) {
                         val t = selectedPeriod?.title?.lowercase().orEmpty()
                         val id = selectedPeriod?.id?.lowercase().orEmpty()

@@ -1109,15 +1109,28 @@ class MeshRepository(val sessionManager: SessionManager) {
             )
         }
 
-        val hasAnyRefreshMaterial = !sessionManager.meshRefreshToken.isNullOrBlank() ||
-            (region.usesMosRuOAuth && !sessionManager.mosRefreshToken.isNullOrBlank()) ||
-            (region.usesMosRuOAuth && !sessionManager.authCookies.isNullOrBlank())
-        if (is403Trigger &&
-            !hasAnyRefreshMaterial &&
-            ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(curAfter)
-        ) {
+        val strictlyValid = curAfter.length > 20 &&
+            !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(curAfter, leewayMs = 0L)
+        if (is403Trigger && strictlyValid) {
             return@withLock MeshNetworkClient.TokenRefreshOutcome(
                 newToken = null,
+                shouldNotifyUnauthorized = false
+            )
+        }
+        val cookieCooldownActive = region.usesMosRuOAuth &&
+            !sessionManager.authCookies.isNullOrBlank() &&
+            !ru.mesh.expressive.data.remote.MeshAntiFraudGuard.canAttemptCookieRefresh()
+        if (cookieCooldownActive && strictlyValid) {
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = null,
+                shouldNotifyUnauthorized = false
+            )
+        }
+        if (!force && !is403Trigger && strictlyValid &&
+            !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(curAfter)
+        ) {
+            return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                newToken = curAfter,
                 shouldNotifyUnauthorized = false
             )
         }
@@ -2450,7 +2463,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     } else {
                         prevMarks
                     }
-                    val validMarks = finalMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+                    val validMarks = finalMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
                     val totalWeight = validMarks.sumOf { it.weight }
                     val avg = if (totalWeight > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight else (subj.average?.replace(",", ".")?.toDoubleOrNull() ?: 0.0)
                     SubjectSummary(
@@ -2604,8 +2617,12 @@ class MeshRepository(val sessionManager: SessionManager) {
             } else if (outcome.networkError) {
                 _isOffline.value = true
                 return@withContext
-            } else {
+            } else if (outcome.shouldNotifyUnauthorized) {
                 notifyUnauthorized()
+                return@withContext
+            } else if (cleanToken.length > 20 && !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(cleanToken, leewayMs = 0L)) {
+                // Токен ещё в пределах 180с leeway и refresh временно недоступен — продолжаем работу с текущим токеном
+            } else {
                 return@withContext
             }
         }
@@ -4021,7 +4038,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 hasCorrection = isPtCorrected
                             )
                         }
-                        val validMarks = marksList.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
+                        val validMarks = marksList.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
                         val totalWeight = validMarks.sumOf { it.weight }
                         val weightedSum = validMarks.sumOf { it.effectiveValue * it.weight }
                         val avg = if (totalWeight > 0.0) weightedSum / totalWeight else 0.0
@@ -5962,11 +5979,32 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
             if (!studentsResp.isSuccessful) {
+                val errBody = try {
+                    studentsResp.errorBody()?.string().orEmpty()
+                } catch (_: Exception) { "" }
+                val errDesc = try {
+                    if (errBody.isNotBlank()) {
+                        com.google.gson.JsonParser.parseString(errBody).asJsonObject
+                            .get("error_description")
+                            ?.takeIf { !it.isJsonNull }
+                            ?.asString
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                    } else null
+                } catch (_: Exception) { null }
                 ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                     "EPGU_SYNC",
-                    "getStudents failed: HTTP ${studentsResp.code()}"
+                    "getStudents failed: HTTP ${studentsResp.code()}${if (errDesc != null) " ($errDesc)" else ""}"
                 )
-                _epguSyncError.value = "Ошибка ЕПГУ v2/auth/student: HTTP ${studentsResp.code()}"
+                _epguSyncError.value = if (studentsResp.code() == 403 && errDesc != null) {
+                    if (errDesc.contains("уровень", ignoreCase = true)) {
+                        "Ошибка ЕПГУ: $errDesc — нужна подтверждённая учётная запись на gosuslugi.ru (HTTP 403)"
+                    } else {
+                        "Ошибка ЕПГУ: $errDesc (HTTP 403)"
+                    }
+                } else {
+                    "Ошибка ЕПГУ v2/auth/student: HTTP ${studentsResp.code()}"
+                }
                 if (studentsResp.code() == 401) notifyUnauthorized()
                 return@withContext
             }
@@ -6082,7 +6120,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                         regionCode = candidateRegion
                         break
                     }
-                    if (welcomeResult.httpCode != 404) {
+                    if (welcomeResult.httpCode != 404 && welcomeResult.httpCode != 0) {
                         regionCode = candidateRegion
                         break
                     }
@@ -6558,7 +6596,21 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             lastCode = resp.code()
-            val body = runCatching { resp.body() }.getOrNull()
+            val rawBody = try {
+                resp.body()?.string().orEmpty()
+            } catch (_: Exception) {
+                ""
+            }
+            val body = if (rawBody.isNotBlank()) {
+                runCatching {
+                    com.google.gson.Gson().fromJson(
+                        rawBody,
+                        ru.mesh.expressive.data.remote.EpguWelcomeResponse::class.java
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
             val extractedMdm = if (studentType == "college") {
                 body?.mdmUniversalId?.takeIf { it.isNotBlank() } ?: body?.mdmId?.takeIf { it.isNotBlank() }
             } else {

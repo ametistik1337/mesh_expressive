@@ -737,26 +737,49 @@ private fun convertTaskAnswer(
             val table = parseTable(task.answer)
                 ?: return null to "Задание $taskNum: таблица не найдена"
             val values = LinkedHashMap<Pair<Int, Int>, String>()
-            when (raw) {
+            val effectiveRaw: Any? = when (raw) {
+                is String -> raw.trim().let { t ->
+                    when {
+                        t.startsWith("{") -> runCatching { JSONObject(t) }.getOrNull() ?: raw
+                        t.startsWith("[") -> runCatching { JSONArray(t) }.getOrNull() ?: raw
+                        else -> raw
+                    }
+                }
+                else -> raw
+            }
+            fun putTableCell(r: Int, c: Int, cellVal: Any?) {
+                if (r < 0 || c < 0 || !table.isInput(r, c)) return
+                val text = rawToString(cellVal).trim()
+                if (text.isNotEmpty() && !text.equals("null", ignoreCase = true)) {
+                    values[r to c] = text
+                }
+            }
+            when (effectiveRaw) {
                 is JSONObject -> {
-                    val keys = raw.keys()
+                    val keys = effectiveRaw.keys()
                     while (keys.hasNext()) {
                         val k = keys.next()
-                        val coord = parseCoordKey(k) ?: continue
-                        if (!table.isInput(coord.first, coord.second)) continue
-                        val text = rawToString(raw.opt(k)).trim()
-                        if (text.isNotEmpty()) values[coord] = text
+                        val v = effectiveRaw.opt(k)
+                        val coord = parseCoordKey(k)
+                        if (coord != null) {
+                            putTableCell(coord.first, coord.second, v)
+                        } else if (v is JSONObject) {
+                            val r = k.trim().toIntOrNull() ?: continue
+                            val colKeys = v.keys()
+                            while (colKeys.hasNext()) {
+                                val ck = colKeys.next()
+                                val c = ck.trim().toIntOrNull() ?: continue
+                                putTableCell(r, c, v.opt(ck))
+                            }
+                        }
                     }
                 }
                 is JSONArray -> {
-                    for (i in 0 until raw.length()) {
-                        val cellObj = raw.optJSONObject(i) ?: continue
+                    for (i in 0 until effectiveRaw.length()) {
+                        val cellObj = effectiveRaw.optJSONObject(i) ?: continue
                         val r = cellObj.optInt("row", -1)
                         val c = cellObj.optInt("col", cellObj.optInt("column", -1))
-                        if (r >= 0 && c >= 0 && table.isInput(r, c)) {
-                            val text = rawToString(cellObj.opt("value") ?: cellObj.opt("answer")).trim()
-                            if (text.isNotEmpty()) values[r to c] = text
-                        }
+                        putTableCell(r, c, cellObj.opt("value") ?: cellObj.opt("answer"))
                     }
                 }
                 else -> return null to "Задание $taskNum: для таблицы ожидается объект {\"r,c\": \"текст\"}"
@@ -769,27 +792,61 @@ private fun convertTaskAnswer(
         task.type == "answer/grid" -> {
             val grid = parseGrid(task.answer)
                 ?: return null to "Задание $taskNum: сетка не найдена"
-            val obj = raw as? JSONObject
-                ?: return null to "Задание $taskNum: для сетки ожидается JSON-объект {\"r,c\": ...}"
+            val effectiveRaw: Any? = when (raw) {
+                is String -> raw.trim().let { t ->
+                    when {
+                        t.startsWith("{") -> runCatching { JSONObject(t) }.getOrNull() ?: raw
+                        t.startsWith("[") -> runCatching { JSONArray(t) }.getOrNull() ?: raw
+                        else -> raw
+                    }
+                }
+                else -> raw
+            }
             val values = LinkedHashMap<Pair<Int, Int>, CdzGridValue>()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val coord = parseCoordKey(k) ?: continue
-                val cell = grid.cell(coord.first, coord.second) ?: continue
-                if (!cell.input) continue
-                val v = obj.opt(k)
+            fun putGridCell(r: Int, c: Int, v: Any?) {
+                val cell = grid.cell(r, c) ?: return
+                if (!cell.input) return
                 if (cell.options.isNotEmpty()) {
                     val pickedIds = toItemList(v).mapNotNull { resolveOption(it, cell.options)?.id }.distinct()
                     if (pickedIds.isNotEmpty()) {
-                        values[coord] = CdzGridValue(optionIds = pickedIds)
+                        values[r to c] = CdzGridValue(optionIds = pickedIds)
                     }
                 } else {
                     val text = rawToString(v).trim()
-                    if (text.isNotEmpty()) {
-                        values[coord] = CdzGridValue(manual = text)
+                    if (text.isNotEmpty() && !text.equals("null", ignoreCase = true)) {
+                        values[r to c] = CdzGridValue(manual = text)
                     }
                 }
+            }
+            when (effectiveRaw) {
+                is JSONObject -> {
+                    val keys = effectiveRaw.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = effectiveRaw.opt(k)
+                        val coord = parseCoordKey(k)
+                        if (coord != null) {
+                            putGridCell(coord.first, coord.second, v)
+                        } else if (v is JSONObject) {
+                            val r = k.trim().toIntOrNull() ?: continue
+                            val colKeys = v.keys()
+                            while (colKeys.hasNext()) {
+                                val ck = colKeys.next()
+                                val c = ck.trim().toIntOrNull() ?: continue
+                                putGridCell(r, c, v.opt(ck))
+                            }
+                        }
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until effectiveRaw.length()) {
+                        val cellObj = effectiveRaw.optJSONObject(i) ?: continue
+                        val r = cellObj.optInt("row", -1)
+                        val c = cellObj.optInt("col", cellObj.optInt("column", -1))
+                        putGridCell(r, c, cellObj.opt("value") ?: cellObj.opt("answer"))
+                    }
+                }
+                else -> return null to "Задание $taskNum: для сетки ожидается JSON-объект {\"r,c\": ...}"
             }
             if (values.isEmpty()) {
                 return null to "Задание $taskNum: ни одна ячейка сетки не заполнена"
@@ -981,7 +1038,16 @@ private fun resolveGroup(raw: String, groups: List<CdzOption>): CdzOption? {
 }
 
 private fun parseCoordKey(key: String): Pair<Int, Int>? {
-    val parts = key.trim().split(',', ';', ':', 'x', 'X')
+    val cleaned = key.trim()
+        .trim('(', ')', '[', ']', '{', '}', '"', '\'')
+        .trim()
+    val rcMatch = Regex("""^[rR](?:ow)?\s*(\d+)\s*[,;:\s_-]*\s*[cC](?:ol(?:umn)?)?\s*(\d+)$""").find(cleaned)
+    if (rcMatch != null) {
+        val r = rcMatch.groupValues[1].toIntOrNull() ?: return null
+        val c = rcMatch.groupValues[2].toIntOrNull() ?: return null
+        return r to c
+    }
+    val parts = cleaned.split(',', ';', ':', 'x', 'X', '-', '_')
         .map { it.trim() }
         .filter { it.isNotEmpty() }
     if (parts.size != 2) return null
