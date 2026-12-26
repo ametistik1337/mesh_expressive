@@ -31,12 +31,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -72,6 +74,7 @@ import ru.mesh.expressive.data.model.SchoolVisitRecord
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.LinkifiedText
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
 import ru.mesh.expressive.ui.theme.LocalIsDarkTheme
@@ -194,13 +197,22 @@ fun AttendanceContent(
             }
         }
 
-        // 2. Full-width M3 Connected Filter Bar (2dp gap, flush with cards)
+        // 2. M3 Expressive Expanding Icon Toolbar (same as Settings top tabs)
         item(key = "attendance_filter") {
-            AttendanceFilterRow(
-                activeFilter = activeFilter,
-                onSelectFilter = { filter ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            M3ExpandingIconToolbar(
+                items = AttendanceFilter.entries,
+                selectedItem = activeFilter,
+                onItemSelected = { filter ->
                     activeFilter = filter
+                },
+                label = { it.label },
+                icon = { filter ->
+                    when (filter) {
+                        AttendanceFilter.ALL -> Icons.Rounded.ViewAgenda
+                        AttendanceFilter.EXCUSED -> Icons.Rounded.CheckCircle
+                        AttendanceFilter.UNEXCUSED -> Icons.Rounded.ErrorOutline
+                        AttendanceFilter.PLANNED -> Icons.Rounded.EventBusy
+                    }
                 }
             )
         }
@@ -272,93 +284,6 @@ private fun AttendanceSectionLabel(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, top = 2.dp)
     )
-}
-
-@Composable
-private fun AttendanceFilterRow(
-    activeFilter: AttendanceFilter,
-    onSelectFilter: (AttendanceFilter) -> Unit
-) {
-    val items = AttendanceFilter.entries
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        items.forEachIndexed { index, filter ->
-            val isSelected = filter == activeFilter
-            val isFirst = index == 0
-            val isLast = index == items.lastIndex
-            val shape: Shape = when {
-                isFirst -> RoundedCornerShape(
-                    topStart = CornerSize(50),
-                    bottomStart = CornerSize(50),
-                    topEnd = CornerSize(8.dp),
-                    bottomEnd = CornerSize(8.dp)
-                )
-                isLast -> RoundedCornerShape(
-                    topStart = CornerSize(8.dp),
-                    bottomStart = CornerSize(8.dp),
-                    topEnd = CornerSize(50),
-                    bottomEnd = CornerSize(50)
-                )
-                else -> RoundedCornerShape(8.dp)
-            }
-            val bgColor by animateColorAsState(
-                targetValue = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                animationSpec = spring(dampingRatio = 1.0f, stiffness = 1600f),
-                label = "filterBg"
-            )
-            val fgColor by animateColorAsState(
-                targetValue = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                animationSpec = spring(dampingRatio = 1.0f, stiffness = 1600f),
-                label = "filterFg"
-            )
-
-            Surface(
-                onClick = { onSelectFilter(filter) },
-                shape = shape,
-                color = bgColor,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (isSelected) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = fgColor,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = filter.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = fgColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
