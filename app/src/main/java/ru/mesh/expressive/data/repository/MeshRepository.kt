@@ -5904,6 +5904,34 @@ class MeshRepository(val sessionManager: SessionManager) {
     ): ru.mesh.expressive.data.remote.EpguStudentInfoDto? =
         ru.mesh.expressive.data.remote.EpguStudentSelector.pickBestStudent(students, savedStudentId)
 
+    private fun parseEpguErrorDescription(raw: String?): String? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        if (text.startsWith("{")) {
+            runCatching {
+                val obj = org.json.JSONObject(text)
+                sequenceOf("error_description", "description", "message", "detail", "error")
+                    .mapNotNull { key ->
+                        obj.optString(key).trim().takeIf { it.isNotBlank() && !it.equals("null", true) }
+                    }
+                    .firstOrNull()
+            }.getOrNull()?.let { return it.take(200) }
+            return null
+        }
+        return text.take(200)
+    }
+
+    private fun epguAuthErrorMessage(code: Int, description: String?): String {
+        val detail = description?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        return when (code) {
+            403 -> "Недостаточный уровень учётной записи ЕПГУ (HTTP 403)$detail. " +
+                "Подтвердите учётную запись и привяжите дневник на gosuslugi.ru, затем войдите через Госуслуги заново"
+            404 -> "Дети не найдены в ЕПГУ (HTTP 404)$detail. " +
+                "Проверьте, что дневник привязан к вашей учётной записи на gosuslugi.ru, и войдите через Госуслуги заново"
+            else -> "Ошибка ЕПГУ v2/auth/student: HTTP $code$detail"
+        }
+    }
+
     private suspend fun fetchGosuslugiRemoteDataInternal(
         forceRoleOverride: String? = null
     ): Unit = withContext(Dispatchers.IO) {
@@ -5979,33 +6007,22 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
             if (!studentsResp.isSuccessful) {
-                val errBody = try {
-                    studentsResp.errorBody()?.string().orEmpty()
-                } catch (_: Exception) { "" }
-                val errDesc = try {
-                    if (errBody.isNotBlank()) {
-                        com.google.gson.JsonParser.parseString(errBody).asJsonObject
-                            .get("error_description")
-                            ?.takeIf { !it.isJsonNull }
-                            ?.asString
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() }
-                    } else null
-                } catch (_: Exception) { null }
+                val code = studentsResp.code()
+                val rawError = runCatching { studentsResp.errorBody()?.string() }.getOrNull()
+                studentsResp.errorBody()?.close()
+                val description = parseEpguErrorDescription(rawError)
                 ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                     "EPGU_SYNC",
-                    "getStudents failed: HTTP ${studentsResp.code()}${if (errDesc != null) " ($errDesc)" else ""}"
+                    "getStudents($detectedRole) failed: HTTP $code desc=${description.orEmpty().take(140)}"
                 )
-                _epguSyncError.value = if (studentsResp.code() == 403 && errDesc != null) {
-                    if (errDesc.contains("уровень", ignoreCase = true)) {
-                        "Ошибка ЕПГУ: $errDesc — нужна подтверждённая учётная запись на gosuslugi.ru (HTTP 403)"
-                    } else {
-                        "Ошибка ЕПГУ: $errDesc (HTTP 403)"
-                    }
-                } else {
-                    "Ошибка ЕПГУ v2/auth/student: HTTP ${studentsResp.code()}"
+                if (code == 404 || code == 403) {
+                    // Не оставляем закэшированный studentId от прошлой сессии/роли:
+                    // на gosuslugi.ru привязка могла смениться.
+                    sessionManager.selectedChildId = null
+                    sessionManager.epguStudentId = null
                 }
-                if (studentsResp.code() == 401) notifyUnauthorized()
+                _epguSyncError.value = epguAuthErrorMessage(code, description)
+                if (code == 401) notifyUnauthorized()
                 return@withContext
             }
 
