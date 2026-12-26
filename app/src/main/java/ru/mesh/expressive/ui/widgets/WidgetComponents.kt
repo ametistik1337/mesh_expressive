@@ -34,7 +34,6 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import ru.mesh.expressive.R
-import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.MarkItem
 import ru.mesh.expressive.ui.components.formatMarkBadgeText
 import ru.mesh.expressive.ui.components.getMarkPlaqueColors
@@ -420,10 +419,10 @@ fun WidgetFontText(
     modifier: GlanceModifier = GlanceModifier
 ) {
     val ctx = LocalContext.current
-    val session = SessionManager(ctx)
-    val fontId = session.widgetFontId
-    val fontScale = session.widgetFontScale
-    val weightDelta = session.widgetFontWeightDelta
+    val fontPrefs = LocalWidgetFontPrefs.current ?: WidgetFontPrefs()
+    val fontId = fontPrefs.fontId
+    val fontScale = fontPrefs.fontScale
+    val weightDelta = fontPrefs.weightDelta
 
     if (fontId == APP_FONT_SYSTEM && kotlin.math.abs(fontScale - 1f) < 0.01f && weightDelta == 0) {
         Text(

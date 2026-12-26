@@ -437,14 +437,7 @@ object DateUtils {
         today: String
     ): SubjectSummary {
         if (period.id == "all") {
-            val expectedCount = subj.periods.sumOf { it.count }.takeIf { it > 0 } ?: subj.marks.size
-            val hasIncompleteMarks = subj.averageMark > 0.0 && subj.marks.size < expectedCount
-            val yearAvg = if (!hasIncompleteMarks && subj.marks.isNotEmpty()) {
-                subj.getEffectiveAverage(showWeighted).takeIf { it > 0.0 } ?: subj.averageMark
-            } else {
-                subj.averageMark
-            }
-            return subj.copy(averageMark = yearAvg)
+            return subj
         }
 
         val matchingPeriod = subj.periods.firstOrNull { p ->
@@ -482,21 +475,7 @@ object DateUtils {
             periodMarksByDate
         }
 
-        val hasExtraFromMarks = basePeriodMarks.isNotEmpty() && periodMarks.size > basePeriodMarks.size
-        val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
-            matchingPeriod!!.average
-        } else if (periodMarks.isNotEmpty()) {
-            val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-            if (valid.isNotEmpty()) {
-                if (showWeighted) {
-                    val wSum = valid.sumOf { it.effectiveValue * it.weight }
-                    val wTotal = valid.sumOf { it.weight }
-                    if (wTotal > 0.0) wSum / wTotal else 0.0
-                } else {
-                    valid.map { it.effectiveValue }.average()
-                }
-            } else 0.0
-        } else 0.0
+        val periodAvg = matchingPeriod?.average?.takeIf { it > 0.0 } ?: 0.0
 
         val isCompletedPeriod = period.endDate.isNotBlank() && period.endDate < today
         val periodFinalMark = matchingPeriod?.fixedValue

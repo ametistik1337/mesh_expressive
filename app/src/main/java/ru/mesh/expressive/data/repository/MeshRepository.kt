@@ -4,8 +4,10 @@ import okhttp3.MediaType.Companion.toMediaType
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,10 +28,32 @@ import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.*
 import ru.mesh.expressive.util.groupVisitsByDate
-import java.text.SimpleDateFormat
+import java.time.DayOfWeek
 import java.time.LocalDate
-import java.util.Date
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+
+private val REPO_ISO_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+private val REPO_RU_DAY_MONTH_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))
+private val REPO_RU_SHORT_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale("ru"))
+private val REPO_RU_WEEKDAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE", Locale("ru"))
+
+private val HW_WHITESPACE_REGEX = Regex("\\s+")
+private val HW_SPLIT_REGEX = Regex("[;\n\r]+")
+private val HW_REMAINDER_PUNCT_REGEX = Regex("[\\s;,.•·\\-]+")
+private val ISO_TZ_OFFSET_REGEX = Regex("([+-]\\d{2})(\\d{2})$")
+private val FILE_EXTENSION_REGEX = Regex("\\.(pdf|doc|docx|odt|xls|xlsx|ppt|pptx|png|jpg|jpeg|zip|rar|7z|txt)$", RegexOption.IGNORE_CASE)
+private val CHALLENGE_ID_REGEX = Regex("""/challenge/([0-9]+)""")
+
+private fun <K, V> boundedMap(maxSize: Int): MutableMap<K, V> =
+    java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<K, V>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean =
+                size > maxSize
+        }
+    )
 
 data class AutoCompleteResult(
     val completedCount: Int,
@@ -214,7 +238,7 @@ internal fun mergeHomeworkLists(
     val primaryBySubjectDate = mutableMapOf<Pair<String, String>, MutableList<String>>()
 
     fun normalizeHwText(text: String): String =
-        text.trim().replace(Regex("\\s+"), " ").lowercase()
+        text.trim().replace(HW_WHITESPACE_REGEX, " ").lowercase()
 
     fun normalizeIsoDate(raw: String): String =
         raw.substringBefore("T").substringBefore(" ").trim()
@@ -224,7 +248,7 @@ internal fun mergeHomeworkLists(
         if (existingDescs.isEmpty()) return false
         val normFull = normalizeHwText(item.description)
         if (normFull.isBlank() || normFull in existingDescs) return true
-        val parts = item.description.split(Regex("[;\n\r]+"))
+        val parts = item.description.split(HW_SPLIT_REGEX)
             .map { normalizeHwText(it) }
             .filter { it.isNotBlank() }
         if (parts.size >= 2 && parts.all { part ->
@@ -239,7 +263,7 @@ internal fun mergeHomeworkLists(
             existingDescs.sortedByDescending { it.length }.forEach { ex ->
                 if (ex.length >= 3) remainder = remainder.replace(ex, "")
             }
-            if (remainder.replace(Regex("[\\s;,.•·\\-]+"), "").isBlank()) {
+            if (remainder.replace(HW_REMAINDER_PUNCT_REGEX, "").isBlank()) {
                 return true
             }
         }
@@ -729,10 +753,10 @@ class MeshRepository(val sessionManager: SessionManager) {
     internal val _isClassmatesLoading = MutableStateFlow(false)
     val isClassmatesLoading: StateFlow<Boolean> = _isClassmatesLoading.asStateFlow()
 
-    internal val launchUrlCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
-    internal val materialToHomeworkEntryCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    internal val entryStudentToHomeworkEntryCache = java.util.concurrent.ConcurrentHashMap<Long, Long>()
-    internal val challengeToMaterialEntryCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    internal val launchUrlCache: MutableMap<String, Pair<String, Long>> = boundedMap(200)
+    internal val materialToHomeworkEntryCache: MutableMap<String, Long> = boundedMap(500)
+    internal val entryStudentToHomeworkEntryCache: MutableMap<Long, Long> = boundedMap(500)
+    internal val challengeToMaterialEntryCache: MutableMap<String, Pair<String, Long>> = boundedMap(500)
 
     @Volatile
     private var eventsFeedBackoffUntilMs: Long = 0L
@@ -776,9 +800,9 @@ class MeshRepository(val sessionManager: SessionManager) {
     internal val _collegeAttestationError = MutableStateFlow<String?>(null)
     val collegeAttestationError: StateFlow<String?> = _collegeAttestationError.asStateFlow()
 
-    internal val _cachedSubjectRanksMap = java.util.concurrent.ConcurrentHashMap<Long, List<AcademicClassRankItem>>()
-    internal val _cachedLessonRanksMap = java.util.concurrent.ConcurrentHashMap<String, List<AcademicClassRankItem>>()
-    internal val personDataNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal val _cachedSubjectRanksMap: MutableMap<Long, List<AcademicClassRankItem>> = boundedMap(100)
+    internal val _cachedLessonRanksMap: MutableMap<String, List<AcademicClassRankItem>> = boundedMap(200)
+    internal val personDataNameCache: MutableMap<String, String> = boundedMap(500)
     @Volatile internal var isGamificationProfileEndpointUnavailable = false
 
     internal data class ResolvedClassmateIdentity(
@@ -837,6 +861,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 } else if (profResp.code() == 404) {
                     isGamificationProfileEndpointUnavailable = true
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {}
         }
 
@@ -857,6 +883,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             name = parsed
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {}
             }
         }
@@ -1007,7 +1035,18 @@ class MeshRepository(val sessionManager: SessionManager) {
     @Volatile
     private var lastUnauthorizedNotifyMs: Long = 0L
 
+    internal val sharedGson = com.google.gson.Gson()
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncRefreshMutex = kotlinx.coroutines.sync.Mutex()
+    private data class SyncRefreshKey(
+        val epoch: Long,
+        val failedToken: String?,
+        val is403Trigger: Boolean
+    )
+
+    private val inFlightSyncRefreshLock = Any()
+    private val inFlightSyncRefreshes = mutableMapOf<SyncRefreshKey, java.util.concurrent.CompletableFuture<MeshNetworkClient.TokenRefreshOutcome>>()
+    private var syncRefreshEpoch = 0L
 
     internal fun isNetworkFailure(err: Throwable?): Boolean {
         var cur: Throwable? = err
@@ -1074,7 +1113,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                 failedToken = failedToken,
                 force = force
             )
-        }.getOrElse { Result.failure(it) }
+        }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            Result.failure(it)
+        }
 
         val refreshedToken = oauthRes.getOrNull()
             ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
@@ -1156,6 +1198,111 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
     private val pendingForceRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var lastRefreshHadOfflineFailure = false
+
+    private fun awaitCoalescedTokenRefresh(
+        failedToken: String?,
+        is403Trigger: Boolean
+    ): MeshNetworkClient.TokenRefreshOutcome {
+        // Neither OAuthManager.refreshMeshOrCookieSession nor GosuslugiAuthManager.refreshSession
+        // uses MeshNetworkClient.okHttpClient, so launching on repoScope cannot recursively re-enter
+        // this interceptor. Coalescing shares one in-flight refresh across concurrent OkHttp threads
+        // without blocking them via runBlocking.
+        var owner = false
+        val key: SyncRefreshKey
+        val future: java.util.concurrent.CompletableFuture<MeshNetworkClient.TokenRefreshOutcome>
+        synchronized(inFlightSyncRefreshLock) {
+            key = SyncRefreshKey(
+                epoch = syncRefreshEpoch,
+                failedToken = failedToken,
+                is403Trigger = is403Trigger
+            )
+            val existing = inFlightSyncRefreshes[key]
+            if (existing != null) {
+                future = existing
+            } else {
+                owner = true
+                future = java.util.concurrent.CompletableFuture<MeshNetworkClient.TokenRefreshOutcome>().also {
+                    inFlightSyncRefreshes[key] = it
+                }
+            }
+        }
+        if (owner) {
+            val job = repoScope.launch {
+                if (future.isDone) return@launch
+                try {
+                    val outcome = refreshTokenWithOutcome(
+                        failedToken = failedToken,
+                        force = false,
+                        is403Trigger = is403Trigger
+                    )
+                    future.complete(outcome)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    future.complete(
+                        MeshNetworkClient.TokenRefreshOutcome(
+                            newToken = null,
+                            shouldNotifyUnauthorized = false
+                        )
+                    )
+                    throw cancelled
+                } catch (t: Throwable) {
+                    future.complete(
+                        MeshNetworkClient.TokenRefreshOutcome(
+                            newToken = null,
+                            shouldNotifyUnauthorized = false,
+                            networkError = isNetworkFailure(t)
+                        )
+                    )
+                }
+            }
+            job.invokeOnCompletion { cause ->
+                if (!future.isDone) {
+                    val isNet = cause != null &&
+                        cause !is kotlinx.coroutines.CancellationException &&
+                        isNetworkFailure(cause)
+                    future.complete(
+                        MeshNetworkClient.TokenRefreshOutcome(
+                            newToken = null,
+                            shouldNotifyUnauthorized = false,
+                            networkError = isNet
+                        )
+                    )
+                }
+                synchronized(inFlightSyncRefreshLock) {
+                    if (inFlightSyncRefreshes[key] === future) {
+                        inFlightSyncRefreshes.remove(key)
+                    }
+                }
+            }
+        }
+        return try {
+            future.get(30_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            synchronized(inFlightSyncRefreshLock) {
+                if (inFlightSyncRefreshes[key] === future) {
+                    inFlightSyncRefreshes.remove(key)
+                }
+            }
+            MeshNetworkClient.TokenRefreshOutcome(
+                newToken = null,
+                shouldNotifyUnauthorized = false,
+                networkError = true
+            )
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            MeshNetworkClient.TokenRefreshOutcome(
+                newToken = null,
+                shouldNotifyUnauthorized = false,
+                networkError = true
+            )
+        } catch (e: java.util.concurrent.ExecutionException) {
+            MeshNetworkClient.TokenRefreshOutcome(
+                newToken = null,
+                shouldNotifyUnauthorized = false,
+                networkError = isNetworkFailure(e.cause)
+            )
+        }
+    }
 
     init {
         MeshNetworkClient.currentAuthTokenProvider = {
@@ -1163,20 +1310,17 @@ class MeshRepository(val sessionManager: SessionManager) {
                 .takeIf { it.isNotBlank() }
         }
         MeshNetworkClient.synchronousTokenRefresher = { failedToken, is403 ->
-            kotlinx.coroutines.runBlocking {
-                refreshTokenWithOutcome(
-                    failedToken = failedToken,
-                    force = false,
-                    is403Trigger = is403
-                )
-            }
+            awaitCoalescedTokenRefresh(
+                failedToken = failedToken,
+                is403Trigger = is403
+            )
         }
         MeshNetworkClient.onUnauthorizedListener = {
             notifyUnauthorized()
         }
         if (sessionManager.isLoggedIn) {
             loadCachedData()
-            CoroutineScope(Dispatchers.IO).launch {
+            repoScope.launch {
                 fetchRemoteData()
             }
         } else {
@@ -1405,7 +1549,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         return try {
             val zone = java.time.ZoneId.systemDefault()
             val normalizedIso = trimmed.replace(" ", "T")
-                .replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2")
+                .replace(ISO_TZ_OFFSET_REGEX, "$1:$2")
 
             val zoned: java.time.ZonedDateTime? = runCatching {
                 java.time.OffsetDateTime.parse(normalizedIso).atZoneSameInstant(zone)
@@ -1769,6 +1913,8 @@ class MeshRepository(val sessionManager: SessionManager) {
             val resultList = combined.values.toList()
             _circleSearchResults.value = resultList
             resultList
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             _circleSearchError.value = e.message ?: "Не удалось загрузить кружки"
             emptyList()
@@ -1821,6 +1967,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 _mealsBalance.value = updated
                 sessionManager.cachedMealsBalance = updated
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
     }
 
@@ -2328,6 +2476,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         materialToHomeworkEntryCache.clear()
         entryStudentToHomeworkEntryCache.clear()
         challengeToMaterialEntryCache.clear()
+        _cachedSubjectRanksMap.clear()
+        _cachedLessonRanksMap.clear()
+        personDataNameCache.clear()
         _studentProfile.value = StudentProfile()
         _weekSchedule.value = emptyMap()
         _scheduleToday.value = emptyList()
@@ -2356,6 +2507,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         // Не оставляем демо/прошлогодние «Учебные навыки» после входа:
         // иначе первый экран показывает 2025-2026 и не запрашивает новый год.
         _softSkillsState.value = SoftSkillsUiState()
+        _isOffline.value = false
     }
 
 
@@ -2463,9 +2615,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     } else {
                         prevMarks
                     }
-                    val validMarks = finalMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-                    val totalWeight = validMarks.sumOf { it.weight }
-                    val avg = if (totalWeight > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight else (subj.average?.replace(",", ".")?.toDoubleOrNull() ?: 0.0)
+                    val avg = subj.average?.replace(",", ".")?.toDoubleOrNull() ?: (prev?.averageMark ?: 0.0)
                     SubjectSummary(
                         subject = sName,
                         subjectId = if (sId > 0L) sId else (prev?.subjectId ?: 0L),
@@ -2501,14 +2651,16 @@ class MeshRepository(val sessionManager: SessionManager) {
             return@withContext
         }
         try {
+            lastRefreshHadOfflineFailure = false
             fetchRemoteDataInternal(
                 forceRefresh = forceRefresh,
                 onCriticalDataReady = onCriticalDataReady
             )
             while (pendingForceRefresh.getAndSet(false)) {
+                lastRefreshHadOfflineFailure = false
                 fetchRemoteDataInternal(forceRefresh = true)
             }
-            _isOffline.value = false
+            _isOffline.value = lastRefreshHadOfflineFailure || isDeviceOffline()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -2527,21 +2679,45 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
+    private fun currentNetworkState(): Pair<Boolean, Boolean>? = runCatching {
+        val cm = sessionManager.appContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return@runCatching null
+        val active = cm.boundNetworkForProcess ?: cm.activeNetwork
+        val activeCaps = active?.let { cm.getNetworkCapabilities(it) }
+        val activeHasInternet = activeCaps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        val activeHasValidated = activeCaps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        if (activeHasInternet && activeHasValidated) {
+            return@runCatching true to true
+        }
+        if (sessionManager.bypassVpnForNetwork) {
+            val hasValidatedPhysical = cm.allNetworks.any { network ->
+                val caps = cm.getNetworkCapabilities(network) ?: return@any false
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+            if (hasValidatedPhysical) {
+                return@runCatching true to true
+            }
+        }
+        if (active == null || activeCaps == null) {
+            return@runCatching false to false
+        }
+        activeHasInternet to activeHasValidated
+    }.getOrNull()
+
+    private fun isDeviceOffline(): Boolean {
+        val networkState = currentNetworkState() ?: return false
+        return !networkState.first
+    }
+
     private fun shouldMarkOffline(failure: Throwable): Boolean {
-        val networkState = runCatching {
-            val cm = sessionManager.appContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
-                as? android.net.ConnectivityManager ?: return@runCatching null
-            val active = cm.activeNetwork ?: return@runCatching false to false
-            val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false to false
-            val hasInternet = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            val hasValidated = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            hasInternet to hasValidated
-        }.getOrNull()
+        val networkState = currentNetworkState()
 
         if (networkState != null) {
             val (hasInternet, hasValidated) = networkState
+            if (hasInternet && hasValidated) return false
             if (!hasInternet) return true
-            if (hasValidated) return false
         }
 
         var cur: Throwable? = failure
@@ -2549,11 +2725,8 @@ class MeshRepository(val sessionManager: SessionManager) {
         while (cur != null && depth < 8) {
             when (cur) {
                 is java.net.UnknownHostException,
-                is java.net.ConnectException,
                 is java.net.NoRouteToHostException,
-                is java.net.SocketTimeoutException,
-                is java.net.SocketException,
-                is java.io.InterruptedIOException -> return true
+                is java.net.ConnectException -> return true
             }
             cur = cur.cause
             depth++
@@ -2603,6 +2776,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
         val rawToken = sessionManager.authToken
         if (rawToken.isNullOrBlank()) {
+            if (!isDeviceOffline()) {
+                _isOffline.value = false
+            }
             return@withContext
         }
 
@@ -2615,7 +2791,9 @@ class MeshRepository(val sessionManager: SessionManager) {
             if (refreshed != null) {
                 cleanToken = refreshed
             } else if (outcome.networkError) {
-                _isOffline.value = true
+                val offline = isDeviceOffline()
+                lastRefreshHadOfflineFailure = offline
+                _isOffline.value = offline
                 return@withContext
             } else if (outcome.shouldNotifyUnauthorized) {
                 notifyUnauthorized()
@@ -2638,23 +2816,17 @@ class MeshRepository(val sessionManager: SessionManager) {
 
         val bearerToken = "Bearer $cleanToken"
 
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val todayDate = Date()
-        val todayStr = sdf.format(todayDate)
-        val yesterdayStr = sdf.format(Date(System.currentTimeMillis() - 86400000L))
-        val tomorrowStr = sdf.format(Date(System.currentTimeMillis() + 86400000L))
-        val weekAgoStr = sdf.format(Date(System.currentTimeMillis() - 7L * 86400000L))
-        val twoWeeksAgoStr = sdf.format(Date(System.currentTimeMillis() - 14L * 86400000L))
-        val twoWeeksAheadStr = sdf.format(Date(System.currentTimeMillis() + 14L * 86400000L))
+        val todayLocal = LocalDate.now()
+        val todayStr = todayLocal.format(REPO_ISO_DATE_FORMATTER)
+        val yesterdayStr = todayLocal.minusDays(1).format(REPO_ISO_DATE_FORMATTER)
+        val tomorrowStr = todayLocal.plusDays(1).format(REPO_ISO_DATE_FORMATTER)
+        val weekAgoStr = todayLocal.minusDays(7).format(REPO_ISO_DATE_FORMATTER)
+        val twoWeeksAgoStr = todayLocal.minusDays(14).format(REPO_ISO_DATE_FORMATTER)
+        val twoWeeksAheadStr = todayLocal.plusDays(14).format(REPO_ISO_DATE_FORMATTER)
 
-        val cal = java.util.Calendar.getInstance()
-        val dow = cal.get(java.util.Calendar.DAY_OF_WEEK)
-        val daysSinceMonday = if (dow == java.util.Calendar.SUNDAY) 6 else dow - java.util.Calendar.MONDAY
-        cal.add(java.util.Calendar.DAY_OF_MONTH, -daysSinceMonday)
-        val mondayStr = sdf.format(cal.time)
-        val calEnd = cal.clone() as java.util.Calendar
-        calEnd.add(java.util.Calendar.DAY_OF_MONTH, 20) // Загрузка на 3 недели (текущая + 2 недели вперед)
-        val twoWeeksSundayStr = sdf.format(calEnd.time)
+        val mondayDate = todayLocal.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val mondayStr = mondayDate.format(REPO_ISO_DATE_FORMATTER)
+        val twoWeeksSundayStr = mondayDate.plusDays(20).format(REPO_ISO_DATE_FORMATTER) // Загрузка на 3 недели (текущая + 2 недели вперед)
 
         var dynamicProfileId = sessionManager.profileId.toLongOrNull() ?: 0L
         var dynamicStudentId = sessionManager.studentId
@@ -2760,6 +2932,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             applyRoleId(roleIdFor(firstProfile, RegionRegistry.currentRegion.isCollege))
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {}
                 if (dynamicProfileId == 0L && !RegionRegistry.currentRegion.isCollege) {
                     try {
@@ -2776,6 +2950,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 applyRoleId(roleIdFor(firstProfile, isCollege = true))
                             }
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (_: Exception) {}
                 }
             }
@@ -2808,6 +2984,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             mobileProfileResp = probed.first
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {}
             }
 
@@ -2860,6 +3038,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         sessionManager.collegeRoleId = prevRoleId
                         RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW)
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     sessionManager.collegeRoleId = prevRoleId
                     RegionRegistry.setActiveRegion(RegionRegistry.REGION_MOSCOW)
@@ -2879,6 +3059,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "AUTH_PROBE",
                         "College profile_info -> HTTP ${infoResp.code()} [$infoSummary]"
                     )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log("AUTH_PROBE", "College profile_info err: ${e.javaClass.simpleName}")
                 }
@@ -2894,6 +3076,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "AUTH_PROBE",
                         "College profeducation/academic_years -> HTTP ${ayResp.code()} $aySnippet"
                     )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log("AUTH_PROBE", "College profeducation/academic_years err: ${e.javaClass.simpleName}")
                 }
@@ -2910,6 +3094,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         "AUTH_PROBE",
                         "College profeducation/periods_schedules -> HTTP ${psResp.code()} size=$psCount"
                     )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log("AUTH_PROBE", "College profeducation/periods_schedules err: ${e.javaClass.simpleName}")
                 }
@@ -2946,6 +3132,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                             mobileProfileResp = probeResp
                             break
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (_: Exception) {}
                 }
 
@@ -2997,6 +3185,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         )
                         notifyUnauthorized()
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     if (mobileProfileResp.code() == 401 && !collegeProfEduHealthy) {
                         val prefix = if (RegionRegistry.currentRegion.isCollege) "College profile 401" else "Profile 401"
@@ -3105,6 +3295,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     sessionManager.cachedProfile = profileObj
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
 
         val activeGuid = _studentProfile.value.contingentGuid
@@ -3119,6 +3311,8 @@ class MeshRepository(val sessionManager: SessionManager) {
             val (raw, bearer) = currentRawAndBearer()
             val mobileResp = try {
                 mobileCall(bearer)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 null
             }
@@ -3128,6 +3322,8 @@ class MeshRepository(val sessionManager: SessionManager) {
             if (RegionRegistry.currentRegion.isCollege) {
                 val webResp = try {
                     webCall(raw, bearer)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     null
                 }
@@ -3142,6 +3338,8 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
             val webResp = try {
                 webCall(raw, bearer)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 null
             }
@@ -3309,6 +3507,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 "College eventcalendar HTTP ${evResp.code()}"
                             )
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                             "HOMEWORK",
@@ -3454,6 +3654,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
 
         // 3. Домашние задания (Mobile API + Web fallback + EventCalendar)
@@ -3625,6 +3827,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 _homeworkList.value = combinedHw
                 sessionManager.cachedHomeworkList = combinedHw
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                 "HOMEWORK",
@@ -3703,6 +3907,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
             }
 
@@ -3710,11 +3916,15 @@ class MeshRepository(val sessionManager: SessionManager) {
         // 3.2. Портфолио, олимпиады, награды и диагностики (Portfolio Gateway API)
         try {
             fetchPortfolioInternal(bearerToken, dynamicProfileId, _studentProfile.value.contingentGuid)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
 
         // 3.3. Экзамены ГИА / Пробные и Подготовка ЕГЭ/ОГЭ
         try {
             fetchExamsInternal(bearerToken, dynamicProfileId, _studentProfile.value.contingentGuid)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
             }
 
@@ -4038,14 +4248,10 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 hasCorrection = isPtCorrected
                             )
                         }
-                        val validMarks = marksList.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-                        val totalWeight = validMarks.sumOf { it.weight }
-                        val weightedSum = validMarks.sumOf { it.effectiveValue * it.weight }
-                        val avg = if (totalWeight > 0.0) weightedSum / totalWeight else 0.0
                         SubjectSummary(
                             subject = subjName,
                             subjectId = markItems.firstOrNull()?.subjectId ?: 0L,
-                            averageMark = avg,
+                            averageMark = 0.0,
                             marks = marksList,
                             targetMark = 4.60
                         )
@@ -4063,7 +4269,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepository", "fetchMarks failed", e)
+        }
             }
 
             val socialJob = launch {
@@ -4097,11 +4307,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                 if (!isGamificationProfileMissing && activeClassUid.isNotBlank()) {
                 _isClassmatesLoading.value = true
                 try {
-                    val cal = java.util.Calendar.getInstance()
-                    cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
-                    val startOfMonthStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
-                    cal.set(java.util.Calendar.DAY_OF_MONTH, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
-                    val endOfMonthStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
+                    val monthToday = LocalDate.now()
+                    val startOfMonthStr = monthToday.withDayOfMonth(1).format(REPO_ISO_DATE_FORMATTER)
+                    val endOfMonthStr = monthToday.withDayOfMonth(monthToday.lengthOfMonth()).format(REPO_ISO_DATE_FORMATTER)
 
                     val ratingResp = runCatching {
                         MeshNetworkClient.gamificationApi.getPersonsRating(
@@ -4259,7 +4467,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
             }
-            } catch (_: Exception) {}
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("MeshRepository", "fetchRewards failed", e)
+            }
         } else {
             _isClassmatesLoading.value = false
         }
@@ -4374,7 +4586,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                 // Меню столовой на сегодня (комплексы + буфет)
                 refreshMealsMenu()
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepository", "fetchMeals failed", e)
+        }
 
         try {
             // 7. Рейтинг успеваемости (GET /api/ej/rating/v1/rank/class — Москва и региональные ФГИС)
@@ -4543,7 +4759,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepository", "fetchRating failed", e)
+        }
             }
 
             val attendanceJob = launch {
@@ -4582,7 +4802,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                     updateMergedAttendance(attDto = rawAttendanceDto)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepository", "fetchAttendance failed", e)
+        }
 
         // 9. ЕМИАС (Медицинские рекомендации и справки: GET /api/ej/core/family/v1/emias_medical_recommendations)
         try {
@@ -4613,9 +4837,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                     for (i in 1 until sickDates.size) {
                         val curr = sickDates[i]
                         val diffDays = try {
-                            val d1 = sdf.parse(prev)
-                            val d2 = sdf.parse(curr)
-                            if (d1 != null && d2 != null) (d2.time - d1.time) / (1000 * 60 * 60 * 24) else 10L
+                            val d1 = LocalDate.parse(prev, REPO_ISO_DATE_FORMATTER)
+                            val d2 = LocalDate.parse(curr, REPO_ISO_DATE_FORMATTER)
+                            ChronoUnit.DAYS.between(d1, d2)
                         } catch (_: Exception) { 10L }
 
                         if (diffDays <= 3) {
@@ -4633,9 +4857,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                     val linkedExempt = exemptDates.filter { ed -> ed >= startD }
                     val exemptEnd = linkedExempt.maxOrNull()
                     val isRecentOrActive = try {
-                        val endParsed = sdf.parse(endD)
-                        val nowParsed = sdf.parse(todayStr)
-                        if (endParsed != null && nowParsed != null) endParsed.time >= nowParsed.time else false
+                        val endParsed = LocalDate.parse(endD, REPO_ISO_DATE_FORMATTER)
+                        val nowParsed = LocalDate.parse(todayStr, REPO_ISO_DATE_FORMATTER)
+                        !endParsed.isBefore(nowParsed)
                     } catch (_: Exception) { false }
 
                     val peExemptionText = if (exemptEnd != null) "до $exemptEnd" else "Не требуется"
@@ -4657,23 +4881,25 @@ class MeshRepository(val sessionManager: SessionManager) {
                     updateMergedAttendance(emias = currentYearRecords)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepository", "fetchEmias failed", e)
+        }
 
         // 10. Проходы и турникеты (GET /api/pass/entrances/v1/visit_durations)
         // Note: Server enforces max 7 days per request
         try {
             if (activeGuid.isNotBlank()) {
                 val allVisits = mutableListOf<SchoolVisitRecord>()
-                val visitCal = java.util.Calendar.getInstance()
+                val visitToday = LocalDate.now()
 
                 for (chunk in 0 until 4) {
-                    val toCal = visitCal.clone() as java.util.Calendar
-                    toCal.add(java.util.Calendar.DAY_OF_YEAR, -chunk * 7)
-                    val fromCal = toCal.clone() as java.util.Calendar
-                    fromCal.add(java.util.Calendar.DAY_OF_YEAR, -6)
+                    val toDate = visitToday.minusDays(chunk * 7L)
+                    val fromDate = toDate.minusDays(6L)
 
-                    val chunkToStr = sdf.format(toCal.time)
-                    val chunkFromStr = sdf.format(fromCal.time)
+                    val chunkToStr = toDate.format(REPO_ISO_DATE_FORMATTER)
+                    val chunkFromStr = fromDate.format(REPO_ISO_DATE_FORMATTER)
 
                     try {
                         val visitResp = MeshNetworkClient.entrancesApi.getVisitDurations(
@@ -4700,10 +4926,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                         todayStr -> "Сегодня"
                                         yesterdayStr -> "Вчера"
                                         else -> try {
-                                            val d = sdf.parse(dateStr)
-                                            if (d != null) {
-                                                SimpleDateFormat("d MMMM", Locale("ru")).format(d)
-                                            } else dateStr
+                                            LocalDate.parse(dateStr, REPO_ISO_DATE_FORMATTER).format(REPO_RU_DAY_MONTH_FORMATTER)
                                         } catch (_: Exception) { dateStr }
                                     }
 
@@ -4720,14 +4943,22 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 }
                             }
                         }
-                    } catch (_: Exception) {}
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("MeshRepository", "fetchVisitChunk failed", e)
+                    }
                 }
 
                 if (allVisits.isNotEmpty()) {
                     updateMergedAttendance(visits = allVisits)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepository", "fetchVisits failed", e)
+        }
             }
 
             val avatarJob = launch {
@@ -4755,7 +4986,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MeshRepository", "fetchAvatar failed", e)
+        }
             }
 
             joinAll(scheduleHomeworkJob, marksJob, periodsJob)
@@ -4832,12 +5067,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         if (tomorrowStr.isNotBlank() && apiDate.startsWith(tomorrowStr)) return "Завтра"
         return try {
             val cleanDate = if (apiDate.length >= 10) apiDate.substring(0, 10) else apiDate
-            val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(cleanDate)
-            if (parsed != null) {
-                SimpleDateFormat("d MMMM", Locale("ru")).format(parsed)
-            } else {
-                apiDate
-            }
+            LocalDate.parse(cleanDate, REPO_ISO_DATE_FORMATTER).format(REPO_RU_DAY_MONTH_FORMATTER)
         } catch (_: Exception) {
             apiDate
         }
@@ -4883,7 +5113,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }.getOrNull() ?: java.time.LocalDate.now()
                 val intervalId = ru.mesh.expressive.data.remote.GosuslugiIntervalHelper.intervalIdForDate(parsedDate)
                 val nowIso = java.time.OffsetDateTime.now().toString()
-                CoroutineScope(Dispatchers.IO).launch {
+                repoScope.launch {
                     runCatching {
                         executeGosuslugiWithRefresh {
                             gosuslugiApi.completeHomework(
@@ -4934,7 +5164,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 sessionManager.cachedHomeworkList = reverted
             }
 
-            CoroutineScope(Dispatchers.IO).launch {
+            repoScope.launch {
                 val desiredDone = hwItem.isDone
                 try {
                     suspend fun sendMark(entryId: Long, eduType: String) = if (desiredDone) {
@@ -4963,11 +5193,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 to = toDate
                             )
                         }.getOrNull()
-                        val targetDescNorm = hwItem.description.trim().lowercase().replace(Regex("\\s+"), " ")
+                        val targetDescNorm = hwItem.description.trim().lowercase().replace(HW_WHITESPACE_REGEX, " ")
                         val matchedDto = freshResp?.body()?.payload.orEmpty().firstOrNull { dto ->
                             val sameLesson = hwItem.lessonId != null && dto.lessonId == hwItem.lessonId
                             val sameSubject = dto.subjectName.equals(hwItem.subject, ignoreCase = true)
-                            val dtoDescNorm = dto.description.orEmpty().trim().lowercase().replace(Regex("\\s+"), " ")
+                            val dtoDescNorm = dto.description.orEmpty().trim().lowercase().replace(HW_WHITESPACE_REGEX, " ")
                             val sameDesc = dtoDescNorm == targetDescNorm
                             (sameLesson && sameSubject) || (sameSubject && sameDesc)
                         }
@@ -4998,9 +5228,9 @@ class MeshRepository(val sessionManager: SessionManager) {
                         }.getOrNull() ?: return null
                         if (!resp.isSuccessful) return null
                         val hwEntries = resp.body()?.lessonHomeworks.orEmpty()
-                        val targetDescNorm = hwItem.description.trim().lowercase().replace(Regex("\\s+"), " ")
+                        val targetDescNorm = hwItem.description.trim().lowercase().replace(HW_WHITESPACE_REGEX, " ")
                         val matchedHw = hwEntries.firstOrNull { entry ->
-                            val entryNorm = entry.homework.orEmpty().trim().lowercase().replace(Regex("\\s+"), " ")
+                            val entryNorm = entry.homework.orEmpty().trim().lowercase().replace(HW_WHITESPACE_REGEX, " ")
                             entryNorm.isNotEmpty() && entryNorm == targetDescNorm
                         } ?: hwEntries.firstOrNull()
                         return matchedHw?.homeworkEntryStudentId?.takeIf { it > 0L }
@@ -5057,6 +5287,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         // Откатываем оптимистичное переключение, чтобы UI соответствовал серверу
                         revertOptimisticToggle(desiredDone)
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log("HOMEWORK", "markHomework error: ${e.message}")
                     revertOptimisticToggle(desiredDone)
@@ -5082,7 +5314,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
         val effectiveClassUnitId = if (_studentProfile.value.classUnitId > 0) _studentProfile.value.classUnitId else sessionManager.classUnitId
         val requestDate = targetDate?.takeIf { it.isNotBlank() }
-            ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            ?: LocalDate.now().format(REPO_ISO_DATE_FORMATTER)
         val dynamicProfileId = sessionManager.profileId.toLongOrNull() ?: 0L
 
         try {
@@ -5259,6 +5491,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
 
         val cached = if (subjectId != null) _cachedSubjectRanksMap[subjectId] else null
@@ -5300,6 +5534,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     personId = effectiveGuid
                 )
                 if (resp.isSuccessful) resp.body() else null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 null
             }
@@ -5335,7 +5571,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
         val effectiveClassUnitId = if (_studentProfile.value.classUnitId > 0) _studentProfile.value.classUnitId else sessionManager.classUnitId
         val lessonDate = lesson.date.ifBlank {
-            lesson.markCreatedAt?.take(10) ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            lesson.markCreatedAt?.take(10) ?: LocalDate.now().format(REPO_ISO_DATE_FORMATTER)
         }
         val cacheKey = "${lessonDate}_${lesson.subjectId}_${lesson.subject}_${lesson.id}"
         val dynamicProfileId = sessionManager.profileId.toLongOrNull() ?: 0L
@@ -5442,6 +5678,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 _cachedLessonRanksMap[cacheKey] = rankedItems
                 return@withContext rankedItems
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
 
         emptyList()
@@ -5580,6 +5818,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 }
                             }
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (_: Exception) {}
                 }
 
@@ -5608,7 +5848,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                     val actionId = detailed?.actionId ?: mat.actionId
                     val title = (detailed?.title?.takeIf { it.isNotBlank() } ?: mat.title).orEmpty().lowercase()
 
-                    val hasFileExtension = Regex("\\.(pdf|doc|docx|odt|xls|xlsx|ppt|pptx|png|jpg|jpeg|zip|rar|7z|txt)$", RegexOption.IGNORE_CASE)
+                    val hasFileExtension = FILE_EXTENSION_REGEX
                         .containsMatchIn(detailed?.title ?: mat.title.orEmpty())
                     val hasFileLink = mat.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true ||
                         detailed?.urls?.any { it.type == "file_link" || it.url?.contains("/attachments/files/") == true } == true
@@ -5704,7 +5944,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             val lrsStatus = mat.uuid?.let { lrsResultsMap[it] }
 
                             if (!materialUuid.isNullOrBlank() && resolvedEntryIdForMat != null && resolvedEntryIdForMat > 0L) {
-                                Regex("""/challenge/([0-9]+)""")
+                                CHALLENGE_ID_REGEX
                                     .find(java.net.URLDecoder.decode(finalUrl.orEmpty(), "UTF-8"))
                                     ?.groupValues?.getOrNull(1)
                                     ?.let { cid -> challengeToMaterialEntryCache[cid] = materialUuid to resolvedEntryIdForMat }
@@ -5826,6 +6066,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     studentWork = mappedStudentWork
                 )
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
         null
     }
@@ -6496,6 +6738,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 _upcomingVacation.value = vacs.find { it.isCurrent || it.isUpcoming }
             }
 
+            lastRefreshHadOfflineFailure = false
             _isOffline.value = false
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -6512,7 +6755,9 @@ class MeshRepository(val sessionManager: SessionManager) {
             } else {
                 "Ошибка загрузки ЕПГУ: ${t.message ?: t.javaClass.simpleName}"
             }
-            _isOffline.value = shouldMarkOffline(t)
+            val offline = shouldMarkOffline(t)
+            lastRefreshHadOfflineFailure = offline
+            _isOffline.value = offline
         }
     }
 
@@ -6620,7 +6865,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
             val body = if (rawBody.isNotBlank()) {
                 runCatching {
-                    com.google.gson.Gson().fromJson(
+                    sharedGson.fromJson(
                         rawBody,
                         ru.mesh.expressive.data.remote.EpguWelcomeResponse::class.java
                     )
@@ -6750,18 +6995,14 @@ class MeshRepository(val sessionManager: SessionManager) {
 
                 val updated = _weekSchedule.value.toMutableMap()
                 try {
-                    val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                    val curD = sdfDate.parse(beginDate)
-                    val endD = sdfDate.parse(endDate)
-                    if (curD != null && endD != null) {
-                        val walkCal = java.util.Calendar.getInstance().apply { time = curD }
-                        while (!walkCal.time.after(endD)) {
-                            val dStr = sdfDate.format(walkCal.time)
-                            if (!eventMap.containsKey(dStr) && !updated.containsKey(dStr)) {
-                                updated[dStr] = emptyList()
-                            }
-                            walkCal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+                    var curD = LocalDate.parse(beginDate, REPO_ISO_DATE_FORMATTER)
+                    val endD = LocalDate.parse(endDate, REPO_ISO_DATE_FORMATTER)
+                    while (!curD.isAfter(endD)) {
+                        val dStr = curD.format(REPO_ISO_DATE_FORMATTER)
+                        if (!eventMap.containsKey(dStr) && !updated.containsKey(dStr)) {
+                            updated[dStr] = emptyList()
                         }
+                        curD = curD.plusDays(1)
                     }
                 } catch (_: Exception) {}
 
@@ -6823,6 +7064,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                     return@withContext true
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {}
         false
     }
@@ -6933,6 +7176,8 @@ class MeshRepository(val sessionManager: SessionManager) {
             _weekSchedule.value = updated
             sessionManager.cachedWeekSchedule = updated
             return@withContext true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
@@ -6975,6 +7220,21 @@ class MeshRepository(val sessionManager: SessionManager) {
     }
 
     fun logout() {
+        synchronized(inFlightSyncRefreshLock) {
+            syncRefreshEpoch++
+            val pending = inFlightSyncRefreshes.values.toList()
+            inFlightSyncRefreshes.clear()
+            pending.forEach {
+                it.complete(
+                    MeshNetworkClient.TokenRefreshOutcome(
+                        newToken = null,
+                        shouldNotifyUnauthorized = false
+                    )
+                )
+            }
+        }
+        repoScope.coroutineContext.cancelChildren()
+        _isOffline.value = false
         _childrenList.value = emptyList()
         _isParentAccount.value = false
         ru.mesh.expressive.data.remote.GosuslugiApiClient.clearCookies()
@@ -6983,7 +7243,13 @@ class MeshRepository(val sessionManager: SessionManager) {
         _epguRegions.value = emptyList()
         _epguSyncError.value = null
         _workbookState.value = WorkbookUiState()
+        launchUrlCache.clear()
+        materialToHomeworkEntryCache.clear()
+        entryStudentToHomeworkEntryCache.clear()
+        challengeToMaterialEntryCache.clear()
+        _cachedSubjectRanksMap.clear()
         _cachedLessonRanksMap.clear()
+        personDataNameCache.clear()
         loadDemoData()
     }
 
@@ -6992,10 +7258,9 @@ class MeshRepository(val sessionManager: SessionManager) {
         visits: List<SchoolVisitRecord> = _attendance.value.visits,
         emias: List<EmiasRecord> = _attendance.value.emiasCertificates
     ) {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val todayStr = sdf.format(Date())
-        val yesterdayCal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
-        val yesterdayStr = sdf.format(yesterdayCal.time)
+        val todayLocal = LocalDate.now()
+        val todayStr = todayLocal.format(REPO_ISO_DATE_FORMATTER)
+        val yesterdayStr = todayLocal.minusDays(1).format(REPO_ISO_DATE_FORMATTER)
 
         val visitsByDate = groupVisitsByDate(visits)
 
@@ -7250,25 +7515,20 @@ class MeshRepository(val sessionManager: SessionManager) {
 
     private fun formatShortAbsenceDate(isoDate: String): String {
         return try {
-            val d = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(isoDate)
-            if (d != null) {
-                SimpleDateFormat("d MMM", Locale("ru")).format(d).trimEnd('.')
-            } else isoDate
+            LocalDate.parse(isoDate, REPO_ISO_DATE_FORMATTER).format(REPO_RU_SHORT_DATE_FORMATTER).trimEnd('.')
         } catch (_: Exception) { isoDate }
     }
 
     private fun formatTimelineDay(isoDate: String, isToday: Boolean, isYesterday: Boolean): Pair<String, String> {
         return try {
-            val d = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(isoDate)
-            if (d != null) {
-                val dateFmt = SimpleDateFormat("d MMMM", Locale("ru")).format(d)
-                val dow = when {
-                    isToday -> "сегодня"
-                    isYesterday -> "вчера"
-                    else -> SimpleDateFormat("EEEE", Locale("ru")).format(d).lowercase()
-                }
-                dateFmt to dow
-            } else isoDate to ""
+            val d = LocalDate.parse(isoDate, REPO_ISO_DATE_FORMATTER)
+            val dateFmt = d.format(REPO_RU_DAY_MONTH_FORMATTER)
+            val dow = when {
+                isToday -> "сегодня"
+                isYesterday -> "вчера"
+                else -> d.format(REPO_RU_WEEKDAY_FORMATTER).lowercase()
+            }
+            dateFmt to dow
         } catch (_: Exception) { isoDate to "" }
     }
 
@@ -7356,7 +7616,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             val studentId = sessionManager.studentId
             val profileId = sessionManager.profileId
             val client = MeshNetworkClient.okHttpClient
-            val gson = com.google.gson.Gson()
+            val gson = sharedGson
 
             var workId = lessonWorkIdCache[lessonScheduleItemId]
             if (workId == null) {
@@ -7436,6 +7696,8 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             Result.success(fileName)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -7467,6 +7729,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                         sessionManager.hasServerRoundingLimits = true
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {}
         }
         getCachedRoundingLimits()

@@ -40,7 +40,6 @@ import ru.mesh.expressive.data.model.SubjectSummary
 import ru.mesh.expressive.data.model.PrivacyMaskCategory
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
 import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.privacyCategoryBlur

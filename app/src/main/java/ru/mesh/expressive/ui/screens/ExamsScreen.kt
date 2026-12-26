@@ -51,7 +51,8 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.DownloadResult
 import ru.mesh.expressive.util.MeshFileDownloader
-import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private enum class ExamsSubTab(val title: String) {
@@ -957,7 +958,7 @@ private fun ExamsPrepTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(levels) { lvl ->
+                items(levels, key = { it }) { lvl ->
                     val isSelected = selectedLevel == lvl
                     M3ExpressiveToggleChip(
                         selected = isSelected,
@@ -1132,7 +1133,7 @@ private fun PrepExamBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            itemsIndexed(effectiveTasks) { idx, task ->
+                            itemsIndexed(effectiveTasks, key = { idx, task -> "${task.effectiveId}_${idx}" }) { idx, task ->
                                 val segShape = expressiveSheetSegmentShape(idx, effectiveTasks.size)
                                 Surface(
                                     onClick = { onSelectTask(task) },
@@ -1210,7 +1211,7 @@ private fun PrepExamBottomSheet(
                             }
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(allMaterials) { (kind, mat) ->
+                                itemsIndexed(allMaterials, key = { idx, (kind, mat) -> "${kind}_${mat.effectiveId}_${idx}" }) { _, (kind, mat) ->
                                     val matShape = RoundedCornerShape(14.dp)
                                     Surface(
                                         onClick = {
@@ -1547,11 +1548,12 @@ private fun resolveExamColor(exam: GovExamItem, isDark: Boolean): Color {
     }
 }
 
+private val EXAM_DATE_DISPLAY_FORMATTER = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.getDefault())
+
 private fun formatExamDate(raw: String): String {
     return try {
         val clean = raw.substringBefore("T")
-        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(clean)
-        if (parsed != null) SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(parsed) else clean
+        LocalDate.parse(clean, DateTimeFormatter.ISO_LOCAL_DATE).format(EXAM_DATE_DISPLAY_FORMATTER)
     } catch (_: Exception) {
         raw
     }

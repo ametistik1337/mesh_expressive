@@ -459,7 +459,7 @@ private fun SchedulePreviewGroup(snapshot: WidgetSnapshot, scheme: ColorScheme, 
 
 @Composable
 private fun MarksAndHomeworkPreviewGroup(snapshot: WidgetSnapshot, scheme: ColorScheme, isDark: Boolean) {
-    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, isDark)
+    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, isDark, snapshot.fiveColorThreshold)
     val gpaStr = String.format(Locale.US, "%.2f", snapshot.gpa)
 
     PreviewSectionLabel("2. Оценки и GPA (S / M / L / XL)")
@@ -533,7 +533,7 @@ private fun MarksAndHomeworkPreviewGroup(snapshot: WidgetSnapshot, scheme: Color
             Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 lSubj.forEachIndexed { idx, subj ->
                     val avg = subj.averageMark
-                    val (sBg, sFg) = WidgetThemeResolver.gpaColors(avg, isDark)
+                    val (sBg, sFg) = WidgetThemeResolver.gpaColors(avg, isDark, snapshot.fiveColorThreshold)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -564,7 +564,7 @@ private fun MarksAndHomeworkPreviewGroup(snapshot: WidgetSnapshot, scheme: Color
             Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 xlSubjects.forEachIndexed { idx, subj ->
                     val avg = subj.averageMark
-                    val (sBg, sFg) = WidgetThemeResolver.gpaColors(avg, isDark)
+                    val (sBg, sFg) = WidgetThemeResolver.gpaColors(avg, isDark, snapshot.fiveColorThreshold)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

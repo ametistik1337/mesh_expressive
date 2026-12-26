@@ -1621,6 +1621,12 @@ object MeshNetworkClient {
                 "MESH_HTTP",
                 "${activeRequest.method} $path -> ${response.code} $snippet"
             )
+            if (response.code == 401 || response.code == 403) {
+                android.util.Log.w(
+                    "MeshHttpDiag",
+                    "${activeRequest.method} $path -> ${response.code} sub=${activeRequest.header("X-Mes-Subsystem") ?: activeRequest.header("x-mes-subsystem")} role=${activeRequest.header("X-Mes-RoleId") ?: activeRequest.header("x-mes-roleid")} pid=${activeRequest.header("Profile-Id") ?: activeRequest.header("profile-id")} hasAuth=${activeRequest.header("Authorization") != null} hasAT=${activeRequest.header("Auth-Token") != null} body=$snippet"
+                )
+            }
         }
 
         val now = System.currentTimeMillis()
@@ -1694,50 +1700,35 @@ object MeshNetworkClient {
         .setLenient()
         .create()
 
-    val familyWebApi: MeshFamilyWebApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_FAMILY_WEB)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshFamilyWebApi::class.java)
+    private val gsonConverterFactory: GsonConverterFactory by lazy {
+        GsonConverterFactory.create(gson)
     }
 
-    val familyMobileApi: MeshFamilyMobileApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_FAMILY_MOBILE)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshFamilyMobileApi::class.java)
-    }
+    private fun <T> buildApi(
+        baseUrl: String,
+        serviceClass: Class<T>,
+        client: OkHttpClient = okHttpClient
+    ): T = Retrofit.Builder()
+        .baseUrl(baseUrl)
+        .client(client)
+        .addConverterFactory(gsonConverterFactory)
+        .build()
+        .create(serviceClass)
 
-    val profileInfoApi: MeshProfileInfoApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshProfileInfoApi::class.java)
-    }
+    private inline fun <reified T> createApi(
+        baseUrl: String,
+        client: OkHttpClient = okHttpClient
+    ): T = buildApi(baseUrl, T::class.java, client)
 
-    val eventCalendarApi: MeshEventCalendarApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_EVENT_CALENDAR)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshEventCalendarApi::class.java)
-    }
+    val familyWebApi: MeshFamilyWebApi by lazy { createApi(BASE_FAMILY_WEB) }
 
-    val gamificationApi: MeshGamificationApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_GAMIFICATION)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshGamificationApi::class.java)
-    }
+    val familyMobileApi: MeshFamilyMobileApi by lazy { createApi(BASE_FAMILY_MOBILE) }
+
+    val profileInfoApi: MeshProfileInfoApi by lazy { createApi("https://school.mos.ru/") }
+
+    val eventCalendarApi: MeshEventCalendarApi by lazy { createApi(BASE_EVENT_CALENDAR) }
+
+    val gamificationApi: MeshGamificationApi by lazy { createApi(BASE_GAMIFICATION) }
 
     val noRedirectOkHttpClient: OkHttpClient by lazy {
         okHttpClient.newBuilder()
@@ -1747,129 +1738,35 @@ object MeshNetworkClient {
     }
 
     val partnerLaunchApi: MeshPartnerLaunchApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(noRedirectOkHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshPartnerLaunchApi::class.java)
+        createApi("https://school.mos.ru/", client = noRedirectOkHttpClient)
     }
 
-    val ratingApi: MeshRatingApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_RATING)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshRatingApi::class.java)
-    }
+    val ratingApi: MeshRatingApi by lazy { createApi(BASE_RATING) }
 
-    val mealsApi: MeshMealsApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_MEALS)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshMealsApi::class.java)
-    }
+    val mealsApi: MeshMealsApi by lazy { createApi(BASE_MEALS) }
 
-    val emiasApi: MeshEmiasApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshEmiasApi::class.java)
-    }
+    val emiasApi: MeshEmiasApi by lazy { createApi("https://school.mos.ru/") }
 
-    val entrancesApi: MeshEntrancesApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshEntrancesApi::class.java)
-    }
+    val entrancesApi: MeshEntrancesApi by lazy { createApi("https://school.mos.ru/") }
 
-    val avatarApi: MeshAvatarApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshAvatarApi::class.java)
-    }
+    val avatarApi: MeshAvatarApi by lazy { createApi("https://school.mos.ru/") }
 
-    val materialsApi: MeshMaterialsApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshMaterialsApi::class.java)
-    }
+    val materialsApi: MeshMaterialsApi by lazy { createApi("https://school.mos.ru/") }
 
-    val portfolioApi: MeshPortfolioApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshPortfolioApi::class.java)
-    }
+    val portfolioApi: MeshPortfolioApi by lazy { createApi("https://school.mos.ru/") }
 
-    val examsApi: MeshExamsApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshExamsApi::class.java)
-    }
+    val examsApi: MeshExamsApi by lazy { createApi("https://school.mos.ru/") }
 
-    val uchebnikExamsApi: MeshUchebnikExamsApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://uchebnik.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshUchebnikExamsApi::class.java)
-    }
+    val uchebnikExamsApi: MeshUchebnikExamsApi by lazy { createApi("https://uchebnik.mos.ru/") }
 
-    val softSkillsApi: MeshSoftSkillsApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_SOFT_SKILLS)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshSoftSkillsApi::class.java)
-    }
+    val softSkillsApi: MeshSoftSkillsApi by lazy { createApi(BASE_SOFT_SKILLS) }
 
-    val circlesApi: MeshCirclesApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_CIRCLES)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshCirclesApi::class.java)
-    }
+    val circlesApi: MeshCirclesApi by lazy { createApi(BASE_CIRCLES) }
 
-    val additionalEducationApi: MeshAdditionalEducationApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BASE_ADDITIONAL_EDUCATION)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(MeshAdditionalEducationApi::class.java)
-    }
+    val additionalEducationApi: MeshAdditionalEducationApi by lazy { createApi(BASE_ADDITIONAL_EDUCATION) }
 
     fun <T> createSchoolService(serviceClass: Class<T>): T =
-        Retrofit.Builder()
-            .baseUrl("https://school.mos.ru/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(serviceClass)
+        buildApi("https://school.mos.ru/", serviceClass)
 }
 
 interface MeshPortfolioApi {
@@ -1939,7 +1836,7 @@ interface MeshExamsApi {
 }
 
 interface MeshUchebnikExamsApi {
-    @GET("api/nsicache/v1/egeoge")
+    @GET("egeoge/examList.json")
     suspend fun getEgeOgeList(
         @Header("Authorization") token: String,
         @Header("x-mes-subsystem") subsystem: String = "familymp"

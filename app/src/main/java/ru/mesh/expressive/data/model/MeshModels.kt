@@ -2,6 +2,42 @@ package ru.mesh.expressive.data.model
 
 import com.google.gson.annotations.SerializedName
 import ru.mesh.expressive.data.remote.RewardsPaginationDTO
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val ISO_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+private val RU_LONG_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru"))
+
+internal fun computeIsPointExpired(
+    isPoint: Boolean,
+    pointDate: String?,
+    rawValue: String?,
+    date: String?
+): Boolean {
+    val hasPoint = isPoint || !pointDate.isNullOrBlank() || rawValue?.endsWith(".") == true || rawValue == "."
+    if (!hasPoint) return false
+    val today = LocalDate.now()
+    val pDate = pointDate?.substringBefore("T")?.trim()
+    if (!pDate.isNullOrBlank()) {
+        val parsed = try {
+            LocalDate.parse(pDate, ISO_DATE_FORMATTER)
+        } catch (_: Exception) {
+            return pDate < today.format(ISO_DATE_FORMATTER)
+        }
+        return parsed.isBefore(today)
+    }
+    val mDate = date?.substringBefore("T")?.trim()
+    if (!mDate.isNullOrBlank()) {
+        val parsed = try {
+            LocalDate.parse(mDate, ISO_DATE_FORMATTER)
+        } catch (_: Exception) {
+            return false
+        }
+        return parsed.plusDays(14).isBefore(today)
+    }
+    return false
+}
 
 /**
  * Профиль учащегося
@@ -107,30 +143,12 @@ data class LessonScheduleItem(
         get() = (mergedLessons?.size ?: 0) > 1
 
     val isPointExpired: Boolean
-        get() {
-            val hasPoint = isPoint || !pointDate.isNullOrBlank() || rawMark?.endsWith(".") == true || rawMark == "."
-            if (!hasPoint) return false
-            val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
-            val pDate = pointDate?.substringBefore("T")?.trim()
-            if (!pDate.isNullOrBlank()) {
-                return pDate < todayStr
-            }
-            val mDate = date.substringBefore("T").trim()
-            if (mDate.isNotBlank()) {
-                try {
-                    val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-                    val d = sdf.parse(mDate)
-                    if (d != null) {
-                        val cal = java.util.Calendar.getInstance()
-                        cal.time = d
-                        cal.add(java.util.Calendar.DAY_OF_YEAR, 14)
-                        val expDateStr = sdf.format(cal.time)
-                        return expDateStr < todayStr
-                    }
-                } catch (_: Exception) {}
-            }
-            return false
-        }
+        get() = computeIsPointExpired(
+            isPoint = isPoint,
+            pointDate = pointDate,
+            rawValue = rawMark,
+            date = date
+        )
 }
 
 data class LessonMaterialItem(
@@ -344,30 +362,12 @@ data class DetailedMarkResponseDTO(
         get() = !history.isNullOrEmpty()
 
     val isPointExpired: Boolean
-        get() {
-            val hasPoint = isPoint == true || !pointDate.isNullOrBlank() || value?.endsWith(".") == true || value == "."
-            if (!hasPoint) return false
-            val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
-            val pDate = pointDate?.substringBefore("T")?.trim()
-            if (!pDate.isNullOrBlank()) {
-                return pDate < todayStr
-            }
-            val mDate = date?.substringBefore("T")?.trim()
-            if (!mDate.isNullOrBlank()) {
-                try {
-                    val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-                    val d = sdf.parse(mDate)
-                    if (d != null) {
-                        val cal = java.util.Calendar.getInstance()
-                        cal.time = d
-                        cal.add(java.util.Calendar.DAY_OF_YEAR, 14)
-                        val expDateStr = sdf.format(cal.time)
-                        return expDateStr < todayStr
-                    }
-                } catch (_: Exception) {}
-            }
-            return false
-        }
+        get() = computeIsPointExpired(
+            isPoint = isPoint == true,
+            pointDate = pointDate,
+            rawValue = value,
+            date = date
+        )
 }
 
 data class MarkHistoryItemDTO(
@@ -659,30 +659,12 @@ data class MarkItem(
     val hasCorrection: Boolean = false
 ) {
     val isPointExpired: Boolean
-        get() {
-            val hasPoint = isPoint || !pointDate.isNullOrBlank() || rawValue.endsWith(".") || rawValue == "."
-            if (!hasPoint) return false
-            val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
-            val pDate = pointDate?.substringBefore("T")?.trim()
-            if (!pDate.isNullOrBlank()) {
-                return pDate < todayStr
-            }
-            val mDate = date.substringBefore("T").trim()
-            if (mDate.isNotBlank()) {
-                try {
-                    val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-                    val d = sdf.parse(mDate)
-                    if (d != null) {
-                        val cal = java.util.Calendar.getInstance()
-                        cal.time = d
-                        cal.add(java.util.Calendar.DAY_OF_YEAR, 14)
-                        val expDateStr = sdf.format(cal.time)
-                        return expDateStr < todayStr
-                    }
-                } catch (_: Exception) {}
-            }
-            return false
-        }
+        get() = computeIsPointExpired(
+            isPoint = isPoint,
+            pointDate = pointDate,
+            rawValue = rawValue,
+            date = date
+        )
 
     val effectiveValue: Int
         get() {
@@ -710,18 +692,7 @@ data class SubjectSummary(
     val targetMark: Double = 4.60,
     val teacher: String = "Учитель предмета"
 ) {
-    fun getEffectiveAverage(showWeighted: Boolean): Double {
-        val validMarks = marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-        if (validMarks.isEmpty()) return averageMark
-        return if (showWeighted) {
-            val totalWeight = validMarks.sumOf { it.weight }
-            if (totalWeight > 0.0) {
-                validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight
-            } else averageMark
-        } else {
-            validMarks.map { it.effectiveValue }.average()
-        }
-    }
+    fun getEffectiveAverage(@Suppress("UNUSED_PARAMETER") showWeighted: Boolean): Double = averageMark
 }
 
 /**
@@ -1297,11 +1268,7 @@ object MarkDateFormatter {
             val minutes = timeSubparts.getOrNull(1) ?: "00"
             val seconds = timeSubparts.getOrNull(2) ?: "00"
 
-            val dateParser = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-            val parsedDate = dateParser.parse(datePart)
-            val dateFormatted = if (parsedDate != null) {
-                java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale("ru")).format(parsedDate)
-            } else datePart
+            val dateFormatted = LocalDate.parse(datePart, ISO_DATE_FORMATTER).format(RU_LONG_DATE_FORMATTER)
 
             if (seconds == "00") {
                 "$dateFormatted, $hours:$minutes"

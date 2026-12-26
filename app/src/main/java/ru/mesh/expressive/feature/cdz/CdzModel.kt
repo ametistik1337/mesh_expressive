@@ -431,6 +431,20 @@ fun parseOptions(answer: JSONObject): List<CdzOption> {
     return result
 }
 
+private val MATH_FRAC_REGEX = Regex("""\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}""")
+private val MATH_SQRT_REGEX = Regex("""\\sqrt\s*\{([^{}]*)\}""")
+private val MATH_WRAPPER_REGEX = Regex(
+    """\\(?:text|textrm|textbf|textit|mathrm|mathbf|mathit|mathsf|mathcal|operatorname|ce|pu|overline|underline|vec|hat|bar|widetilde)\s*\{([^{}]*)\}"""
+)
+private val MATH_WIDE_SPACE_REGEX = Regex("""\\(?:qquad|quad)\b""")
+private val MATH_NOOP_CMD_REGEX = Regex("""\\(?:limits|nolimits|displaystyle|textstyle|scriptstyle|scriptscriptstyle)\b""")
+private val MATH_LR_DOT_REGEX = Regex("""\\(?:left|right)\.""")
+private val MATH_SIZE_CMD_REGEX = Regex("""\\(?:left|right|big|Big|bigg|Bigg)\b""")
+private val MATH_THIN_SPACE_REGEX = Regex("""\\[,;!]""")
+private val MATH_COMMAND_REGEX = Regex("""\\([A-Za-z]+)""")
+private val MATH_COMMAND_AT_REGEX = Regex("""\\[A-Za-z]+""")
+private val MATH_WHITESPACE_REGEX = Regex("""\s+""")
+
 /**
  * `content/math` в API — простая LaTeX-подобная запись (`{Na_2S}`, `x^{2}`).
  * Показываем её человеческим текстом: убираем группирующие скобки, а `_`/`^`
@@ -440,31 +454,36 @@ fun parseMathContent(raw: String?, asciiScripts: Boolean = false): String {
     var text = raw?.trim().orEmpty()
     if (text.isBlank()) return ""
 
-    val fraction = Regex("""\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}""")
-    repeat(3) {
-        text = fraction.replace(text) { match ->
-            "${match.groupValues[1]}/${match.groupValues[2]}"
+    if (text.contains('\\')) {
+        repeat(3) {
+            text = MATH_FRAC_REGEX.replace(text) { match ->
+                "${match.groupValues[1]}/${match.groupValues[2]}"
+            }
+        }
+        text = MATH_SQRT_REGEX.replace(text) { "√(${it.groupValues[1]})" }
+        repeat(3) { text = MATH_WRAPPER_REGEX.replace(text) { it.groupValues[1] } }
+
+        text = text
+            .replace(MATH_WIDE_SPACE_REGEX, " ")
+            .replace(MATH_NOOP_CMD_REGEX, "")
+            .replace(MATH_LR_DOT_REGEX, "")
+            .replace(MATH_SIZE_CMD_REGEX, "")
+            .replace(MATH_THIN_SPACE_REGEX, " ")
+            .replace("\\ ", " ")
+        if (text.contains('\\')) {
+            for ((command, symbol) in mathSymbols) {
+                text = text.replace(command, symbol)
+                if (!text.contains('\\')) break
+            }
+        }
+        if (text.contains('\\')) {
+            text = MATH_COMMAND_REGEX.replace(text) { match ->
+                mathSymbols["\\${match.groupValues[1]}"] ?: match.groupValues[1]
+            }
         }
     }
-    text = Regex("""\\sqrt\s*\{([^{}]*)\}""").replace(text) { "√(${it.groupValues[1]})" }
-    val wrapper = Regex(
-        """\\(?:text|textrm|textbf|textit|mathrm|mathbf|mathit|mathsf|mathcal|operatorname|ce|pu|overline|underline|vec|hat|bar|widetilde)\s*\{([^{}]*)\}"""
-    )
-    repeat(3) { text = wrapper.replace(text) { it.groupValues[1] } }
 
-    text = text
-        .replace(Regex("""\\(?:qquad|quad)\b"""), " ")
-        .replace(Regex("""\\(?:limits|nolimits|displaystyle|textstyle|scriptstyle|scriptscriptstyle)\b"""), "")
-        .replace(Regex("""\\(?:left|right)\."""), "")
-        .replace(Regex("""\\(?:left|right|big|Big|bigg|Bigg)\b"""), "")
-        .replace(Regex("""\\[,;!]"""), " ")
-        .replace("\\ ", " ")
-    mathSymbols.forEach { (command, symbol) -> text = text.replace(command, symbol) }
-    text = Regex("""\\([A-Za-z]+)""").replace(text) { match ->
-        mathSymbols["\\${match.groupValues[1]}"] ?: match.groupValues[1]
-    }
-
-    val out = StringBuilder()
+    val out = StringBuilder(text.length)
     var index = 0
     while (index < text.length) {
         val char = text[index]
@@ -482,7 +501,7 @@ fun parseMathContent(raw: String?, asciiScripts: Boolean = false): String {
                 body = parsed.first
                 end = parsed.second
             } else if (next == '\\') {
-                val command = Regex("""^\\[A-Za-z]+""").find(text.substring(index + 1))
+                val command = MATH_COMMAND_AT_REGEX.matchAt(text, index + 1)
                 body = command?.value.orEmpty()
                 end = if (command == null) index + 2 else index + 1 + command.value.length
             } else {
@@ -506,7 +525,7 @@ fun parseMathContent(raw: String?, asciiScripts: Boolean = false): String {
             index++
         }
     }
-    return out.toString().replace(Regex("""\s+"""), " ").trim()
+    return out.toString().replace(MATH_WHITESPACE_REGEX, " ").trim()
 }
 
 private fun readMathGroup(text: String, open: Int): Pair<String, Int> {

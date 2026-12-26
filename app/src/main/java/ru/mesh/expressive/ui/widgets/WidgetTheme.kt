@@ -9,6 +9,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceTheme
@@ -17,6 +19,7 @@ import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.ui.theme.ACCENT_CUSTOM_ID
 import ru.mesh.expressive.ui.theme.ACCENT_MONET_ID
 import ru.mesh.expressive.ui.theme.ACCENT_WALLPAPER_ID
+import ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM
 import ru.mesh.expressive.ui.theme.MdOnPrimaryContainerDark
 import ru.mesh.expressive.ui.theme.MdOnPrimaryContainerLight
 import ru.mesh.expressive.ui.theme.MdOnPrimaryDark
@@ -89,11 +92,20 @@ object WidgetTokens {
     val ChipRadius = 8.dp
 }
 
+data class WidgetFontPrefs(
+    val fontId: String = APP_FONT_SYSTEM,
+    val fontScale: Float = 1.0f,
+    val weightDelta: Int = 0
+)
+
+val LocalWidgetFontPrefs = compositionLocalOf<WidgetFontPrefs?> { null }
+
 data class WidgetPalette(
     val light: ColorScheme,
     val dark: ColorScheme,
     val isDarkActive: Boolean,
-    val containerAlpha: Float = 1f
+    val containerAlpha: Float = 1f,
+    val fontPrefs: WidgetFontPrefs = WidgetFontPrefs()
 ) {
     val active: ColorScheme get() = if (isDarkActive) dark else light
 }
@@ -176,7 +188,18 @@ object WidgetThemeResolver {
         }
 
         val alpha = (session.widgetAlphaPercent.coerceIn(50, 100)) / 100f
-        return WidgetPalette(light = lightBase, dark = darkFinal, isDarkActive = isDark, containerAlpha = alpha)
+        val fontPrefs = WidgetFontPrefs(
+            fontId = session.widgetFontId,
+            fontScale = session.widgetFontScale,
+            weightDelta = session.widgetFontWeightDelta
+        )
+        return WidgetPalette(
+            light = lightBase,
+            dark = darkFinal,
+            isDarkActive = isDark,
+            containerAlpha = alpha,
+            fontPrefs = fontPrefs
+        )
     }
 
     private fun resolveScheme(
@@ -226,11 +249,13 @@ fun MeshGlanceTheme(
     palette: WidgetPalette,
     content: @Composable () -> Unit
 ) {
-    GlanceTheme(
-        colors = ColorProviders(
-            light = palette.light,
-            dark = palette.dark
-        ),
-        content = content
-    )
+    CompositionLocalProvider(LocalWidgetFontPrefs provides palette.fontPrefs) {
+        GlanceTheme(
+            colors = ColorProviders(
+                light = palette.light,
+                dark = palette.dark
+            ),
+            content = content
+        )
+    }
 }

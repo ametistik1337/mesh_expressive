@@ -1,6 +1,7 @@
 package ru.mesh.expressive
 
 import android.os.Bundle
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -84,9 +85,19 @@ import ru.mesh.expressive.util.ProfileNameFormatter
 class MainActivity : ComponentActivity() {
     private var viewModelRef: MeshMainViewModel? = null
 
+    override fun onStart() {
+        super.onStart()
+        viewModelRef?.setAppInForeground(true)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModelRef?.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        viewModelRef?.setAppInForeground(false)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -2121,7 +2132,9 @@ fun MeshMainApp(
                     try {
                         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))
                         context.startActivity(intent)
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        Log.w("MainActivity", "Failed to open update URL in browser", e)
+                    }
                     viewModel.dismissUpdateDialog(skipThisVersion = false)
                 }
             )

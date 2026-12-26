@@ -45,7 +45,8 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.DownloadResult
 import ru.mesh.expressive.util.MeshFileDownloader
-import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private enum class PortfolioSubTab(val title: String) {
@@ -208,7 +209,7 @@ private fun PortfolioStudyCombinedTab(
             item {
                 StudySectionHeader(title = "Независимые диагностики", badge = "${diagnostics.size}")
             }
-            items(diagnostics) { diag ->
+            itemsIndexed(diagnostics, key = { idx, diag -> "${diag.id}_${diag.learningYear}_${diag.subject}_${idx}" }) { _, diag ->
                 DiagnosticRatingCard(diag = diag, isDark = isDark)
             }
         }
@@ -1270,14 +1271,12 @@ private fun formatScore(value: Double): String {
     else String.format(Locale.US, "%.1f", value)
 }
 
+private val ACHIEVEMENT_DATE_FORMATTER = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru"))
+
 private fun formatAchievementDate(isoDate: String): String {
     return try {
         val clean = isoDate.substringBefore("T")
-        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val date = parser.parse(clean)
-        if (date != null) {
-            SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(date)
-        } else clean
+        LocalDate.parse(clean, DateTimeFormatter.ISO_LOCAL_DATE).format(ACHIEVEMENT_DATE_FORMATTER)
     } catch (_: Exception) {
         isoDate
     }

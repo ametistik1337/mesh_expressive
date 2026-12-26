@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -198,7 +199,8 @@ fun SettingsScreen(
                         ).show()
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("SettingsScreen", "Failed to read selected avatar image", e)
                 isAvatarLoading = false
             }
         }
@@ -2192,10 +2194,12 @@ private fun openSferumInMax(context: android.content.Context) {
     val maxIntent = Intent(Intent.ACTION_VIEW, Uri.parse("max://max.ru/sferum_bot?startapp"))
     try {
         context.startActivity(maxIntent)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("SettingsScreen", "Failed to open Sferum via max:// scheme", e)
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://web.max.ru/sferum_bot?startapp")))
-        } catch (_: Exception) {
+        } catch (fallbackError: Exception) {
+            Log.w("SettingsScreen", "Failed to open Sferum fallback web URL", fallbackError)
             Toast.makeText(context, "Не удалось открыть Сферум", Toast.LENGTH_SHORT).show()
         }
     }

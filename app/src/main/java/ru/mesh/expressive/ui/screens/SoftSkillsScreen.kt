@@ -165,7 +165,7 @@ fun SoftSkillsScreenContent(
                 }
             }
 
-            // 3. Period Selector (M3ConnectedButtonGroup)
+            // 3. Period Selector (M3SplitFilterButton)
             if (state.periods.isNotEmpty()) {
                 item {
                     val selectedPeriod = state.selectedPeriod ?: state.periods.first()

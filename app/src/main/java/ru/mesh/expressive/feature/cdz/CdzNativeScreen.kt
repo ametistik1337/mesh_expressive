@@ -96,6 +96,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +112,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -120,9 +122,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.mesh.expressive.data.local.CdzCookieJar
 import ru.mesh.expressive.data.repository.AiRepository
 import ru.mesh.expressive.data.repository.CdzSolveClient
@@ -226,22 +235,51 @@ fun CdzNativeScreen(
         aiExportFeedback = null
         hasCachedAiResponse = false
         coroutineScope.launch {
+            val scriptBuilder = StringBuilder()
+            val flushLock = Any()
+            val flushTrigger = Channel<Unit>(Channel.CONFLATED)
+            var finalAnswerApplied = false
+            val flusherJob = launch(Dispatchers.Main.immediate) {
+                while (flushTrigger.receiveCatching().isSuccess) {
+                    val snap = synchronized(flushLock) { scriptBuilder.toString() }
+                    aiScriptText = snap
+                    delay(70L)
+                }
+            }
+
+            fun flushFinalSnap() {
+                if (finalAnswerApplied) return
+                val finalSnap = synchronized(flushLock) { scriptBuilder.toString() }
+                if (finalSnap.isNotEmpty()) {
+                    aiScriptText = finalSnap
+                }
+            }
+
             try {
                 val tasks = activeAiTasks
-                val extracted = collectCdzImages(tasks)
-                val prompt = buildCdzPromptText(
-                    title = title,
-                    tasks = tasks,
-                    mode = CdzPromptMode.SCRIPT,
-                    copiedImagesCount = 0,
-                    failedImageLinks = emptyList(),
-                    imageTagsByTask = extracted.imageTagsByTask,
-                )
-                val aiResult = aiRepository.completeStreaming(endpoint, prompt) { delta ->
-                    aiScriptText += delta
+                val prompt = withContext(Dispatchers.Default) {
+                    val extracted = collectCdzImages(tasks)
+                    buildCdzPromptText(
+                        title = title,
+                        tasks = tasks,
+                        mode = CdzPromptMode.SCRIPT,
+                        copiedImagesCount = 0,
+                        failedImageLinks = emptyList(),
+                        imageTagsByTask = extracted.imageTagsByTask,
+                    )
                 }
-                aiStreaming = false
+                val aiResult = aiRepository.completeStreaming(endpoint, prompt) { delta ->
+                    synchronized(flushLock) {
+                        scriptBuilder.append(delta)
+                    }
+                    flushTrigger.trySend(Unit)
+                }
+                flushTrigger.close()
+                flusherJob.cancel()
                 if (aiResult.isFailure) {
+                    flushFinalSnap()
+                    finalAnswerApplied = true
+                    aiStreaming = false
                     val failure = aiResult.exceptionOrNull()
                     val text = "ИИ: ${failure?.message ?: "ошибка запроса"}"
                     aiReport = CdzAiBatchSaveReport(
@@ -253,8 +291,10 @@ fun CdzNativeScreen(
                     snackbar.showSnackbar(text)
                     return@launch
                 }
+                aiStreaming = false
                 val answer = aiResult.getOrThrow()
                 aiScriptText = answer
+                finalAnswerApplied = true
                 hasCachedAiResponse = true
                 aiApplyingScript = true
                 val delayPerTaskSec = if (viewModel.aiGradualInsert) {
@@ -283,6 +323,9 @@ fun CdzNativeScreen(
                 )
                 snackbar.showSnackbar(text)
             } finally {
+                flushTrigger.close()
+                flusherJob.cancel()
+                flushFinalSnap()
                 aiStreaming = false
                 aiApplyingScript = false
                 aiSolving = false
@@ -2018,6 +2061,8 @@ private fun CdzEomAuthDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnCompleted by rememberUpdatedState(onCompleted)
     var progress by remember { mutableIntStateOf(0) }
     var completed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -2039,7 +2084,7 @@ private fun CdzEomAuthDialog(
         val parsed = CdzCookieJar.parseCookieHeaders(headers)
         completed = true
         manager.flush()
-        onCompleted(parsed)
+        currentOnCompleted(parsed)
         return true
     }
 
@@ -2102,11 +2147,22 @@ private fun CdzEomAuthDialog(
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (!completed) {
-            delay(500L)
-            if (!checkEomSessionReady()) {
-                probeWebViewSession(webViewRef)
+    LaunchedEffect(lifecycleOwner, completed) {
+        if (completed) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var attempt = 0
+            while (currentCoroutineContext().isActive && !completed) {
+                val delayMs = when {
+                    attempt < 20 -> 500L
+                    attempt < 40 -> 1500L
+                    attempt < 60 -> 3000L
+                    else -> 5000L
+                }
+                delay(delayMs)
+                if (attempt < 60) attempt++
+                if (!checkEomSessionReady()) {
+                    probeWebViewSession(webViewRef)
+                }
             }
         }
     }
@@ -2115,6 +2171,10 @@ private fun CdzEomAuthDialog(
         onDispose {
             webViewRef?.apply {
                 stopLoading()
+                webChromeClient = null
+                webViewClient = WebViewClient()
+                loadUrl("about:blank")
+                removeAllViews()
                 destroy()
             }
             webViewRef = null

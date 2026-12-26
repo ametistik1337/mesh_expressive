@@ -595,13 +595,7 @@ object GosuslugiMapper {
             val subjPeriodItems = periodItemsBySubject[subject].orEmpty()
             val subjYear = yearBySubject[subject]
 
-            val validForAvg = subjMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-            val computedAvg = if (validForAvg.isNotEmpty()) {
-                val totalW = validForAvg.sumOf { it.weight }
-                if (totalW > 0.0) validForAvg.sumOf { it.effectiveValue * it.weight } / totalW
-                else validForAvg.map { it.effectiveValue }.average()
-            } else 0.0
-            val avg = if (computedAvg > 0.0) computedAvg else (statBySubject[subject] ?: 0.0)
+            val avg = statBySubject[subject] ?: 0.0
 
             val periods = subjPeriodItems.sortedBy { it.periodNum ?: 0 }.map { p ->
                 val start = extractDate(p.periodStartDate)
@@ -617,14 +611,7 @@ object GosuslugiMapper {
                         dateMatches
                     }
                 }
-                val pValid = pMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-                val pAvg = if (pValid.isNotEmpty()) {
-                    val w = pValid.sumOf { it.weight }
-                    if (w > 0.0) pValid.sumOf { it.effectiveValue * it.weight } / w
-                    else pValid.map { it.effectiveValue }.average()
-                } else {
-                    p.recentPlan?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
-                }
+                val pAvg = p.recentPlan?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
 
                 val num = p.periodNum ?: 1
                 val title = p.periodTypeValue?.takeIf { it.isNotBlank() }?.let { "$num $it" } ?: "$num четверть"

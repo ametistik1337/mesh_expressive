@@ -16,6 +16,7 @@ class SessionManager(context: Context) {
     val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences = getOrCreateEncryptedPrefs(appContext)
     private val gson = Gson()
+    private val typeCache = java.util.concurrent.ConcurrentHashMap<String, java.lang.reflect.Type>()
 
     companion object {
         private const val PLAIN_PREFS_NAME = "mesh_expressive_prefs"
@@ -837,16 +838,19 @@ class SessionManager(context: Context) {
             try {
                 val json = gson.toJson(value)
                 prefs.edit().putString(key, json).apply()
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w("SessionManager", "Failed to serialize cache key=$key", e)
+            }
         }
     }
 
     private inline fun <reified T> getJson(key: String): T? {
         val json = prefs.getString(key, null) ?: return null
         return try {
-            val type = object : TypeToken<T>() {}.type
+            val type = typeCache.getOrPut(key) { object : TypeToken<T>() {}.type }
             gson.fromJson<T>(json, type)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("SessionManager", "Failed to deserialize cache key=$key", e)
             null
         }
     }
@@ -856,39 +860,15 @@ class SessionManager(context: Context) {
         set(value) = saveJson("cached_profile", value)
 
     var cachedScheduleToday: List<LessonScheduleItem>?
-        get() {
-            val json = prefs.getString("cached_schedule_today", null) ?: return null
-            return try {
-                val type = object : TypeToken<List<LessonScheduleItem>>() {}.type
-                gson.fromJson(json, type)
-            } catch (_: Exception) {
-                null
-            }
-        }
+        get() = getJson("cached_schedule_today")
         set(value) = saveJson("cached_schedule_today", value)
 
     var cachedScheduleTomorrow: List<LessonScheduleItem>?
-        get() {
-            val json = prefs.getString("cached_schedule_tomorrow", null) ?: return null
-            return try {
-                val type = object : TypeToken<List<LessonScheduleItem>>() {}.type
-                gson.fromJson(json, type)
-            } catch (_: Exception) {
-                null
-            }
-        }
+        get() = getJson("cached_schedule_tomorrow")
         set(value) = saveJson("cached_schedule_tomorrow", value)
 
     var cachedWeekSchedule: Map<String, List<LessonScheduleItem>>?
-        get() {
-            val json = prefs.getString("cached_week_schedule", null) ?: return null
-            return try {
-                val type = object : TypeToken<Map<String, List<LessonScheduleItem>>>() {}.type
-                gson.fromJson(json, type)
-            } catch (_: Exception) {
-                null
-            }
-        }
+        get() = getJson("cached_week_schedule")
         set(value) = saveJson("cached_week_schedule", value)
 
     var cachedHomeworkList: List<HomeworkItem>?
@@ -980,15 +960,7 @@ class SessionManager(context: Context) {
         set(value) = saveJson("cached_college_attestations", value)
 
     var cachedEventsFeed: List<FeedEventItem>?
-        get() {
-            val json = prefs.getString("cached_events_feed", null) ?: return null
-            return try {
-                val type = object : TypeToken<List<FeedEventItem>>() {}.type
-                gson.fromJson(json, type)
-            } catch (_: Exception) {
-                null
-            }
-        }
+        get() = getJson("cached_events_feed")
         set(value) = saveJson("cached_events_feed", value)
 
     // --- Настройки уведомлений об оценках ---

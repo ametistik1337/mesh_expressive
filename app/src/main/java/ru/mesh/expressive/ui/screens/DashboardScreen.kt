@@ -1382,14 +1382,14 @@ private fun isLessonCurrentlyOngoing(lesson: LessonScheduleItem): Boolean {
     if (lesson.isCanceled) return false
     if (lesson.isOngoing) return true
     return try {
-        val now = java.util.Calendar.getInstance()
+        val now = java.time.LocalDateTime.now()
         if (lesson.date.isNotBlank()) {
-            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(now.time)
+            val today = now.toLocalDate().toString()
             if (lesson.date != today) return false
         }
-        val currentSeconds = now.get(java.util.Calendar.HOUR_OF_DAY) * 3600 +
-            now.get(java.util.Calendar.MINUTE) * 60 +
-            now.get(java.util.Calendar.SECOND)
+        val currentSeconds = now.hour * 3600 +
+            now.minute * 60 +
+            now.second
         val startParts = lesson.startTime.split(":")
         val endParts = lesson.endTime.split(":")
         if (startParts.size >= 2 && endParts.size >= 2) {

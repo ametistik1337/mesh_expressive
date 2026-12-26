@@ -7,6 +7,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -20,11 +21,19 @@ import ru.mesh.expressive.data.local.CookieJarStore
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.remote.CdzReadApi
 import ru.mesh.expressive.data.remote.CdzRefreshPayload
+import ru.mesh.expressive.data.remote.MeshNetworkClient
 import ru.mesh.expressive.data.remote.RegionRegistry
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+
+private val BEARER_HEADER_REGEX = Regex("Bearer\\s+[A-Za-z0-9._-]+", RegexOption.IGNORE_CASE)
+private val JWT_REGEX = Regex("eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
+private val ATTR_AUTH_BEARER_REGEX = Regex("""(?is)data-auth-bearer\s*=\s*["']([^"']*)["']""")
+private val ATTR_PROFILE_ID_REGEX = Regex("""(?is)data-profile-id\s*=\s*["']([^"']*)["']""")
+private val ATTR_AUTHORIZE_URL_REGEX = Regex("""(?is)data-authorize-url\s*=\s*["']([^"']*)["']""")
+private val ATTR_SKIP_AUTH_REGEX = Regex("""(?is)data-skip-auth\s*=\s*["']([^"']*)["']""")
 
 open class CdzSolveException(message: String) : Exception(message)
 
@@ -225,8 +234,8 @@ class CdzSolveClient private constructor(
         }.getOrElse { url.substringBefore('?') }
 
         private fun sanitizeErrForLog(raw: String): String {
-            val cleaned = raw.replace(Regex("Bearer\\s+[A-Za-z0-9._-]+", RegexOption.IGNORE_CASE), "Bearer <redacted>")
-                .replace(Regex("eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"), "<jwt>")
+            val cleaned = raw.replace(BEARER_HEADER_REGEX, "Bearer <redacted>")
+                .replace(JWT_REGEX, "<jwt>")
                 .replace("\n", " ")
                 .trim()
             val extractedMsg = runCatching {
@@ -283,14 +292,13 @@ class CdzSolveClient private constructor(
 
         internal fun extractActivityLaunchAttrs(html: String): ActivityLaunchAttrs? {
             if (!html.contains("activity-launch", ignoreCase = true)) return null
-            fun attr(name: String): String? =
-                Regex("""(?is)$name\s*=\s*["']([^"']*)["']""").find(html)?.groupValues?.getOrNull(1)?.trim()
-                    ?.takeIf { it.isNotBlank() }
+            fun attr(regex: Regex): String? =
+                regex.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
             return ActivityLaunchAttrs(
-                authBearer = attr("data-auth-bearer"),
-                profileId = attr("data-profile-id"),
-                authorizeUrl = attr("data-authorize-url")?.replace("&amp;", "&"),
-                skipAuth = attr("data-skip-auth").equals("true", ignoreCase = true),
+                authBearer = attr(ATTR_AUTH_BEARER_REGEX),
+                profileId = attr(ATTR_PROFILE_ID_REGEX),
+                authorizeUrl = attr(ATTR_AUTHORIZE_URL_REGEX)?.replace("&amp;", "&"),
+                skipAuth = attr(ATTR_SKIP_AUTH_REGEX).equals("true", ignoreCase = true),
             )
         }
 
@@ -867,6 +875,8 @@ class CdzSolveClient private constructor(
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .connectionPool(MeshNetworkClient.okHttpClient.connectionPool)
+            .dispatcher(MeshNetworkClient.okHttpClient.dispatcher)
             .followRedirects(false)
             .followSslRedirects(false)
             .addInterceptor(ru.mesh.expressive.data.remote.OAuthManager.createEpermFallbackInterceptor(sessionManager))
@@ -885,7 +895,9 @@ class CdzSolveClient private constructor(
             .create(CdzReadApi::class.java)
     }
 
-    private val jar = LinkedHashMap<String, String>()
+    private val sessionMutex = kotlinx.coroutines.sync.Mutex()
+    private val jar = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile
     private var auth: SessionAuth? = null
 
     private data class SessionAuth(
@@ -899,16 +911,19 @@ class CdzSolveClient private constructor(
 
     suspend fun ensureSession(): Boolean = withContext(Dispatchers.IO) {
         if (auth != null) return@withContext true
-        jar.putAll(CookieJarStore.collect(appContext, sessionManager))
-        if (jar.isEmpty()) {
-            throw CdzEomAuthRequiredException("Нет сессии Библиотеки МЭШ (uchebnik.mos.ru). Войдите для прохождения ЦДЗ.")
+        sessionMutex.withLock {
+            if (auth != null) return@withLock true
+            jar.putAll(CookieJarStore.collect(appContext, sessionManager))
+            if (jar.isEmpty()) {
+                throw CdzEomAuthRequiredException("Нет сессии Библиотеки МЭШ (uchebnik.mos.ru). Войдите для прохождения ЦДЗ.")
+            }
+            auth = establishSession(pageUrl) ?: auth
+            if (auth == null) {
+                throw CdzEomAuthRequiredException("Требуется авторизация в Библиотеке МЭШ (uchebnik.mos.ru).")
+            }
+            persistCookies()
+            true
         }
-        auth = establishSession(pageUrl) ?: auth
-        if (auth == null) {
-            throw CdzEomAuthRequiredException("Требуется авторизация в Библиотеке МЭШ (uchebnik.mos.ru).")
-        }
-        persistCookies()
-        true
     }
 
     /**
@@ -919,11 +934,13 @@ class CdzSolveClient private constructor(
      * 500, а не 401, и автоматический retry не срабатывает.
      */
     suspend fun refreshSession(): Boolean = withContext(Dispatchers.IO) {
-        jar.putAll(CookieJarStore.collect(appContext, sessionManager))
-        if (jar.isEmpty()) return@withContext false
-        auth = establishSession(pageUrl) ?: auth
-        persistCookies()
-        auth != null
+        sessionMutex.withLock {
+            jar.putAll(CookieJarStore.collect(appContext, sessionManager))
+            if (jar.isEmpty()) return@withLock false
+            auth = establishSession(pageUrl) ?: auth
+            persistCookies()
+            auth != null
+        }
     }
 
     private fun persistCookies() {
@@ -1080,13 +1097,18 @@ class CdzSolveClient private constructor(
         call: suspend () -> retrofit2.Response<T>
     ): retrofit2.Response<T> {
         ensureSession()
+        val usedAuth = auth
         var response = call()
         when (response.code()) {
             401, 403 -> {
                 response.errorBody()?.close()
-                auth = null
-                jar.remove("Session-Id-External")
-                jar.remove("Session-Eom-Profile")
+                sessionMutex.withLock {
+                    if (auth === usedAuth) {
+                        auth = null
+                        jar.remove("Session-Id-External")
+                        jar.remove("Session-Eom-Profile")
+                    }
+                }
                 ensureSession()
                 response = call()
             }
@@ -1149,10 +1171,11 @@ class CdzSolveClient private constructor(
             fetchUrl.contains("/token/fetch/", ignoreCase = true)
         if (!isUchebnikTokenFetch) {
             val isUchebnik = host.contains("uchebnik.mos.ru", ignoreCase = true)
+            val currentAuth = auth
             val bearer = when {
-                isUchebnik -> auth?.token.orEmpty()
+                isUchebnik -> currentAuth?.token.orEmpty()
                 rawSchoolToken.isNotBlank() -> rawSchoolToken
-                else -> auth?.token.orEmpty()
+                else -> currentAuth?.token.orEmpty()
             }
             val authHeader = when {
                 bearer.isNotBlank() -> "Bearer $bearer"
@@ -1161,7 +1184,7 @@ class CdzSolveClient private constructor(
             }
             if (authHeader.isNotBlank()) reqBuilder.addHeader("Authorization", authHeader)
             if (isUchebnik) {
-                auth?.let { cur ->
+                currentAuth?.let { cur ->
                     if (cur.userId.isNotBlank()) reqBuilder.addHeader("User-Id", cur.userId)
                     if (cur.profileId.isNotBlank()) reqBuilder.addHeader("Profile-Id", cur.profileId)
                     reqBuilder.addHeader("Profile", cur.profileJson)

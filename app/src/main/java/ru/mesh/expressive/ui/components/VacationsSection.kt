@@ -22,8 +22,14 @@ import ru.mesh.expressive.ui.theme.ExpressiveCardShape
 import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+private val ruLocale = Locale("ru")
+private val vacationDayMonthFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM", ruLocale)
+private val vacationDayMonthYearFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", ruLocale)
 
 @Composable
 fun VacationsCard(
@@ -96,14 +102,16 @@ fun VacationsCard(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer
             )
         ) {
-            val today = java.time.LocalDate.now()
-            val activeVac = allVacations.firstOrNull { v ->
-                try {
-                    !today.isAfter(java.time.LocalDate.parse(v.endDate.take(10)))
-                } catch (_: Exception) {
-                    v.isCurrent || v.isUpcoming
-                }
-            } ?: upcomingVacation ?: allVacations.firstOrNull()
+            val today = remember { LocalDate.now() }
+            val activeVac = remember(allVacations, upcomingVacation, today) {
+                allVacations.firstOrNull { v ->
+                    try {
+                        !today.isAfter(LocalDate.parse(v.endDate.take(10)))
+                    } catch (_: Exception) {
+                        v.isCurrent || v.isUpcoming
+                    }
+                } ?: upcomingVacation ?: allVacations.firstOrNull()
+            }
 
             Row(
                 modifier = Modifier
@@ -141,7 +149,9 @@ fun VacationsCard(
                     Column {
                         val vac = activeVac
                         val title = vac?.title ?: "Каникулы"
-                        val dateRange = if (vac != null) formatVacationDates(vac.startDate, vac.endDate) else ""
+                        val dateRange = remember(vac?.startDate, vac?.endDate) {
+                            if (vac != null) formatVacationDates(vac.startDate, vac.endDate) else ""
+                        }
 
                         Text(
                             text = title,
@@ -158,20 +168,22 @@ fun VacationsCard(
                     }
                 }
 
-                val (isVacCurrent, daysLeft) = if (activeVac != null) {
-                    try {
-                        val dStart = java.time.LocalDate.parse(activeVac.startDate.take(10))
-                        val dEnd = java.time.LocalDate.parse(activeVac.endDate.take(10))
-                        val current = !today.isBefore(dStart) && !today.isAfter(dEnd)
-                        val left = if (today.isBefore(dStart)) {
-                            java.time.temporal.ChronoUnit.DAYS.between(today, dStart).toInt()
-                        } else null
-                        current to left
-                    } catch (_: Exception) {
-                        activeVac.isCurrent to activeVac.daysUntilStart
+                val (isVacCurrent, daysLeft) = remember(activeVac, today) {
+                    if (activeVac != null) {
+                        try {
+                            val dStart = LocalDate.parse(activeVac.startDate.take(10))
+                            val dEnd = LocalDate.parse(activeVac.endDate.take(10))
+                            val current = !today.isBefore(dStart) && !today.isAfter(dEnd)
+                            val left = if (today.isBefore(dStart)) {
+                                ChronoUnit.DAYS.between(today, dStart).toInt()
+                            } else null
+                            current to left
+                        } catch (_: Exception) {
+                            activeVac.isCurrent to activeVac.daysUntilStart
+                        }
+                    } else {
+                        false to null
                     }
-                } else {
-                    false to null
                 }
 
                 if (daysLeft != null && daysLeft > 0) {
@@ -283,12 +295,29 @@ fun VacationsBottomSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
+                val today = remember { LocalDate.now() }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 vacations.forEachIndexed { idx, vac ->
+                    val dateRange = remember(vac.startDate, vac.endDate) {
+                        formatVacationDates(vac.startDate, vac.endDate)
+                    }
+                    val (isVacCurrent, daysUntilLocal) = remember(vac, today) {
+                        try {
+                            val dStart = LocalDate.parse(vac.startDate.take(10))
+                            val dEnd = LocalDate.parse(vac.endDate.take(10))
+                            val cur = !today.isBefore(dStart) && !today.isAfter(dEnd)
+                            val left = if (today.isBefore(dStart)) {
+                                ChronoUnit.DAYS.between(today, dStart).toInt()
+                            } else null
+                            cur to left
+                        } catch (_: Exception) {
+                            vac.isCurrent to vac.daysUntilStart
+                        }
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = expressiveSheetSegmentShape(idx, vacations.size),
-                        color = if (vac.isCurrent)
+                        color = if (isVacCurrent)
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         else
                             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -309,24 +338,12 @@ fun VacationsBottomSheet(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = formatVacationDates(vac.startDate, vac.endDate),
+                                    text = dateRange,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
-                            val today = java.time.LocalDate.now()
-                            val (isVacCurrent, daysUntilLocal) = try {
-                                val dStart = java.time.LocalDate.parse(vac.startDate.take(10))
-                                val dEnd = java.time.LocalDate.parse(vac.endDate.take(10))
-                                val cur = !today.isBefore(dStart) && !today.isAfter(dEnd)
-                                val left = if (today.isBefore(dStart)) {
-                                    java.time.temporal.ChronoUnit.DAYS.between(today, dStart).toInt()
-                                } else null
-                                cur to left
-                            } catch (_: Exception) {
-                                vac.isCurrent to vac.daysUntilStart
-                            }
                             Column(horizontalAlignment = Alignment.End) {
                                 if (isVacCurrent) {
                                     Surface(shape = PillShape, color = Color(0xFF2E7D32)) {
@@ -364,16 +381,9 @@ fun VacationsBottomSheet(
 
 private fun formatVacationDates(startIso: String, endIso: String): String {
     return try {
-        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val d1 = parser.parse(startIso)
-        val d2 = parser.parse(endIso)
-        if (d1 != null && d2 != null) {
-            val f1 = SimpleDateFormat("d MMMM", Locale("ru")).format(d1)
-            val f2 = SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(d2)
-            "$f1 — $f2"
-        } else {
-            "$startIso — $endIso"
-        }
+        val d1 = LocalDate.parse(startIso.take(10))
+        val d2 = LocalDate.parse(endIso.take(10))
+        "${d1.format(vacationDayMonthFormatter)} — ${d2.format(vacationDayMonthYearFormatter)}"
     } catch (_: Exception) {
         "$startIso — $endIso"
     }

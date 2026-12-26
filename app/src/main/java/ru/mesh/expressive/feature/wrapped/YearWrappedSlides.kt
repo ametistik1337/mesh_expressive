@@ -92,11 +92,31 @@ fun wrappedSlideChapter(index: Int): String = when (index) {
 fun wrappedSlideShowsSoftRings(index: Int): Boolean =
     index in setOf(0, 4, 13, 18)
 
+private val RU_LOCALE: Locale = Locale.forLanguageTag("ru")
+private val RU_INTEGER_FORMAT: ThreadLocal<NumberFormat> =
+    ThreadLocal.withInitial { NumberFormat.getIntegerInstance(RU_LOCALE) }
+
 private fun formatIntRu(n: Int): String =
-    NumberFormat.getIntegerInstance(Locale("ru")).format(n)
+    RU_INTEGER_FORMAT.get()?.format(n) ?: n.toString()
+
+private fun formatTwoDecimals(value: Double): String {
+    if (!value.isFinite()) return "0.00"
+    val absValue = kotlin.math.abs(value)
+    val scaledDouble = kotlin.math.floor(absValue * 100.0 + 0.5)
+    val absScaled = if (!scaledDouble.isFinite() || scaledDouble >= Long.MAX_VALUE.toDouble()) {
+        Long.MAX_VALUE
+    } else {
+        scaledDouble.toLong()
+    }
+    val negative = value < 0.0 && absScaled > 0L
+    val whole = absScaled / 100L
+    val frac = absScaled % 100L
+    val sign = if (negative) "-" else ""
+    return if (frac < 10L) "$sign$whole.0$frac" else "$sign$whole.$frac"
+}
 
 private fun formatGpa(v: Double): String =
-    if (v > 0.0) String.format(Locale.US, "%.2f", v) else "—"
+    if (v > 0.0) formatTwoDecimals(v) else "—"
 
 private fun ruPlural(count: Int, one: String, few: String, many: String): String {
     val mod100 = kotlin.math.abs(count) % 100
@@ -115,7 +135,7 @@ private fun formatDaysLabel(totalMinutes: Int): String {
         val rounded = kotlin.math.round(days).toInt()
         "$rounded ${ruPlural(rounded, "сутки", "суток", "суток")}"
     } else {
-        String.format(Locale("ru"), "%.1f суток", days)
+        String.format(RU_LOCALE, "%.1f суток", days)
     }
 }
 
@@ -207,7 +227,7 @@ private fun SlideEyebrow(text: String, palette: WrappedM3Palette) {
         color = palette.badgeContainer.copy(alpha = 0.14f)
     ) {
         Text(
-            text = text.uppercase(Locale("ru")),
+            text = text.uppercase(RU_LOCALE),
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
@@ -526,7 +546,7 @@ private fun Slide03TotalMarks(
                 color = palette.cardContainer
             ) {
                 Text(
-                    text = String.format(Locale("ru"), "В среднем %.1f оценок в учебную неделю", data.avgMarksPerSchoolWeek),
+                    text = String.format(RU_LOCALE, "В среднем %.1f оценок в учебную неделю", data.avgMarksPerSchoolWeek),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -657,7 +677,7 @@ private fun Slide05YearGpa(
         Spacer(Modifier.height(22.dp))
         StaggeredReveal(isActive, 160L) {
             Text(
-                text = String.format(Locale.US, "%.2f", shownGpa),
+                text = formatTwoDecimals(shownGpa.toDouble()),
                 fontSize = 96.sp,
                 lineHeight = 96.sp,
                 fontWeight = FontWeight.Black,
@@ -1542,7 +1562,7 @@ private fun Slide14SchoolTime(
     val daysEquivalent = remember(st.totalMinutes) { formatDaysLabel(st.totalMinutes) }
     val totalSeconds = st.totalMinutes.toLong() * 60L
     val formattedSeconds = remember(totalSeconds) {
-        NumberFormat.getIntegerInstance(Locale("ru")).format(totalSeconds)
+        RU_INTEGER_FORMAT.get()?.format(totalSeconds) ?: totalSeconds.toString()
     }
 
     Column(

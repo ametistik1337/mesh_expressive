@@ -156,23 +156,14 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
         availableControlForms.any { it.first.equals(sel, ignoreCase = true) }
     }
 
-    val filteredSubjectSummaries = remember(displaySubjectSummaries, activeControlForm, showWeightedGpa) {
+    val filteredSubjectSummaries = remember(displaySubjectSummaries, activeControlForm) {
         val filterForm = activeControlForm ?: return@remember displaySubjectSummaries
         displaySubjectSummaries.mapNotNull { subj ->
             val matchedMarks = subj.marks.filter {
                 it.controlFormName?.trim().equals(filterForm, ignoreCase = true)
             }
             if (matchedMarks.isEmpty()) return@mapNotNull null
-            val valid = matchedMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-            val avg = if (valid.isNotEmpty()) {
-                if (showWeightedGpa) {
-                    val wTotal = valid.sumOf { it.weight }
-                    if (wTotal > 0.0) valid.sumOf { it.effectiveValue * it.weight } / wTotal else 0.0
-                } else {
-                    valid.map { it.effectiveValue }.average()
-                }
-            } else 0.0
-            subj.copy(marks = matchedMarks, averageMark = avg)
+            subj.copy(marks = matchedMarks)
         }
     }
 
@@ -212,21 +203,6 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
             val avgs = displaySubjectSummaries.map { it.averageMark }.filter { it > 0.0 }
             if (avgs.isNotEmpty()) avgs.average() else activeGpa
         }
-    }
-
-    // Локальный расчёт строго по оценкам выбранного периода (четверти / всего года)
-    val localGpa = remember(displaySubjectSummaries, showWeightedGpa) {
-        val subjAverages = displaySubjectSummaries.mapNotNull { subj ->
-            val validMarks = subj.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-            if (validMarks.isEmpty()) null
-            else if (showWeightedGpa) {
-                val wTotal = validMarks.sumOf { it.weight }
-                if (wTotal > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / wTotal else null
-            } else {
-                validMarks.map { it.effectiveValue }.average()
-            }
-        }.filter { it > 0.0 }
-        if (subjAverages.isNotEmpty()) subjAverages.average() else 0.0
     }
 
     val periodSubtitle = remember(selectedPeriod) {
@@ -313,22 +289,9 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     val periodTag = if (selectedPeriod.id == "all") "Весь год" else selectedPeriod.title
                                     Text(
-                                        text = if (localGpa > 0.0) {
-                                            "Локальный расчёт ($periodTag): ${String.format(java.util.Locale.US, "%.2f", localGpa)}"
-                                        } else {
-                                            "Средний балл (МЭШ • $periodTag)"
-                                        },
+                                        text = "Средний балл (МЭШ • $periodTag)",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
-                                        modifier = if (localGpa > 0.0) {
-                                            Modifier.privacyCategoryBlur(
-                                                category = PrivacyMaskCategory.MARKS,
-                                                shape = RoundedCornerShape(6.dp),
-                                                blurRadius = 9.dp
-                                            )
-                                        } else {
-                                            Modifier
-                                        }
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f)
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Row(
@@ -630,29 +593,11 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Локальный расчёт",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (localGpa > 0.0) {
-                            "Мелкий балл сверху (${String.format(java.util.Locale.US, "%.2f", localGpa)}) рассчитывается локально по выставленным оценкам за выбранный период в реальном времени."
-                        } else {
-                            "Мелкий балл сверху рассчитывается локально по выставленным оценкам за выбранный период в реальном времени."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Text(
-                        text = "Основной средний балл и рейтинг учащегося подтягиваются напрямую с серверов МЭШ.\n\nИз-за особенностей инфраструктуры МЭШ эти данные обновляются централизованно достаточно редко и нестабильно (как правило, один раз в сутки ночью). Свежие оценки, выставленные учителями в течение дня, учитываются сервером с задержкой.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Средний балл и рейтинг учащегося подтягиваются напрямую с серверов МЭШ.\n\nИз-за особенностей инфраструктуры МЭШ эти данные обновляются централизованно достаточно редко и нестабильно (как правило, один раз в сутки ночью). Свежие оценки, выставленные учителями в течение дня, учитываются сервером с задержкой.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             },
             confirmButton = {
                 TextButton(
@@ -1185,17 +1130,7 @@ fun SubjectMarksCard(
         }
     }
 
-    val effAvg = subjectSummary.getEffectiveAverage(showWeightedGpa)
-    val validMarks = subjectSummary.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
-    val localAvg = if (validMarks.isNotEmpty()) {
-        if (showWeightedGpa) {
-            val wSum = validMarks.sumOf { it.effectiveValue * it.weight }
-            val wTotal = validMarks.sumOf { it.weight }
-            if (wTotal > 0.0) wSum / wTotal else 0.0
-        } else {
-            validMarks.map { it.effectiveValue }.average()
-        }
-    } else 0.0
+    val effAvg = subjectSummary.averageMark
     val hasFinalMark = !subjectSummary.finalMark.isNullOrBlank()
     val finalVal = subjectSummary.finalMark.orEmpty()
 
@@ -1320,14 +1255,6 @@ fun SubjectMarksCard(
                                         blurRadius = 9.dp
                                     )
                             ) {
-                                if (localAvg > 0.0) {
-                                    Text(
-                                        text = String.format(java.util.Locale.US, "%.2f", localAvg),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                    )
-                                }
                                 Surface(
                                     shape = PillShape,
                                     color = MaterialTheme.colorScheme.surfaceVariant
@@ -1343,7 +1270,7 @@ fun SubjectMarksCard(
                             }
                         }
                     } else {
-                        // Текущий средний балл + локально рассчитанный балл сверху
+                        // Текущий средний балл с сервера МЭШ
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
@@ -1354,14 +1281,6 @@ fun SubjectMarksCard(
                                     blurRadius = 9.dp
                                 )
                         ) {
-                            if (localAvg > 0.0) {
-                                Text(
-                                    text = String.format(java.util.Locale.US, "%.2f", localAvg),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                )
-                            }
                             Surface(
                                 shape = PillShape,
                                 color = markBgColor

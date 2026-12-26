@@ -888,6 +888,8 @@ object GosuslugiApiClient {
 
     fun create(sessionManager: SessionManager): GosuslugiApiService {
         val okHttpClient = OkHttpClient.Builder()
+            .connectionPool(MeshNetworkClient.okHttpClient.connectionPool)
+            .dispatcher(MeshNetworkClient.okHttpClient.dispatcher)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -969,6 +971,8 @@ object GosuslugiApiClient {
 
     fun createEsiaProfileApi(sessionManager: SessionManager): EsiaProfileApiService {
         val okHttpClient = OkHttpClient.Builder()
+            .connectionPool(MeshNetworkClient.okHttpClient.connectionPool)
+            .dispatcher(MeshNetworkClient.okHttpClient.dispatcher)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .addInterceptor { chain ->

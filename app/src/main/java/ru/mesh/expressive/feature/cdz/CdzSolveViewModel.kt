@@ -10,11 +10,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONObject
@@ -124,6 +127,7 @@ class CdzSolveViewModel(
     private var fizikonClient: CdzFizikonClient? = null
     private var challenge = ""
     private var attemptStartedAt = ""
+    private val gson = Gson()
     private val prefs = app.getSharedPreferences("cdz_drafts", Context.MODE_PRIVATE)
     private val maxPrefillAttempts = 10
 
@@ -161,6 +165,7 @@ class CdzSolveViewModel(
     var autoFinishActive by mutableStateOf(false)
         private set
     private var autoFinishJob: Job? = null
+    private var prefillJob: Job? = null
 
     init {
         autoSolveDurationMinutes = sessionManager.aiGradualCdzMinutes.coerceIn(0, 60)
@@ -232,7 +237,7 @@ class CdzSolveViewModel(
                 }
             }
             if (merged.isNotEmpty()) {
-                sessionManager.authCookies = com.google.gson.Gson().toJson(merged)
+                sessionManager.authCookies = gson.toJson(merged)
             }
         }
         requiresEomAuth = false
@@ -424,17 +429,28 @@ class CdzSolveViewModel(
                 } else {
                     rawAttempt = api.startAttempt(challenge, allowEmptyFallback = true)
                 }
-                val attempt = JSONObject(rawAttempt!!.toString())
-                attemptId = attempt.optLong("challenge_attempt_id")
-                attemptStartedAt = attempt.optString("challenge_attempt_started_at")
-                val parsed = parseTasks(attempt)
+                val resolvedAttempt = rawAttempt
+                    ?: throw CdzSolveException("Пустой ответ сервера при запуске попытки.")
+                val (parsedAttemptId, parsedStartedAt, parsed) = withContext(Dispatchers.Default) {
+                    val attempt = JSONObject(resolvedAttempt.toString())
+                    Triple(
+                        attempt.optLong("challenge_attempt_id"),
+                        attempt.optString("challenge_attempt_started_at"),
+                        parseTasks(attempt)
+                    )
+                }
                 if (parsed.isEmpty()) throw CdzSolveException("В попытке нет заданий.")
+                val targetDraftKey = draftKey(parsedAttemptId)
+                val (restoredDraft, restoredSaved) = loadDraftData(parsed, targetDraftKey)
+                attemptId = parsedAttemptId
+                attemptStartedAt = parsedStartedAt
                 tasks = parsed
                 current = 0
-                restoreDraft()
+                draft = restoredDraft
+                saved = restoredSaved
                 phase = CdzPhase.Game
-                val startedAttemptId = attemptId
-                viewModelScope.launch { prefillFromPreviousAttempts(parsed, startedAttemptId) }
+                prefillJob?.cancel()
+                prefillJob = viewModelScope.launch { prefillFromPreviousAttempts(parsed, parsedAttemptId) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (authError: CdzEomAuthRequiredException) {
@@ -505,14 +521,18 @@ class CdzSolveViewModel(
         viewModelScope.launch {
             busy = true
             try {
-                if (fiz != null) {
-                    fiz.sendAnswer(task.id, answer)
-                } else {
-                    api!!.sendAnswer(
-                        task.id,
-                        attemptId,
-                        JsonParser.parseString(answer.toString()).asJsonObject
-                    )
+                when {
+                    fiz != null -> fiz.sendAnswer(task.id, answer)
+                    api != null -> {
+                        val payload = withContext(Dispatchers.Default) {
+                            JsonParser.parseString(answer.toString()).asJsonObject
+                        }
+                        api.sendAnswer(task.id, attemptId, payload)
+                    }
+                    else -> {
+                        message = "Клиент ЦДЗ ещё не инициализирован."
+                        return@launch
+                    }
                 }
                 saved = saved + task.id
                 persistDraft()
@@ -607,14 +627,15 @@ class CdzSolveViewModel(
                     persistDraft()
                 }
                 try {
-                    if (fiz != null) {
-                        fiz.sendAnswer(taskId, answerJson)
-                    } else {
-                        api!!.sendAnswer(
-                            taskId,
-                            attemptId,
-                            JsonParser.parseString(answerJson.toString()).asJsonObject,
-                        )
+                    when {
+                        fiz != null -> fiz.sendAnswer(taskId, answerJson)
+                        api != null -> {
+                            val payload = withContext(Dispatchers.Default) {
+                                JsonParser.parseString(answerJson.toString()).asJsonObject
+                            }
+                            api.sendAnswer(taskId, attemptId, payload)
+                        }
+                        else -> throw CdzSolveException("Клиент ЦДЗ ещё не инициализирован.")
                     }
                     updatedSaved += taskId
                     savedCount++
@@ -699,6 +720,7 @@ class CdzSolveViewModel(
 
     override fun onCleared() {
         autoFinishJob?.cancel()
+        prefillJob?.cancel()
         super.onCleared()
     }
 
@@ -757,7 +779,11 @@ class CdzSolveViewModel(
                     )
                     return@launch
                 }
-                api!!.completeAttempt(challenge)
+                val solveApi = api ?: run {
+                    message = "Клиент ЦДЗ ещё не инициализирован."
+                    return@launch
+                }
+                solveApi.completeAttempt(challenge)
                 // Локальная история не должна терять только что завершённую
                 // попытку: серверный список обновляется с задержкой.
                 storeLocalAttempt(
@@ -772,7 +798,7 @@ class CdzSolveViewModel(
                 attemptCount = maxOf(attemptCount, readLocalAttempts().size)
                 lastAttemptId = null
                 val raw = try {
-                    JSONObject(api.attemptResult(challenge, attemptId).toString())
+                    JSONObject(solveApi.attemptResult(challenge, attemptId).toString())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -966,33 +992,45 @@ class CdzSolveViewModel(
             )
         }
 
-    private fun draftKey(): String =
-        "cdz_draft_${scopeKey()}_${challenge}_$attemptId"
+    private fun draftKey(targetAttemptId: Long = attemptId): String =
+        "cdz_draft_${scopeKey()}_${challenge}_$targetAttemptId"
 
-    private fun restoreDraft() {
-        val raw = prefs.getString(draftKey(), null)
-        val local = runCatching { JSONObject(raw.orEmpty()) }.getOrDefault(JSONObject())
-        val localSaved = prefs.getString("${draftKey()}_saved", null)
-            .orEmpty()
-            .split(',')
-            .mapNotNull { it.toLongOrNull() }
-            .toSet()
+    private suspend fun loadDraftData(
+        taskList: List<CdzTask>,
+        key: String
+    ): Pair<Map<Long, JSONObject>, Set<Long>> {
+        val (raw, rawSaved) = withContext(Dispatchers.IO) {
+            prefs.getString(key, null) to prefs.getString("${key}_saved", null)
+        }
+        return withContext(Dispatchers.Default) {
+            val local = runCatching { JSONObject(raw.orEmpty()) }.getOrDefault(JSONObject())
+            val localSaved = rawSaved
+                .orEmpty()
+                .split(',')
+                .mapNotNull { it.toLongOrNull() }
+                .toSet()
 
-        val answers = LinkedHashMap<Long, JSONObject>()
-        val savedIds = linkedSetOf<Long>()
-        tasks.forEach { task ->
-            val localAnswer = local.optJSONObject(task.id.toString())
-            when {
-                localAnswer != null -> {
-                    answers[task.id] = localAnswer
-                    if (task.id in localSaved) savedIds += task.id
-                }
-                task.serverAnswer != null -> {
-                    answers[task.id] = task.serverAnswer
-                    savedIds += task.id
+            val answers = LinkedHashMap<Long, JSONObject>()
+            val savedIds = linkedSetOf<Long>()
+            taskList.forEach { task ->
+                val localAnswer = local.optJSONObject(task.id.toString())
+                when {
+                    localAnswer != null -> {
+                        answers[task.id] = localAnswer
+                        if (task.id in localSaved) savedIds += task.id
+                    }
+                    task.serverAnswer != null -> {
+                        answers[task.id] = task.serverAnswer
+                        savedIds += task.id
+                    }
                 }
             }
+            answers to savedIds
         }
+    }
+
+    private suspend fun restoreDraft() {
+        val (answers, savedIds) = loadDraftData(tasks, draftKey())
         draft = answers
         saved = savedIds
     }

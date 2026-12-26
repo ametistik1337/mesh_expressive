@@ -71,10 +71,13 @@ import ru.mesh.expressive.ui.theme.ScoreOrangeContainerDark
 import ru.mesh.expressive.ui.theme.ScoreOrangeContainerLight
 import ru.mesh.expressive.ui.theme.ScoreOrangeDark
 import ru.mesh.expressive.ui.theme.ScoreOrangeLight
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val HOMEWORK_ISO_DATE_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE
+private val HOMEWORK_READABLE_DATE_FORMATTER = DateTimeFormatter.ofPattern("d MMMM", Locale("ru"))
 
 @Immutable
 data class NextSchoolDayInfo(
@@ -87,37 +90,31 @@ data class NextSchoolDayInfo(
 )
 
 fun computeNextSchoolDayInfo(): NextSchoolDayInfo {
-    val cal = Calendar.getInstance()
-    val dow = cal.get(Calendar.DAY_OF_WEEK)
+    val today = LocalDate.now()
+    val dow = today.dayOfWeek
     val daysToAdd = when (dow) {
-        Calendar.FRIDAY -> 3
-        Calendar.SATURDAY -> 2
-        Calendar.SUNDAY -> 1
-        else -> 1
+        DayOfWeek.FRIDAY -> 3L
+        DayOfWeek.SATURDAY -> 2L
+        DayOfWeek.SUNDAY -> 1L
+        else -> 1L
     }
-    val targetCal = (cal.clone() as Calendar).apply {
-        add(Calendar.DAY_OF_MONTH, daysToAdd)
-    }
-    val sdfIso = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    val sdfReadable = SimpleDateFormat("d MMMM", Locale("ru"))
-    val tomorrowDate = Date(System.currentTimeMillis() + 86_400_000L)
-    val isWeekendJump = dow == Calendar.FRIDAY || dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
+    val targetDate = today.plusDays(daysToAdd)
+    val tomorrowDate = today.plusDays(1L)
+    val isWeekendJump = dow == DayOfWeek.FRIDAY || dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY
     return NextSchoolDayInfo(
-        targetIso = sdfIso.format(targetCal.time),
-        targetReadable = sdfReadable.format(targetCal.time),
-        tomorrowIso = sdfIso.format(tomorrowDate),
-        tomorrowFormatted = sdfReadable.format(tomorrowDate),
+        targetIso = targetDate.format(HOMEWORK_ISO_DATE_FORMATTER),
+        targetReadable = targetDate.format(HOMEWORK_READABLE_DATE_FORMATTER),
+        tomorrowIso = tomorrowDate.format(HOMEWORK_ISO_DATE_FORMATTER),
+        tomorrowFormatted = tomorrowDate.format(HOMEWORK_READABLE_DATE_FORMATTER),
         dayTitle = if (isWeekendJump) "на понедельник" else "на завтра",
         isWeekendJump = isWeekendJump
     )
 }
 
 fun HomeworkItem.matchesToday(): Boolean {
-    val sdfIso = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    val sdfReadable = SimpleDateFormat("d MMMM", Locale("ru"))
-    val now = Date()
-    val todayIso = sdfIso.format(now)
-    val todayReadable = sdfReadable.format(now)
+    val now = LocalDate.now()
+    val todayIso = now.format(HOMEWORK_ISO_DATE_FORMATTER)
+    val todayReadable = now.format(HOMEWORK_READABLE_DATE_FORMATTER)
     val tIso = rawTargetDate.substringBefore("T").trim()
     val dIso = rawDueDate.substringBefore("T").trim()
     return (tIso.isNotBlank() && tIso == todayIso) ||

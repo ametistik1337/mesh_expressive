@@ -1,6 +1,7 @@
 package ru.mesh.expressive.ui.widgets
 
 import android.content.Context
+import android.os.SystemClock
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.AttendanceSummary
 import ru.mesh.expressive.data.model.FeedEventItem
@@ -19,11 +20,14 @@ import ru.mesh.expressive.data.model.VacationPeriodInfo
 import ru.mesh.expressive.ui.components.computeNextSchoolDayInfo
 import ru.mesh.expressive.ui.components.matchesNextSchoolDay
 import ru.mesh.expressive.util.DateUtils
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ActiveLessonStatus(
     val currentLesson: LessonScheduleItem?,
@@ -70,7 +74,8 @@ data class WidgetSnapshot(
     val widgetFontScale: Float = 1.0f,
     val widgetFontWeightDelta: Int = 0,
     val fiveColorThreshold: Double = 4.50,
-    val expiredPointsCount: Int = 0
+    val expiredPointsCount: Int = 0,
+    val widgetTickIntervalSec: Int = 60
 ) {
     // Compatibility helpers for previews
     val pendingHomeworks: List<HomeworkItem> get() = tomorrowPendingHomeworks
@@ -196,16 +201,89 @@ data class WidgetSnapshot(
 
 object WidgetStateReader {
 
+    private const val CACHE_TTL_MS = 1_500L
+    private const val BATCH_MAX_WALL_DRIFT_MS = 15_000L
+
+    private val ISO_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+    private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+
+    private data class CachedSnapshot(
+        val snapshot: WidgetSnapshot,
+        val elapsedMs: Long,
+        val wallMs: Long,
+        val dateIso: String
+    )
+
+    private val cacheLock = Any()
+    private val batchDepth = AtomicInteger(0)
+
+    @Volatile
+    private var cachedSnapshot: CachedSnapshot? = null
+
+    fun invalidateCache() {
+        synchronized(cacheLock) {
+            cachedSnapshot = null
+        }
+    }
+
+    internal fun beginBatch() {
+        invalidateCache()
+        batchDepth.incrementAndGet()
+    }
+
+    internal fun endBatch() {
+        if (batchDepth.decrementAndGet() <= 0) {
+            batchDepth.set(0)
+            invalidateCache()
+        }
+    }
+
+    private fun isCacheValid(
+        entry: CachedSnapshot,
+        elapsedNow: Long,
+        nowMs: Long,
+        todayIso: String
+    ): Boolean {
+        if (entry.dateIso != todayIso) return false
+        val inBatch = batchDepth.get() > 0
+        val maxAgeMs = if (inBatch) BATCH_MAX_WALL_DRIFT_MS else CACHE_TTL_MS
+        return (inBatch || (elapsedNow - entry.elapsedMs in 0L..CACHE_TTL_MS)) &&
+            kotlin.math.abs(nowMs - entry.wallMs) <= maxAgeMs
+    }
+
     fun read(context: Context, nowMs: Long = System.currentTimeMillis()): WidgetSnapshot {
+        val todayIso = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate().format(ISO_DATE_FORMATTER)
+        val elapsedNow = SystemClock.elapsedRealtime()
+        cachedSnapshot?.let { entry ->
+            if (isCacheValid(entry, elapsedNow, nowMs, todayIso)) {
+                return entry.snapshot
+            }
+        }
+        synchronized(cacheLock) {
+            val elapsedCheck = SystemClock.elapsedRealtime()
+            cachedSnapshot?.let { entry ->
+                if (isCacheValid(entry, elapsedCheck, nowMs, todayIso)) {
+                    return entry.snapshot
+                }
+            }
+            val fresh = readFresh(context, nowMs)
+            cachedSnapshot = CachedSnapshot(
+                snapshot = fresh,
+                elapsedMs = SystemClock.elapsedRealtime(),
+                wallMs = nowMs,
+                dateIso = todayIso
+            )
+            return fresh
+        }
+    }
+
+    private fun readFresh(context: Context, nowMs: Long): WidgetSnapshot {
         val session = SessionManager(context)
         val profile: StudentProfile? = runCatching { session.cachedProfile }.getOrNull()
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val todayStr = sdf.format(Date(nowMs))
-        val tomorrowCal = Calendar.getInstance().apply {
-            timeInMillis = nowMs
-            add(Calendar.DAY_OF_YEAR, 1)
-        }
-        val tomorrowStr = sdf.format(tomorrowCal.time)
+        val nowZoned = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
+        val todayDate = nowZoned.toLocalDate()
+        val todayStr = todayDate.format(ISO_DATE_FORMATTER)
+        val tomorrowStr = todayDate.plusDays(1).format(ISO_DATE_FORMATTER)
 
         val weekSchedule = runCatching { session.cachedWeekSchedule }.getOrNull().orEmpty()
         val rawToday = weekSchedule[todayStr]
@@ -291,17 +369,7 @@ object WidgetStateReader {
         )
 
         val gpa = computeGpa(profile, orderedSubjects, showWeighted)
-        val recentMarks = rawSubjects
-            .flatMap { subj ->
-                subj.marks.map { m ->
-                    if (m.subject.isBlank()) m.copy(subject = subj.subject, subjectId = subj.subjectId)
-                    else m
-                }
-            }
-            .distinctBy { m ->
-                if (m.id.isNotBlank()) m.id
-                else "${m.subject}_${m.date}_${m.rawValue}_${m.createdAt}"
-            }
+        val recentMarks = collectUniqueMarks(rawSubjects)
             .sortedWith(
                 compareByDescending<MarkItem> {
                     it.date.substringBefore("T").trim().ifBlank { it.createdAt?.substringBefore("T")?.trim().orEmpty() }
@@ -312,17 +380,7 @@ object WidgetStateReader {
                 }
             )
             .take(15)
-        val periodMarks = orderedSubjects
-            .flatMap { subj ->
-                subj.marks.map { m ->
-                    if (m.subject.isBlank()) m.copy(subject = subj.subject, subjectId = subj.subjectId)
-                    else m
-                }
-            }
-            .distinctBy { m ->
-                if (m.id.isNotBlank()) m.id
-                else "${m.subject}_${m.date}_${m.rawValue}_${m.createdAt}"
-            }
+        val periodMarks = collectUniqueMarks(orderedSubjects)
         val activePoints = periodMarks.count { mark ->
             val hasPoint = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
             hasPoint && !mark.isPointExpired && !mark.isPointCorrected
@@ -346,7 +404,7 @@ object WidgetStateReader {
 
         val vacation = computeUpcomingVacation(periodsSchedules, nowMs)
         val nextExam = session.cachedGovExams.orEmpty().firstOrNull()
-        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMs))
+        val timeFmt = nowZoned.toLocalTime().format(TIME_FORMATTER)
 
         return WidgetSnapshot(
             isLoggedIn = session.isLoggedIn,
@@ -381,7 +439,8 @@ object WidgetStateReader {
             widgetFontScale = session.widgetFontScale,
             widgetFontWeightDelta = session.widgetFontWeightDelta,
             fiveColorThreshold = session.fiveColorThreshold.toDouble(),
-            expiredPointsCount = expiredPoints
+            expiredPointsCount = expiredPoints,
+            widgetTickIntervalSec = session.widgetTickIntervalSec
         )
     }
 
@@ -412,6 +471,19 @@ object WidgetStateReader {
             processed
         }
     }
+
+    private fun collectUniqueMarks(subjects: List<SubjectSummary>): List<MarkItem> =
+        subjects
+            .flatMap { subj ->
+                subj.marks.map { m ->
+                    if (m.subject.isBlank()) m.copy(subject = subj.subject, subjectId = subj.subjectId)
+                    else m
+                }
+            }
+            .distinctBy { m ->
+                if (m.id.isNotBlank()) m.id
+                else "${m.subject}_${m.date}_${m.rawValue}_${m.createdAt}"
+            }
 
     private fun computeGpa(
         profile: StudentProfile?,
@@ -550,15 +622,8 @@ object WidgetStateReader {
         nowMs: Long
     ): VacationPeriodInfo? {
         if (periods.isEmpty()) return null
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val todayCal = Calendar.getInstance().apply {
-            timeInMillis = nowMs
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val todayStr = sdf.format(todayCal.time)
+        val todayDate = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate()
+        val todayStr = todayDate.format(ISO_DATE_FORMATTER)
 
         val vacationDays = periods
             .filter {
@@ -569,16 +634,16 @@ object WidgetStateReader {
             .sortedBy { it.date }
 
         val firstDay = vacationDays.firstOrNull() ?: return null
-        val startDate = runCatching { sdf.parse(firstDay.date) }.getOrNull() ?: return null
-        val diffDays = TimeUnit.MILLISECONDS.toDays(startDate.time - todayCal.timeInMillis).toInt()
+        val startDate = runCatching { LocalDate.parse(firstDay.date, ISO_DATE_FORMATTER) }.getOrNull() ?: return null
+        val diffDays = ChronoUnit.DAYS.between(todayDate, startDate).toInt()
         val isCurrent = diffDays <= 0
 
         var count = 1
         var prevDate = startDate
         for (i in 1 until vacationDays.size) {
-            val d = runCatching { sdf.parse(vacationDays[i].date) }.getOrNull() ?: break
-            val gap = TimeUnit.MILLISECONDS.toDays(d.time - prevDate.time)
-            if (gap <= 2) {
+            val d = runCatching { LocalDate.parse(vacationDays[i].date, ISO_DATE_FORMATTER) }.getOrNull() ?: break
+            val gap = ChronoUnit.DAYS.between(prevDate, d)
+            if (gap <= 2L) {
                 count += gap.toInt().coerceAtLeast(1)
                 prevDate = d
             } else {
@@ -589,7 +654,7 @@ object WidgetStateReader {
         return VacationPeriodInfo(
             title = firstDay.title.ifBlank { "Каникулы" },
             startDate = firstDay.date,
-            endDate = sdf.format(prevDate),
+            endDate = prevDate.format(ISO_DATE_FORMATTER),
             daysTotal = count,
             isCurrent = isCurrent,
             isUpcoming = !isCurrent,

@@ -158,6 +158,7 @@ import ru.mesh.expressive.ui.viewmodel.MainTab
 import kotlin.math.roundToInt
 
 private val ExpressiveSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 700f)
+private val HEX_COLOR_REGEX = Regex("^#[0-9A-F]{6}$")
 
 @Composable
 private fun AppearanceCardHeader(
@@ -686,7 +687,7 @@ private fun CustomColorPickerDialog(
                         val cleaned = raw.uppercase().take(7)
                         hexInput = cleaned
                         val normalized = if (cleaned.startsWith("#")) cleaned else "#$cleaned"
-                        if (normalized.matches(Regex("^#[0-9A-F]{6}$"))) {
+                        if (normalized.matches(HEX_COLOR_REGEX)) {
                             runCatching {
                                 val parsed = AndroidColor.parseColor(normalized)
                                 val hsv = FloatArray(3)

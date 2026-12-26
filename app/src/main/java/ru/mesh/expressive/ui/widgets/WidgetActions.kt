@@ -104,14 +104,19 @@ object WidgetUpdateManager {
 
     suspend fun updateAllWidgets(context: Context) {
         if (!runCatching { hasAnyWidgetsPlaced(context) }.getOrDefault(false)) return
-        runCatching { ScheduleWidget().updateAll(context) }
-        runCatching { MarksWidget().updateAll(context) }
-        runCatching { HomeworkWidget().updateAll(context) }
-        runCatching { CarouselWidgetUpdater.updateAll(context) }
-        runCatching { CountdownWidget().updateAll(context) }
-        runCatching { DashboardWidget().updateAll(context) }
-        runCatching { EventsAttendanceWidget().updateAll(context) }
-        runCatching { scheduleNextTick(context) }
+        WidgetStateReader.beginBatch()
+        try {
+            runCatching { ScheduleWidget().updateAll(context) }
+            runCatching { MarksWidget().updateAll(context) }
+            runCatching { HomeworkWidget().updateAll(context) }
+            runCatching { CarouselWidgetUpdater.updateAll(context) }
+            runCatching { CountdownWidget().updateAll(context) }
+            runCatching { DashboardWidget().updateAll(context) }
+            runCatching { EventsAttendanceWidget().updateAll(context) }
+            runCatching { scheduleNextTick(context) }
+        } finally {
+            WidgetStateReader.endBatch()
+        }
     }
 
     fun triggerAsyncUpdate(context: Context) {
@@ -143,7 +148,7 @@ object WidgetUpdateManager {
         val appContext = context.applicationContext
         val nowMs = System.currentTimeMillis()
         val snapshot = WidgetStateReader.read(appContext, nowMs)
-        val tickMs = (SessionManager(appContext).widgetTickIntervalSec.coerceIn(30, 300)) * 1000L
+        val tickMs = (snapshot.widgetTickIntervalSec.coerceIn(30, 300)) * 1000L
         val intervalMs = when {
             snapshot.schedule.currentLesson != null -> {
                 val endMs = parseTodayTimeMs(snapshot.schedule.currentLesson.endTime, nowMs)

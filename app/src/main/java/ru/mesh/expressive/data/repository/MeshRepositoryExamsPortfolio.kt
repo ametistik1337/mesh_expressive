@@ -84,6 +84,8 @@ internal suspend fun MeshRepository.fetchExamsInternal(
                 _govExams.value = list
                 sessionManager.cachedGovExams = list
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("MeshExams", "govexams/list error", e)
         }
@@ -99,7 +101,7 @@ internal suspend fun MeshRepository.fetchExamsInternal(
             }
             if (egeOgeResp.isSuccessful && egeOgeResp.body() != null) {
                 val root = egeOgeResp.body()!!
-                val gson = com.google.gson.Gson()
+                val gson = sharedGson
                 val levels: List<EgeOgeLevelDTO> = when {
                     root.isJsonArray -> root.asJsonArray.mapNotNull { el ->
                         try { gson.fromJson(el, EgeOgeLevelDTO::class.java) } catch (_: Exception) { null }
@@ -123,6 +125,8 @@ internal suspend fun MeshRepository.fetchExamsInternal(
                     sessionManager.cachedEgeOgeExams = flattened
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("MeshExams", "egeoge error", e)
         }
@@ -145,6 +149,8 @@ suspend fun MeshRepository.fetchExamTasks(examId: Long): EgeOgeSubjectDetailDTO?
     try {
         val resp = MeshNetworkClient.uchebnikExamsApi.getExamTasks(examId = examId)
         if (resp.isSuccessful) resp.body() else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Exception) {
         null
     }
@@ -154,6 +160,8 @@ suspend fun MeshRepository.fetchTaskMaterials(examId: Long, taskId: Long): EgeOg
     try {
         val resp = MeshNetworkClient.uchebnikExamsApi.getTaskMaterials(examId = examId, taskId = taskId)
         if (resp.isSuccessful) resp.body() else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Exception) {
         null
     }
@@ -171,6 +179,8 @@ suspend fun MeshRepository.resolveExamMaterialUrl(materialType: String, material
         if (resp.isSuccessful) {
             resp.body()?.url?.takeIf { it.isNotBlank() } ?: resp.body()?.previewUrl?.takeIf { it.isNotBlank() }
         } else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Exception) {
         null
     }
@@ -197,6 +207,8 @@ internal suspend fun MeshRepository.fetchPortfolioInternal(
                 personGuid = activeGuid,
                 size = 9999
             ).body()?.data.orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) { emptyList() }
     }
 
@@ -208,6 +220,8 @@ internal suspend fun MeshRepository.fetchPortfolioInternal(
                 personGuid = activeGuid,
                 size = 200
             ).body()?.data.orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) { emptyList() }
     }
 
@@ -220,6 +234,8 @@ internal suspend fun MeshRepository.fetchPortfolioInternal(
             )
             android.util.Log.d("MeshPortfolio", "diagRating code=${resp.code()} years=${resp.body()?.data?.size}")
             resp.body()?.data.orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) { emptyList() }
     }
 
@@ -381,6 +397,8 @@ suspend fun MeshRepository.fetchPortfolioItemDetail(entityType: String, id: Long
             id = id
         )
         if (resp.isSuccessful) resp.body()?.data else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Exception) {
         null
     }
@@ -425,6 +443,8 @@ suspend fun MeshRepository.fetchCollegeStudentCard(forceRefresh: Boolean = true)
                 _collegeStudentCard.value
             }
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         _collegeStudentCardError.value = e.localizedMessage ?: "Сетевая ошибка"
         _collegeStudentCard.value
@@ -454,6 +474,8 @@ suspend fun MeshRepository.createCollegeStudentCardQr(): StudentCardQrDTO? = wit
         } else {
             null
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Exception) {
         null
     }
@@ -499,6 +521,8 @@ suspend fun MeshRepository.fetchCollegeAttestation(
             _collegeAttestationError.value = "Ошибка загрузки зачетной книжки (HTTP ${resp.code()})"
             existing
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         _collegeAttestationError.value = e.localizedMessage ?: "Сетевая ошибка"
         existing
@@ -543,6 +567,8 @@ suspend fun MeshRepository.downloadCollegeAttestationPdf(context: android.conten
         val gbNum = _studentProfile.value.gradeBookNumber.takeIf { it.isNotBlank() }?.let { "_$it" }.orEmpty()
         val fileName = "Зачетная_книжка${gbNum}.pdf"
         ru.mesh.expressive.util.MeshFileDownloader.saveResponseBody(context, body, fileName)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         ru.mesh.expressive.util.DownloadResult.Error(e.localizedMessage ?: "Ошибка выгрузки PDF")
     }
@@ -983,6 +1009,8 @@ suspend fun MeshRepository.fetchSoftSkills(
                 totalQuestionsCount = qaDto?.totalQuestionsCount ?: mergedGroups.sumOf { it.questions.size }
             )
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         _softSkillsState.value = _softSkillsState.value.copy(
             isLoading = false,
@@ -1048,7 +1076,7 @@ suspend fun MeshRepository.saveSoftSkillsSurvey(answers: Map<Long, Long>): Boole
             val rawBody = runCatching { resp.body()?.string() }.getOrNull().orEmpty()
             val parsedSurveyId = runCatching {
                 if (rawBody.isNotBlank()) {
-                    com.google.gson.Gson().fromJson(rawBody, SoftSkillsSaveSurveyResponseDTO::class.java)?.surveyId
+                    sharedGson.fromJson(rawBody, SoftSkillsSaveSurveyResponseDTO::class.java)?.surveyId
                 } else null
             }.getOrNull()
             fetchSoftSkills(state.selectedAcademicYearId, periodId)
@@ -1065,6 +1093,8 @@ suspend fun MeshRepository.saveSoftSkillsSurvey(answers: Map<Long, Long>): Boole
             )
             false
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         _softSkillsState.value = _softSkillsState.value.copy(
             isSaving = false,
@@ -1109,6 +1139,8 @@ suspend fun MeshRepository.deleteSoftSkillsSurvey(): Boolean = withContext(Dispa
             )
             false
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         _softSkillsState.value = _softSkillsState.value.copy(
             isSaving = false,

@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import android.util.Log
 import android.webkit.*
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -231,7 +232,9 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 try {
                                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
                                     context.startActivity(intent)
-                                } catch (_: Exception) {}
+                                } catch (e: Exception) {
+                                    Log.w("TestWebView", "Failed to open test URL in browser", e)
+                                }
                             }) {
                                 Icon(Icons.Rounded.OpenInBrowser, contentDescription = "В браузере")
                             }
@@ -408,7 +411,8 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                                 }
                                                 ctx.startActivity(intent)
                                                 true
-                                            } catch (_: Exception) {
+                                            } catch (e: Exception) {
+                                                Log.w("TestWebView", "Failed to handle external URL scheme: $scheme", e)
                                                 true
                                             }
                                         }
@@ -634,7 +638,9 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                         try {
                                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
                                             context.startActivity(intent)
-                                        } catch (_: Exception) {}
+                                        } catch (e: Exception) {
+                                            Log.w("TestWebView", "Failed to open fallback test URL in browser", e)
+                                        }
                                     }) {
                                         Text("В браузере")
                                     }
@@ -863,7 +869,8 @@ private suspend fun handleCdzExtractedPayload(
 
     val root = try {
         JSONObject(rawPayloadJson)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("TestWebView", "Failed to parse extracted CDZ payload JSON", e)
         withContext(Dispatchers.Main) {
             Toast.makeText(context, "Ошибка разбора данных со страницы", Toast.LENGTH_SHORT).show()
         }
@@ -932,7 +939,8 @@ internal suspend fun copyCdzImagesAndTextToClipboard(
                     ClipData.newUri(context.contentResolver, "ЦДЗ изображение ${idx + 1}", img.uri)
                 )
                 delay(350L)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("TestWebView", "Failed to copy CDZ image to clipboard", e)
             }
         }
         if (exportData.preparedImages.isNotEmpty()) {
@@ -983,7 +991,8 @@ internal fun saveCdzImagesToGallery(
                 resolver.update(outUri, doneValues, null, null)
             }
             saved++
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("TestWebView", "Failed to save CDZ image to gallery", e)
         }
     }
     return saved
@@ -1237,7 +1246,8 @@ internal fun prepareCdzImagesForClipboard(
                         bytes = resp.body?.bytes()
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("TestWebView", "Failed to download CDZ image: $url", e)
             }
         }
 
@@ -1250,7 +1260,8 @@ internal fun prepareCdzImagesForClipboard(
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 result.add(PreparedCdzImage(uri = uri, fileName = file.name))
                 saved = true
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("TestWebView", "Failed to cache CDZ image file", e)
             }
         }
         if (!saved && (url.startsWith("http://") || url.startsWith("https://"))) {
@@ -1575,17 +1586,17 @@ private fun applyWebViewDarkMode(webView: WebView, enabled: Boolean) {
 
 private fun formatAiResponseText(raw: String): AnnotatedString {
     val cleaned = raw
-        .replace(Regex("```[a-zA-Z0-9_-]*\\r?\\n?"), "")
+        .replace(CODE_FENCE_REGEX, "")
         .replace("```", "")
-        .replace(Regex("\\$\\$([^$]+)\\$\\$")) { it.groupValues[1].trim() }
-        .replace(Regex("(?<!\\\\)\\$([^$\\n]+)\\$")) { it.groupValues[1].trim() }
+        .replace(BLOCK_LATEX_REGEX) { it.groupValues[1].trim() }
+        .replace(INLINE_LATEX_REGEX) { it.groupValues[1].trim() }
         .trim()
 
     val lines = cleaned.lines()
     return buildAnnotatedString {
         lines.forEachIndexed { lineIdx, rawLine ->
             val trimmedStart = rawLine.trimStart()
-            val headingMatch = Regex("^(#{1,6})\\s+(.+)$").find(trimmedStart)
+            val headingMatch = MD_HEADING_REGEX.find(trimmedStart)
             if (headingMatch != null) {
                 val headingText = headingMatch.groupValues[2].trim()
                 pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
@@ -1608,6 +1619,10 @@ private fun formatAiResponseText(raw: String): AnnotatedString {
     }
 }
 
+private val CODE_FENCE_REGEX = Regex("```[a-zA-Z0-9_-]*\\r?\\n?")
+private val BLOCK_LATEX_REGEX = Regex("\\$\\$([^$]+)\\$\\$")
+private val INLINE_LATEX_REGEX = Regex("(?<!\\\\)\\$([^$\\n]+)\\$")
+private val MD_HEADING_REGEX = Regex("^(#{1,6})\\s+(.+)$")
 private val INLINE_MD_TOKEN_REGEX = Regex("(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|`[^`\\n]+`|\\*[^*\\n]+\\*)")
 
 private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {

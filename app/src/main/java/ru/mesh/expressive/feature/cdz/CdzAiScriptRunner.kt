@@ -4,6 +4,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ru.mesh.expressive.data.repository.CdzSolveClient
 
+private val FENCED_JSON_BLOCK_REGEX = Regex(
+    "```(?:json|javascript|typescript|ts|js)?\\s*([\\s\\S]*?)```",
+    RegexOption.IGNORE_CASE
+)
+private val SEMI_OR_NEWLINE_SPLIT_REGEX = Regex("[;\n]+")
+private val MATCH_PAIR_REGEX = Regex("""^([A-Za-zА-Яа-я0-9]+)\s*(?:->|→|[-:=])\s*(.+)$""")
+private val MATCH_LIST_SPLIT_REGEX = Regex("[,;\n]+")
+private val VAR_ASSIGNMENT_PREFIX_REGEX = Regex("""^[A-Za-zА-Яа-я]+\s*=\s*""")
+private val FRACTION_REGEX = Regex("""^(-?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$""")
+private val NUMBER_EXTRACT_REGEX = Regex("""-?\d+(?:\.\d+)?""")
+private val WHITESPACE_COLLAPSE_REGEX = Regex("""\s+""")
+private val OPTION_PREFIX_REGEX = Regex("""^([A-Za-zА-Яа-я]|\d+)[).:]\s*(.+)$""")
+private val NEGATIVE_NUMBER_REGEX = Regex("""-\s*\d""")
+private val COORD_PARTS_SPLIT_REGEX = Regex("""[\s,;:xX/|_\-]+""")
+
 enum class CdzPromptMode {
     NORMAL,
     SCRIPT,
@@ -446,7 +461,7 @@ private fun extractTaskNumber(obj: JSONObject): Int? {
 }
 
 private fun extractJsonPayload(raw: String): String? {
-    val fenced = Regex("```(?:json|javascript|typescript|ts|js)?\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
+    val fenced = FENCED_JSON_BLOCK_REGEX
         .findAll(raw)
         .map { it.groupValues[1].trim() }
         .firstOrNull { it.startsWith("{") || it.startsWith("[") }
@@ -809,7 +824,7 @@ private fun toItemList(raw: Any?): List<Any?> = when (raw) {
             t.startsWith("[") -> runCatching { JSONArray(t) }.getOrNull()?.let { arr ->
                 (0 until arr.length()).map { arr.opt(it) }
             } ?: listOf(t)
-            t.contains(';') || t.contains('\n') -> t.split(Regex("[;\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            t.contains(';') || t.contains('\n') -> t.split(SEMI_OR_NEWLINE_SPLIT_REGEX).map { it.trim() }.filter { it.isNotEmpty() }
             t.contains(',') -> t.split(',').map { it.trim() }.filter { it.isNotEmpty() }
             t.length in 2..6 && t.all { it in 'a'..'z' || it in 'A'..'Z' || it in 'а'..'я' || it in 'А'..'Я' } ->
                 t.map { it.toString() }
@@ -845,7 +860,7 @@ private fun toMatchObject(raw: Any?, leftOptions: List<CdzOption>): JSONObject? 
                     }
                     else -> {
                         val s = item?.toString()?.trim().orEmpty()
-                        val m = Regex("""^([A-Za-zА-Яа-я0-9]+)\s*(?:->|→|[-:=])\s*(.+)$""").find(s)
+                        val m = MATCH_PAIR_REGEX.find(s)
                         if (m != null) {
                             obj.put(m.groupValues[1].trim(), m.groupValues[2].trim())
                         } else if (i in leftOptions.indices && s.isNotBlank()) {
@@ -862,8 +877,8 @@ private fun toMatchObject(raw: Any?, leftOptions: List<CdzOption>): JSONObject? 
             if (t.startsWith("{")) return runCatching { JSONObject(t) }.getOrNull()
             if (t.startsWith("[")) return runCatching { JSONArray(t) }.getOrNull()?.let { toMatchObject(it, leftOptions) }
             val obj = JSONObject()
-            t.split(Regex("[,;\n]+")).forEach { part ->
-                val m = Regex("""^([A-Za-zА-Яа-я0-9]+)\s*(?:->|→|[-:=])\s*(.+)$""").find(part.trim())
+            t.split(MATCH_LIST_SPLIT_REGEX).forEach { part ->
+                val m = MATCH_PAIR_REGEX.find(part.trim())
                 if (m != null) obj.put(m.groupValues[1].trim(), m.groupValues[2].trim())
             }
             return obj.takeIf { it.length() > 0 }
@@ -879,8 +894,8 @@ private fun parseFlexibleNumber(raw: String): Double? {
         .replace('\u00A0', ' ')
         .replace(',', '.')
     if (text.isBlank()) return null
-    text = text.replace(Regex("""^[A-Za-zА-Яа-я]+\s*=\s*"""), "").trim()
-    val frac = Regex("""^(-?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)$""").find(text)
+    text = text.replace(VAR_ASSIGNMENT_PREFIX_REGEX, "").trim()
+    val frac = FRACTION_REGEX.find(text)
     if (frac != null) {
         val num = frac.groupValues[1].toDoubleOrNull()
         val den = frac.groupValues[2].toDoubleOrNull()
@@ -888,7 +903,7 @@ private fun parseFlexibleNumber(raw: String): Double? {
     }
     val compact = text.replace(" ", "")
     compact.toDoubleOrNull()?.let { return it }
-    val numMatch = Regex("""-?\d+(?:\.\d+)?""").find(compact)
+    val numMatch = NUMBER_EXTRACT_REGEX.find(compact)
     return numMatch?.value?.toDoubleOrNull()
 }
 
@@ -907,7 +922,7 @@ private fun normalizeOptionText(value: String): String =
         .replace('\u00A0', ' ')
         .replace('−', '-')
         .replace('–', '-')
-        .replace(Regex("""\s+"""), " ")
+        .replace(WHITESPACE_COLLAPSE_REGEX, " ")
 
 private fun resolveOption(raw: Any?, options: List<CdzOption>): CdzOption? {
     if (raw == null || raw == JSONObject.NULL || options.isEmpty()) return null
@@ -932,7 +947,7 @@ private fun resolveOption(raw: Any?, options: List<CdzOption>): CdzOption? {
     letterToIndex(cleanToken)?.let { idx ->
         if (idx in options.indices) return options[idx]
     }
-    val prefixMatch = Regex("""^([A-Za-zА-Яа-я]|\d+)[).:]\s*(.+)$""").find(token)
+    val prefixMatch = OPTION_PREFIX_REGEX.find(token)
     if (prefixMatch != null) {
         val marker = prefixMatch.groupValues[1].lowercase()
         val body = normalizeOptionText(prefixMatch.groupValues[2])
@@ -971,33 +986,43 @@ private fun resolveGroup(raw: String, groups: List<CdzOption>): CdzOption? {
 
 private const val COORD_ROW_LABEL = """(?:row|r|строка|стр)"""
 private const val COORD_COL_LABEL = """(?:column|col|c|столбец|столб|стлб|ст)"""
+private val COORD_ROW_FIRST_REGEX = Regex(
+    """^(?:(?:cell|ячейка|table|таблица)\s*[#№]?\s*)?$COORD_ROW_LABEL\s*[:=]?\s*[#№]?\s*(\d+)\s*[,;:_\-\s]?\s*$COORD_COL_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
+    RegexOption.IGNORE_CASE
+)
+private val COORD_COL_FIRST_REGEX = Regex(
+    """^$COORD_COL_LABEL\s*[:=]?\s*[#№]?\s*(\d+)\s*[,;:_\-\s]?\s*$COORD_ROW_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
+    RegexOption.IGNORE_CASE
+)
+private val ROW_INDEX_KEY_REGEX = Regex(
+    """^$COORD_ROW_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
+    RegexOption.IGNORE_CASE
+)
+private val COL_INDEX_KEY_REGEX = Regex(
+    """^$COORD_COL_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
+    RegexOption.IGNORE_CASE
+)
 
 private fun parseCoordKey(key: String): Pair<Int, Int>? {
     val raw = key.trim().trim('(', ')', '[', ']', '{', '}').trim()
     if (raw.isEmpty()) return null
-    if (Regex("""-\s*\d""").containsMatchIn(raw)) return null
+    if (NEGATIVE_NUMBER_REGEX.containsMatchIn(raw)) return null
 
-    val rowFirst = Regex(
-        """^(?:(?:cell|ячейка|table|таблица)\s*[#№]?\s*)?$COORD_ROW_LABEL\s*[:=]?\s*[#№]?\s*(\d+)\s*[,;:_\-\s]?\s*$COORD_COL_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
-        RegexOption.IGNORE_CASE
-    ).find(raw)
+    val rowFirst = COORD_ROW_FIRST_REGEX.find(raw)
     if (rowFirst != null) {
         val r = rowFirst.groupValues[1].toIntOrNull()
         val c = rowFirst.groupValues[2].toIntOrNull()
         if (r != null && c != null) return r to c
     }
 
-    val colFirst = Regex(
-        """^$COORD_COL_LABEL\s*[:=]?\s*[#№]?\s*(\d+)\s*[,;:_\-\s]?\s*$COORD_ROW_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
-        RegexOption.IGNORE_CASE
-    ).find(raw)
+    val colFirst = COORD_COL_FIRST_REGEX.find(raw)
     if (colFirst != null) {
         val c = colFirst.groupValues[1].toIntOrNull()
         val r = colFirst.groupValues[2].toIntOrNull()
         if (r != null && c != null) return r to c
     }
 
-    val parts = raw.split(Regex("""[\s,;:xX/|_\-]+""")).filter { it.isNotEmpty() }
+    val parts = raw.split(COORD_PARTS_SPLIT_REGEX).filter { it.isNotEmpty() }
     if (parts.size != 2) return null
     val r = parts[0].toIntOrNull() ?: return null
     val c = parts[1].toIntOrNull() ?: return null
@@ -1007,19 +1032,13 @@ private fun parseCoordKey(key: String): Pair<Int, Int>? {
 private fun parseRowIndexKey(key: String): Int? {
     val raw = key.trim().trim('[', ']', '(', ')')
     raw.toIntOrNull()?.let { return it.takeIf { v -> v >= 0 } }
-    return Regex(
-        """^$COORD_ROW_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
-        RegexOption.IGNORE_CASE
-    ).find(raw)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it >= 0 }
+    return ROW_INDEX_KEY_REGEX.find(raw)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it >= 0 }
 }
 
 private fun parseColumnIndexKey(key: String): Int? {
     val raw = key.trim().trim('[', ']', '(', ')')
     raw.toIntOrNull()?.let { return it.takeIf { v -> v >= 0 } }
-    return Regex(
-        """^$COORD_COL_LABEL\s*[:=]?\s*[#№]?\s*(\d+)$""",
-        RegexOption.IGNORE_CASE
-    ).find(raw)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it >= 0 }
+    return COL_INDEX_KEY_REGEX.find(raw)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it >= 0 }
 }
 
 private fun jsonKeys(obj: JSONObject): List<String> {
@@ -1579,4 +1598,4 @@ private fun extractTableCellText(value: Any?): String = when (value) {
         }
     }
     else -> value.toString()
-}.replace(Regex("""\s+"""), " ").trim()
+}.replace(WHITESPACE_COLLAPSE_REGEX, " ").trim()

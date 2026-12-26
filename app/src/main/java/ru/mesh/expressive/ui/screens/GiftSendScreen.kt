@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -634,7 +635,7 @@ fun GiftSendScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(parallels) { parallel ->
+                                    items(parallels, key = { it }) { parallel ->
                                         M3ExpressiveToggleChip(
                                             selected = parallel == selectedParallel,
                                             onClick = {
@@ -666,7 +667,7 @@ fun GiftSendScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        items(lettersForParallel) { (_, letter, cls) ->
+                                        itemsIndexed(lettersForParallel, key = { idx, (_, letter, cls) -> "${cls.uid}_${letter}_${idx}" }) { _, (_, letter, cls) ->
                                             M3ExpressiveToggleChip(
                                                 selected = cls.uid == selectedSchoolClassUid,
                                                 onClick = { viewModel.selectSchoolClass(cls.uid) },

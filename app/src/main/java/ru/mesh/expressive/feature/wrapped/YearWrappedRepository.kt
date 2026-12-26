@@ -23,6 +23,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private val HOURS_REGEX = Regex("(\\d+)\\s*ч")
+private val MINUTES_REGEX = Regex("(\\d+)\\s*м")
+
 /**
  * Сборщик полных итогов КАЛЕНДАРНОГО года (1 января — 31 декабря) по API МЭШ.
  *
@@ -1285,8 +1288,8 @@ class YearWrappedRepository(
 
     private fun parseDurationMinutes(raw: String?): Int? {
         if (raw.isNullOrBlank() || raw == "-") return null
-        val hMatch = Regex("(\\d+)\\s*ч").find(raw)
-        val mMatch = Regex("(\\d+)\\s*м").find(raw)
+        val hMatch = HOURS_REGEX.find(raw)
+        val mMatch = MINUTES_REGEX.find(raw)
         if (hMatch != null || mMatch != null) {
             val h = hMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val m = mMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
