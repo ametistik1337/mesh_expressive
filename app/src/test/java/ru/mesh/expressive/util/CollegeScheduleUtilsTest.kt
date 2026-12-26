@@ -329,4 +329,22 @@ class CollegeScheduleUtilsTest {
         assertFalse(merged[5].isMergedPair)
         assertEquals(0, merged[6].lessonNumber)
     }
+
+    @Test
+    fun `mergeConsecutiveCollegePairs merges 20min break but not 30min gap`() {
+        val lessons = listOf(
+            LessonScheduleItem(id = "1", subject = "Алгебра", lessonNumber = 1, startTime = "09:15", endTime = "10:00"),
+            LessonScheduleItem(id = "2", subject = "Алгебра", lessonNumber = 2, startTime = "10:20", endTime = "11:05"),
+            LessonScheduleItem(id = "3", subject = "Геометрия", lessonNumber = 3, startTime = "11:05", endTime = "11:50"),
+            LessonScheduleItem(id = "4", subject = "Геометрия", lessonNumber = 4, startTime = "12:20", endTime = "13:05")
+        )
+
+        val merged = CollegeScheduleUtils.mergeConsecutiveCollegePairs(lessons)
+        assertEquals(3, merged.size)
+        assertTrue(merged[0].isMergedPair)
+        assertEquals("09:15", merged[0].startTime)
+        assertEquals("11:05", merged[0].endTime)
+        assertFalse(merged[1].isMergedPair)
+        assertFalse(merged[2].isMergedPair)
+    }
 }

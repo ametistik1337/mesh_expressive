@@ -78,6 +78,8 @@ import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.ViewStream
+import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material.icons.rounded.Wallpaper
 
@@ -1157,13 +1159,16 @@ fun OnboardingGuideOverlay(
                                                 )
                                             }
                                             val selectedMenu = menuStyleOptions.find { it.first == menuStyle } ?: menuStyleOptions.first()
-                                            M3ConnectedButtonGroup(
+                                            M3ExpandingIconToolbar(
                                                 items = menuStyleOptions,
                                                 selectedItem = selectedMenu,
                                                 onItemSelected = { onSelectMenuStyle(it.first) },
                                                 label = { it.second },
-                                                showCheckmark = true,
-                                                scrollable = false
+                                                icon = {
+                                                    if (it.first == "NEW") Icons.Rounded.ViewStream else Icons.Rounded.Menu
+                                                },
+                                                useBackdropBlur = false,
+                                                expandAllIfFits = true
                                             )
                                         }
                                     }
@@ -1211,13 +1216,16 @@ fun OnboardingGuideOverlay(
                                             )
                                         }
                                         val selectedDock = dockOptions.find { it.first == dockStyle } ?: dockOptions.first()
-                                        M3ConnectedButtonGroup(
+                                        M3ExpandingIconToolbar(
                                             items = dockOptions,
                                             selectedItem = selectedDock,
                                             onItemSelected = { onSelectDockStyle(it.first) },
                                             label = { it.second },
-                                            showCheckmark = true,
-                                            scrollable = false
+                                            icon = {
+                                                if (it.first == "CAPSULE") Icons.Rounded.ViewCarousel else Icons.Rounded.ViewWeek
+                                            },
+                                            useBackdropBlur = false,
+                                            expandAllIfFits = true
                                         )
 
                                         AnimatedVisibility(
@@ -1242,13 +1250,14 @@ fun OnboardingGuideOverlay(
                                                 }
                                                 val selectedRight = actionOptions.find { it.first == dockRightAction }
                                                     ?: actionOptions.first()
-                                                M3ConnectedButtonGroup(
+                                                M3SplitFilterButton(
                                                     items = actionOptions,
                                                     selectedItem = selectedRight,
                                                     onItemSelected = { onSelectDockRightAction(it.first) },
                                                     label = { it.second },
-                                                    showCheckmark = true,
-                                                    scrollable = true
+                                                    leadingIcon = Icons.Rounded.TouchApp,
+                                                    useBackdropBlur = false,
+                                                    modifier = Modifier.fillMaxWidth()
                                                 )
                                             }
                                         }

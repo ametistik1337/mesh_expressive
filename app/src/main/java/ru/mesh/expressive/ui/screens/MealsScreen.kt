@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.remote.RegionRegistry
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
 import ru.mesh.expressive.ui.components.ObrkartaCabinetDialog
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
@@ -594,7 +596,7 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                     }
 
                     if (hasBuffet && hasCanteen) {
-                        ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                        M3ExpandingIconToolbar(
                             items = listOf("ALL", "CANTEEN", "BUFFET"),
                             selectedItem = menuFilter,
                             onItemSelected = { menuFilter = it },
@@ -605,7 +607,16 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                                     else -> "Всё"
                                 }
                             },
-                            scrollable = false
+                            icon = {
+                                when (it) {
+                                    "CANTEEN" -> Icons.Rounded.Restaurant
+                                    "BUFFET" -> Icons.Rounded.RestaurantMenu
+                                    else -> Icons.Rounded.Apps
+                                }
+                            },
+                            useBackdropBlur = false,
+                            expandAllIfFits = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 

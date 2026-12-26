@@ -90,9 +90,11 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MenuOpen
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -800,13 +802,12 @@ fun DockStylePickerCard(
                     )
                 }
                 val selectedAction = actionOptions.find { it.first == rightAction } ?: actionOptions.first()
-                M3ConnectedButtonGroup(
+                M3SplitFilterButton(
                     items = actionOptions,
                     selectedItem = selectedAction,
                     onItemSelected = { onSelectRightAction(it.first) },
                     label = { it.second },
-                    showCheckmark = true,
-                    scrollable = true
+                    leadingIcon = Icons.Rounded.Tune
                 )
             }
         }
@@ -826,13 +827,12 @@ fun DockStylePickerCard(
                 )
             }
             val selectedSearch = searchOptions.find { it.first == searchPlacement } ?: searchOptions.first()
-            M3ConnectedButtonGroup(
+            M3SplitFilterButton(
                 items = searchOptions,
                 selectedItem = selectedSearch,
                 onItemSelected = { onSelectSearchPlacement(it.first) },
                 label = { it.second },
-                showCheckmark = true,
-                scrollable = true
+                leadingIcon = Icons.Rounded.Search
             )
         }
 
@@ -849,13 +849,12 @@ fun DockStylePickerCard(
                 )
             }
             val selectedMenuStyle = menuStyleOptions.find { it.first == menuStyle } ?: menuStyleOptions.first()
-            M3ConnectedButtonGroup(
+            M3ExpandingIconToolbar(
                 items = menuStyleOptions,
                 selectedItem = selectedMenuStyle,
                 onItemSelected = { onSelectMenuStyle(it.first) },
                 label = { it.second },
-                showCheckmark = true,
-                scrollable = true
+                icon = { if (it.first == "OLD") Icons.Rounded.MenuOpen else Icons.Rounded.ViewAgenda }
             )
         }
 
@@ -876,13 +875,12 @@ fun DockStylePickerCard(
                 )
             }
             val selectedEvents = eventsOptions.find { it.first == eventsFeedPlacement } ?: eventsOptions.first()
-            M3ConnectedButtonGroup(
+            M3SplitFilterButton(
                 items = eventsOptions,
                 selectedItem = selectedEvents,
                 onItemSelected = { onSelectEventsFeedPlacement(it.first) },
                 label = { it.second },
-                showCheckmark = true,
-                scrollable = true
+                leadingIcon = Icons.Rounded.Notifications
             )
         }
     }
@@ -1547,12 +1545,13 @@ fun DrawerVisibilityDialog(
                         )
                     }
                     val selectedStyle = styleOptions.find { it.first == menuStyle } ?: styleOptions.first()
-                    M3ConnectedButtonGroup(
+                    M3ExpandingIconToolbar(
                         items = styleOptions,
                         selectedItem = selectedStyle,
                         onItemSelected = { onSelectMenuStyle(it.first) },
                         label = { it.second },
-                        showCheckmark = true
+                        icon = { if (it.first == "OLD") Icons.Rounded.MenuOpen else Icons.Rounded.ViewAgenda },
+                        useBackdropBlur = false
                     )
                 }
 
@@ -2044,12 +2043,14 @@ fun MenuButtonContextMenuBody(
                         )
                     }
                     val selected = styleOptions.find { it.first == menuStyle } ?: styleOptions.first()
-                    M3ConnectedButtonGroup(
+                    M3ExpandingIconToolbar(
                         items = styleOptions,
                         selectedItem = selected,
                         onItemSelected = { onSelectMenuStyle(it.first) },
                         label = { it.second },
-                        showCheckmark = true
+                        icon = { if (it.first == "OLD") Icons.Rounded.MenuOpen else Icons.Rounded.ViewAgenda },
+                        useBackdropBlur = false,
+                        expandAllIfFits = true
                     )
                 }
             }
@@ -2115,12 +2116,14 @@ fun MenuButtonContextMenu(
                         )
                     }
                     val selected = styleOptions.find { it.first == menuStyle } ?: styleOptions.first()
-                    M3ConnectedButtonGroup(
+                    M3ExpandingIconToolbar(
                         items = styleOptions,
                         selectedItem = selected,
                         onItemSelected = { onSelectMenuStyle(it.first) },
                         label = { it.second },
-                        showCheckmark = true
+                        icon = { if (it.first == "OLD") Icons.Rounded.MenuOpen else Icons.Rounded.ViewAgenda },
+                        useBackdropBlur = false,
+                        expandAllIfFits = true
                     )
                 }
             }
@@ -2150,7 +2153,7 @@ fun ScheduleDisplaySettingsSheet(
         Triple("Номера кабинетов на виджетах", "Отображать кабинет в виджетах расписания", Icons.Rounded.Widgets),
         Triple("Имена учителей в расписании", "Показывать ФИО преподавателя на карточках уроков", Icons.Rounded.Person),
         Triple("Бейджи замен и отмен", "Подсвечивать замену учителя и отмену урока", Icons.Rounded.SwapHoriz),
-        Triple("Объединять уроки в пары", "Группировать одинаковые подряд идущие уроки колледжа в пару", Icons.Rounded.MergeType),
+        Triple("Объединять уроки в пары", "Группировать одинаковые подряд идущие уроки в пару", Icons.Rounded.MergeType),
         Triple("Иконки расписания колледжа", "Звёздочки и маркеры начала/числа пар на днях", Icons.Rounded.AutoAwesome),
         Triple("Компактный вид карточек", "Уменьшенные карточки уроков для плотного списка", Icons.Rounded.ViewAgenda),
         Triple("Скрывать пустые дни", "Убирать из недельной полоски дни без уроков", Icons.Rounded.EventBusy),

@@ -69,13 +69,13 @@ data class WidgetSnapshot(
     val widgetFontId: String = ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM,
     val widgetFontScale: Float = 1.0f,
     val widgetFontWeightDelta: Int = 0,
-    val fiveColorThreshold: Double = 4.50
+    val fiveColorThreshold: Double = 4.50,
+    val expiredPointsCount: Int = 0
 ) {
     // Compatibility helpers for previews
     val pendingHomeworks: List<HomeworkItem> get() = tomorrowPendingHomeworks
     val totalPendingHomeworkCount: Int get() = tomorrowPendingCount
     val tomorrowHomeworkCount: Int get() = tomorrowPendingCount
-    val expiredPointsCount: Int get() = 0
 
     companion object {
         fun demo(): WidgetSnapshot {
@@ -291,9 +291,46 @@ object WidgetStateReader {
         )
 
         val gpa = computeGpa(profile, orderedSubjects, showWeighted)
-        val allMarks = orderedSubjects.flatMap { it.marks }
-            .sortedByDescending { it.createdAt ?: it.date }
-        val activePoints = allMarks.count { (it.isPoint || !it.pointDate.isNullOrBlank()) && !it.isPointCorrected }
+        val recentMarks = rawSubjects
+            .flatMap { subj ->
+                subj.marks.map { m ->
+                    if (m.subject.isBlank()) m.copy(subject = subj.subject, subjectId = subj.subjectId)
+                    else m
+                }
+            }
+            .distinctBy { m ->
+                if (m.id.isNotBlank()) m.id
+                else "${m.subject}_${m.date}_${m.rawValue}_${m.createdAt}"
+            }
+            .sortedWith(
+                compareByDescending<MarkItem> {
+                    it.date.substringBefore("T").trim().ifBlank { it.createdAt?.substringBefore("T")?.trim().orEmpty() }
+                }.thenByDescending {
+                    it.createdAt.orEmpty()
+                }.thenByDescending {
+                    it.id.toLongOrNull() ?: 0L
+                }
+            )
+            .take(15)
+        val periodMarks = orderedSubjects
+            .flatMap { subj ->
+                subj.marks.map { m ->
+                    if (m.subject.isBlank()) m.copy(subject = subj.subject, subjectId = subj.subjectId)
+                    else m
+                }
+            }
+            .distinctBy { m ->
+                if (m.id.isNotBlank()) m.id
+                else "${m.subject}_${m.date}_${m.rawValue}_${m.createdAt}"
+            }
+        val activePoints = periodMarks.count { mark ->
+            val hasPoint = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
+            hasPoint && !mark.isPointExpired && !mark.isPointCorrected
+        }
+        val expiredPoints = periodMarks.count { mark ->
+            val hasPoint = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
+            hasPoint && mark.isPointExpired && !mark.isPointCorrected
+        }
 
         // Homework STRICTLY for tomorrow / next school day (matches HomeworkScreen & DashboardScreen)
         val nextSchoolDayInfo = computeNextSchoolDayInfo()
@@ -319,7 +356,7 @@ object WidgetStateReader {
             gpa = gpa,
             showWeightedGpa = showWeighted,
             activePeriodTitle = activePeriod?.shortTitle?.ifBlank { activePeriod.title } ?: "Оценки",
-            recentMarks = allMarks.take(15),
+            recentMarks = recentMarks,
             subjects = orderedSubjects,
             activePointsCount = activePoints,
             tomorrowDayTitle = nextSchoolDayInfo.dayTitle,
@@ -343,7 +380,8 @@ object WidgetStateReader {
             widgetFontId = session.widgetFontId,
             widgetFontScale = session.widgetFontScale,
             widgetFontWeightDelta = session.widgetFontWeightDelta,
-            fiveColorThreshold = session.fiveColorThreshold.toDouble()
+            fiveColorThreshold = session.fiveColorThreshold.toDouble(),
+            expiredPointsCount = expiredPoints
         )
     }
 

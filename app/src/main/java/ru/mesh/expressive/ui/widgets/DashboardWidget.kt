@@ -371,28 +371,91 @@ private fun DashboardWideSplit(snapshot: WidgetSnapshot, palette: WidgetPalette)
                     onClick = openAppTabAction(MainTab.MARKS),
                     modifier = GlanceModifier.fillMaxWidth().defaultWeight()
                 ) {
-                    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val (gpaBg, gpaFg) = WidgetThemeResolver.gpaColors(snapshot.gpa, palette.isDarkActive, snapshot.fiveColorThreshold)
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
                             modifier = GlanceModifier.defaultWeight(),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             WidgetFontText(
-                                text = "GPA $gpaStr",
+                                text = "Оценки",
                                 color = palette.active.onSurface,
-                                fontSizeSp = 12f,
+                                fontSizeSp = 11f,
                                 fontWeight = FontWeight.Bold,
-                                maxWidthDp = 74f
+                                maxLines = 1,
+                                maxWidthDp = 80f
                             )
                         }
-                        snapshot.recentMarks.take(3).forEach { m ->
-                            Spacer(GlanceModifier.width(3.dp))
-                            ExpressiveMarkPill(
-                                text = m.rawValue.ifBlank { m.value.toString() },
-                                markValue = m.value,
-                                isDark = palette.isDarkActive,
-                                size = 22.dp,
-                                cornerRadius = 6.dp
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(99.dp)
+                                .background(ColorProvider(if (snapshot.gpa > 0.0) gpaBg else palette.active.surfaceContainerHighest))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            WidgetFontText(
+                                text = gpaStr,
+                                color = if (snapshot.gpa > 0.0) gpaFg else palette.active.onSurfaceVariant,
+                                fontSizeSp = 10f,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                maxWidthDp = 44f
                             )
+                        }
+                    }
+                    Spacer(GlanceModifier.height(4.dp))
+                    val maxRows = if (LocalSize.current.height >= 150.dp) 3 else 2
+                    val marksToShow = snapshot.recentMarks.take(maxRows)
+                    if (marksToShow.isEmpty()) {
+                        WidgetFontText(
+                            text = "Оценок пока нет",
+                            color = palette.active.onSurfaceVariant,
+                            fontSizeSp = 10f,
+                            maxLines = 1,
+                            maxWidthDp = 120f
+                        )
+                    } else {
+                        marksToShow.forEachIndexed { idx, m ->
+                            if (idx > 0) Spacer(GlanceModifier.height(3.dp))
+                            Row(
+                                modifier = GlanceModifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = GlanceModifier.defaultWeight(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    WidgetFontText(
+                                        text = m.subject.ifBlank { "Предмет" },
+                                        color = palette.active.onSurfaceVariant,
+                                        fontSizeSp = 10f,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        maxWidthDp = 96f
+                                    )
+                                }
+                                if (m.weight > 1.0) {
+                                    Spacer(GlanceModifier.width(4.dp))
+                                    val weightLabel = if (m.weight % 1.0 == 0.0) "×${m.weight.toInt()}" else "×${m.weight}"
+                                    WidgetFontText(
+                                        text = weightLabel,
+                                        color = palette.active.onSurfaceVariant,
+                                        fontSizeSp = 9f,
+                                        maxLines = 1,
+                                        maxWidthDp = 28f
+                                    )
+                                }
+                                Spacer(GlanceModifier.width(4.dp))
+                                ExpressiveMarkPill(
+                                    mark = m,
+                                    isDark = palette.isDarkActive,
+                                    size = 20.dp,
+                                    cornerRadius = 6.dp
+                                )
+                            }
                         }
                     }
                 }
@@ -500,26 +563,68 @@ private fun DashboardExpanded(snapshot: WidgetSnapshot, palette: WidgetPalette) 
             Spacer(GlanceModifier.width(8.dp))
             ExpressiveInnerCard(
                 palette = palette,
+                padding = 8.dp,
                 onClick = openAppTabAction(MainTab.MARKS),
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight()
             ) {
                 WidgetFontText(
-                    text = "Предметы",
+                    text = "Оценки",
                     color = palette.active.onSurface,
                     fontSizeSp = 12f,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     maxWidthDp = 120f
                 )
                 Spacer(GlanceModifier.height(4.dp))
-                snapshot.subjects.take(2).forEach { subj ->
-                    val avg = subj.getEffectiveAverage(snapshot.showWeightedGpa)
+                val latestMarks = snapshot.recentMarks.take(3)
+                if (latestMarks.isEmpty()) {
                     WidgetFontText(
-                        text = "${subj.subject}: ${if (avg > 0.0) String.format(Locale.US, "%.2f", avg) else "—"}",
+                        text = "Оценок пока нет",
                         color = palette.active.onSurfaceVariant,
                         fontSizeSp = 10f,
                         maxLines = 1,
                         maxWidthDp = 120f
                     )
+                } else {
+                    latestMarks.forEachIndexed { idx, m ->
+                        if (idx > 0) Spacer(GlanceModifier.height(3.dp))
+                        Row(
+                            modifier = GlanceModifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ExpressiveMarkPill(
+                                mark = m,
+                                isDark = palette.isDarkActive,
+                                size = 18.dp,
+                                cornerRadius = 5.dp
+                            )
+                            Spacer(GlanceModifier.width(5.dp))
+                            Box(
+                                modifier = GlanceModifier.defaultWeight(),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                WidgetFontText(
+                                    text = m.subject.ifBlank { "Предмет" },
+                                    color = palette.active.onSurface,
+                                    fontSizeSp = 10f,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    maxWidthDp = 82f
+                                )
+                            }
+                            val dateStr = formatWidgetMarkDateShort(m.date.ifBlank { m.createdAt })
+                            if (dateStr.isNotBlank()) {
+                                Spacer(GlanceModifier.width(4.dp))
+                                WidgetFontText(
+                                    text = dateStr,
+                                    color = palette.active.onSurfaceVariant,
+                                    fontSizeSp = 9f,
+                                    maxLines = 1,
+                                    maxWidthDp = 34f
+                                )
+                            }
+                        }
+                    }
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 WidgetFontText(

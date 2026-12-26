@@ -1,6 +1,5 @@
 package ru.mesh.expressive.feature.wrapped
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -72,7 +71,6 @@ fun YearWrappedScreen(
     onClose: () -> Unit,
     smokeVariant: WrappedSmokeVariant = WrappedSmokeVariant.VORTEX_MIST
 ) {
-    BackHandler(onBack = onClose)
     val screenHaptics = rememberWrappedHaptics()
 
     // Полностью отключаем влияние обоев и полупрозрачности карточек из настроек приложения

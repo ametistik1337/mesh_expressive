@@ -1300,7 +1300,9 @@ object MeshNetworkClient {
             normalizedPath.startsWith("/api/family/mobile/v1/schedule") ||
             normalizedPath.startsWith("/api/family/mobile/v1/homeworks") ||
             normalizedPath.startsWith("/api/family/mobile/v1/lesson_schedule_items") ||
-            normalizedPath.startsWith("/api/family/mobile/v1/subject_marks")
+            normalizedPath.startsWith("/api/family/mobile/v1/subject_marks") ||
+            path.startsWith("/api/ej/workbook/") ||
+            path.startsWith("/api/profeducation/workbook/")
     }
 
     internal fun is403RefreshCandidatePath(path: String): Boolean {
@@ -1481,15 +1483,24 @@ object MeshNetworkClient {
         }
 
         val isEjOrProfCore = path.startsWith("/api/ej/core/family/") || path.startsWith("/api/profeducation/core/family/")
+        val isWorkbookOrAttachmentsPath = path.startsWith("/api/ej/workbook/") ||
+            path.startsWith("/api/profeducation/workbook/") ||
+            path.startsWith("/api/ej/attachments/") ||
+            path.startsWith("/api/profeducation/attachments/")
         if (region.isCollege && !path.contains("/acl/") && !path.startsWith("/api/family/web/") && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", collegeRoleId)
             reqChanged = true
-        } else if (region.isMoscowRegion && !region.isCollege && (isFamilyMobilePath || isEjOrProfCore) && request.header("X-Mes-RoleId") == null) {
+        } else if (region.isMoscowRegion && !region.isCollege && (isFamilyMobilePath || isEjOrProfCore || isWorkbookOrAttachmentsPath) && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", if (collegeRoleId == "2") "2" else "1")
             reqChanged = true
         }
-        if (isEjOrProfCore && request.header("Accept-Language") != "ru") {
+        if ((isEjOrProfCore || isWorkbookOrAttachmentsPath) && request.header("Accept-Language") != "ru") {
             reqBuilder.header("Accept-Language", "ru")
+            reqChanged = true
+        }
+        // По официальному schoolApiInstance (dnevnik_3.93.3 / college_mesh) commonHeaders всегда содержат client-type: diary-mobile
+        if (isWorkbookOrAttachmentsPath && request.header("client-type") == null) {
+            reqBuilder.addHeader("client-type", "diary-mobile")
             reqChanged = true
         }
         if (region.isCollege && path.startsWith("/api/family/materials/") && request.header("x-mes-globalroleid") != collegeRoleId) {
@@ -1534,14 +1545,13 @@ object MeshNetworkClient {
         }
 
         val authHeader = request.header("Authorization")
-        // В официальных бандлах (dnevnik / college_mesh) для /api/family/mobile/ и /api/profeducation/{core,eventcalendar,ispp}
-        // флаг isOldAuthNeed=false: передаётся только Authorization: Bearer без Auth-Token.
+        // В официальных бандлах (dnevnik / college_mesh) для /api/family/mobile/, /api/ej/workbook/, /api/ej/attachments/
+        // и /api/profeducation/{core,eventcalendar,ispp,workbook,attachments} передаётся только Authorization: Bearer без Auth-Token.
         val needsAuthToken = path.contains("/acl/") ||
             path.startsWith("/api/family/web/") ||
             path.startsWith("/api/family/materials/") ||
-            path.startsWith("/api/ej/") ||
+            (path.startsWith("/api/ej/") && !isWorkbookOrAttachmentsPath) ||
             path.startsWith("/api/profeducation/partners/") ||
-            path.startsWith("/api/profeducation/workbook/") ||
             path.startsWith("/api/avatarmanagement/") ||
             (region.isCollege && isFamilyMobilePath && (forceAuthTokenHeader == "1" || RegionRegistry.collegeForceAuthToken))
         if (needsAuthToken &&

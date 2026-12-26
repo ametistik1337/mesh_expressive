@@ -395,12 +395,18 @@ fun EditableDashboardBlockWrapper(
 
     Box(
         modifier = modifier
-            .onGloballyPositioned { coords ->
-                rootCoords = coords
-                val rect = coords.boundsInRoot()
-                latestBounds = rect
-                onBoundsChanged(rect)
-            }
+            .then(
+                if (isEditMode) {
+                    Modifier.onGloballyPositioned { coords ->
+                        rootCoords = coords
+                        val rect = coords.boundsInRoot()
+                        latestBounds = rect
+                        onBoundsChanged(rect)
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer { alpha = slotAlpha }
             .then(
                 if (isEditMode) {

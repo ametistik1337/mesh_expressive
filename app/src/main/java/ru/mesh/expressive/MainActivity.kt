@@ -298,7 +298,13 @@ fun MeshMainApp(
     val isGiftSendActive by viewModel.isGiftSendActive.collectAsState()
     val isYearWrappedActive by viewModel.isYearWrappedActive.collectAsState()
     val yearWrappedUiState by viewModel.yearWrappedUiState.collectAsState()
+    val yearWrappedAnchorRef = remember { arrayOfNulls<Rect>(1) }
     var yearWrappedAnchorRect by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(isYearWrappedActive) {
+        if (isYearWrappedActive) {
+            yearWrappedAnchorRect = yearWrappedAnchorRef[0]
+        }
+    }
     val calculatorSubject by viewModel.calculatorSubject.collectAsState()
     val isCalculatorActive = calculatorSubject != null
     val hasModalScreen = isCalculatorActive || isGiftSendActive || isYearWrappedActive
@@ -332,6 +338,7 @@ fun MeshMainApp(
     var predictiveBackEdge by remember { mutableIntStateOf(0) }
     var predictiveBackDyPx by remember { mutableFloatStateOf(0f) }
     var isBackCompleting by remember { mutableStateOf(false) }
+    var backCompletingIsModal by remember { mutableStateOf(false) }
     var frozenPrevTab by remember { mutableStateOf<MainTab?>(null) }
     val density = LocalDensity.current
 
@@ -387,6 +394,7 @@ fun MeshMainApp(
     ) { progressFlow ->
         var startTouchY: Float? = null
         isBackCompleting = false
+        backCompletingIsModal = false
         commitBackAnim.snapTo(0f)
         try {
             progressFlow.collect { backEvent ->
@@ -409,6 +417,7 @@ fun MeshMainApp(
                 coroutineScope.launch { topMenuState.close() }
             } else {
                 isBackCompleting = true
+                backCompletingIsModal = hasModalScreen
                 frozenPrevTab = previousTab
                 commitBackAnim.snapTo(0f)
                 commitBackAnim.animateTo(
@@ -433,6 +442,7 @@ fun MeshMainApp(
                 }
                 repeat(2) { androidx.compose.runtime.withFrameNanos { } }
                 isBackCompleting = false
+                backCompletingIsModal = false
                 frozenPrevTab = null
                 predictiveBackAnim.snapTo(0f)
                 commitBackAnim.snapTo(0f)
@@ -440,6 +450,7 @@ fun MeshMainApp(
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             isBackCompleting = false
+            backCompletingIsModal = false
             frozenPrevTab = null
             coroutineScope.launch {
                 commitBackAnim.snapTo(0f)
@@ -613,9 +624,10 @@ fun MeshMainApp(
             ru.mesh.expressive.ui.components.PredictiveBackPhysics.BACK_PARALLAX_FACTOR
 
         val hasTransparentWallpaper = MaterialTheme.colorScheme.surface.alpha < 0.99f
+        val effectiveModalBack = hasModalScreen || (isBackCompleting && backCompletingIsModal)
 
         val activePrevTab = if (isBackCompleting) (frozenPrevTab ?: previousTab) else previousTab
-        if (!hasModalScreen && (predictiveBackProgress > 0f || isBackCompleting) && !drawerState.isOpen && activePrevTab != null) {
+        if (!effectiveModalBack && (predictiveBackProgress > 0f || isBackCompleting) && !drawerState.isOpen && activePrevTab != null) {
             val prevTab = activePrevTab
             val prevAlpha = if (hasTransparentWallpaper) {
                 (g * 0.35f + slideFraction * 0.9f).coerceIn(0f, 1f)
@@ -692,15 +704,30 @@ fun MeshMainApp(
             }
         }
 
-        val baseLayerModifier = if (hasModalScreen) {
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = finalEnteringOffsetX
-                    if (hasTransparentWallpaper) {
-                        alpha = (g * 0.35f + slideFraction * 0.9f).coerceIn(0f, 1f)
+        val baseAlphaForOpaqueModal by animateFloatAsState(
+            targetValue = if (isCalculatorActive || isGiftSendActive) 0f else 1f,
+            animationSpec = spring(dampingRatio = 1f, stiffness = 600f),
+            label = "base_modal_alpha"
+        )
+        val baseLayerModifier = if (effectiveModalBack) {
+            if (predictiveBackProgress > 0f || isBackCompleting) {
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = finalEnteringOffsetX
+                        if (hasTransparentWallpaper) {
+                            alpha = (g * 0.35f + slideFraction * 0.9f).coerceIn(0f, 1f)
+                        }
                     }
-                }
+            } else if (isCalculatorActive || isGiftSendActive) {
+                // Скрываем базовый экран под калькулятором/отправкой подарка (и при обоях, когда surface прозрачный),
+                // не трогая baseLayer для YearWrapped (иначе сбивается точка старта чипа 2026).
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = baseAlphaForOpaqueModal }
+            } else {
+                Modifier.fillMaxSize()
+            }
         } else if ((predictiveBackProgress > 0f || isBackCompleting) && !drawerState.isOpen) {
             Modifier
                 .fillMaxSize()
@@ -796,17 +823,17 @@ fun MeshMainApp(
                         ) {
                             Spacer(modifier = Modifier.height(16.dp))
 
-                            // Profile Header Card
-                            Card(
+                            // Profile Header Card (M3 Expressive concentric inside 28dp drawer sheet)
+                            Surface(
+                                onClick = {
+                                    viewModel.selectTab(MainTab.SETTINGS)
+                                    coroutineScope.launch { drawerState.close() }
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                                    .clickable {
-                                        viewModel.selectTab(MainTab.SETTINGS)
-                                        coroutineScope.launch { drawerState.close() }
-                                    },
-                                shape = ExpressiveCardShape,
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Row(
                                     modifier = Modifier.padding(16.dp),
@@ -886,15 +913,15 @@ fun MeshMainApp(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             if (filteredCollegeServices.isNotEmpty()) {
                                 Text(
-                                    text = "КОЛЛЕДЖ",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
+                                    text = "Колледж",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 6.dp)
                                 )
                                 filteredCollegeServices.forEach { entry ->
                                     DrawerMenuItem(
@@ -911,17 +938,19 @@ fun MeshMainApp(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                                )
                             }
 
                             if (filteredSchoolServices.isNotEmpty()) {
-                                // Category: Школьные сервисы
                                 Text(
-                                    text = "ШКОЛЬНЫЕ СЕРВИСЫ",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
+                                    text = "Школьные сервисы",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 28.dp, top = 8.dp, bottom = 6.dp)
                                 )
                                 filteredSchoolServices.forEach { entry ->
                                     DrawerMenuItem(
@@ -938,17 +967,19 @@ fun MeshMainApp(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                                )
                             }
 
                             if (filteredAchievementServices.isNotEmpty()) {
-                                // Category: Активность и награды
                                 Text(
-                                    text = "АКТИВНОСТЬ И НАГРАДЫ",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
+                                    text = "Активность и награды",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 28.dp, top = 8.dp, bottom = 6.dp)
                                 )
                                 filteredAchievementServices.forEach { entry ->
                                     DrawerMenuItem(
@@ -965,19 +996,18 @@ fun MeshMainApp(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(12.dp))
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                                )
                             }
 
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            // Category: Система
                             Text(
-                                text = "СИСТЕМА",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
+                                text = "Система",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 28.dp, top = 8.dp, bottom = 6.dp)
                             )
                             filteredSystemServices.forEach { entry ->
                                 DrawerMenuItem(
@@ -1589,7 +1619,11 @@ fun MeshMainApp(
                             MainTab.DASHBOARD -> DashboardScreen(
                                 viewModel = viewModel,
                                 onNavigate = { viewModel.selectTab(it) },
-                                onYearWrappedAnchorChanged = { yearWrappedAnchorRect = it }
+                                onYearWrappedAnchorChanged = { rect ->
+                                    if (!isYearWrappedActive && predictiveBackProgress == 0f && !isBackCompleting) {
+                                        yearWrappedAnchorRef[0] = rect
+                                    }
+                                }
                             )
                             MainTab.SCHEDULE -> ScheduleScreen(viewModel = viewModel)
                             MainTab.HOMEWORK -> HomeworkScreen(viewModel = viewModel)
@@ -1635,7 +1669,11 @@ fun MeshMainApp(
                             MainTab.DASHBOARD -> DashboardScreen(
                                 viewModel = viewModel,
                                 onNavigate = { viewModel.selectTab(it) },
-                                onYearWrappedAnchorChanged = { yearWrappedAnchorRect = it }
+                                onYearWrappedAnchorChanged = { rect ->
+                                    if (!isYearWrappedActive && predictiveBackProgress == 0f && !isBackCompleting) {
+                                        yearWrappedAnchorRef[0] = rect
+                                    }
+                                }
                             )
                             MainTab.EXAMS -> PortfolioScreen(viewModel = viewModel, initialTabIndex = 3)
                             MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
@@ -1922,7 +1960,7 @@ fun MeshMainApp(
         }
         }
 
-        val modalPredictiveModifier = if ((predictiveBackProgress > 0f || isBackCompleting) && hasModalScreen) {
+        val modalPredictiveModifier = if ((predictiveBackProgress > 0f || isBackCompleting) && effectiveModalBack) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -1988,7 +2026,7 @@ fun MeshMainApp(
 
         ru.mesh.expressive.feature.wrapped.YearWrappedLauncherOverlay(
             visible = isYearWrappedActive,
-            anchorRect = yearWrappedAnchorRect,
+            anchorRect = if (isYearWrappedActive) (yearWrappedAnchorRef[0] ?: yearWrappedAnchorRect) else yearWrappedAnchorRect,
             year = ru.mesh.expressive.feature.wrapped.YearWrappedAvailability.targetCalendarYear(),
             predictiveBackProgress = if (isYearWrappedActive) predictiveBackProgress else 0f
         ) {
@@ -2261,32 +2299,46 @@ fun DrawerMenuItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    NavigationDrawerItem(
-        icon = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        label = {
-            Text(
-                text = label,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1
-            )
-        },
-        selected = isSelected,
-        onClick = onClick,
-        modifier = modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-        shape = PillShape,
-        colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer
+    // M3 Navigation Drawer spec (lwoorr6v-1 / mobm461s-1-3P-3p):
+    // активный элемент — CircleShape, высота 52-56dp, secondaryContainer / onSecondaryContainer
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 1.dp)
+            .height(52.dp)
+            .clip(CircleShape)
+            .background(containerColor, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(24.dp)
         )
-    )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
 }
 
 @Composable

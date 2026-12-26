@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -51,7 +52,7 @@ import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.repository.SoftSkillsDataMapper
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
@@ -138,6 +139,11 @@ fun SoftSkillsScreenContent(
             // 2. Academic Year Selector (if > 1 year)
             if (state.academicYears.size > 1) {
                 item {
+                    val selectedYear = state.academicYears.firstOrNull { it.id == state.selectedAcademicYearId }
+                        ?: state.academicYears.firstOrNull { it.isCurrent }
+                        ?: state.academicYears.first()
+                    val defaultYear = state.academicYears.firstOrNull { it.isCurrent }
+                        ?: state.academicYears.first()
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Учебный год",
@@ -145,22 +151,16 @@ fun SoftSkillsScreenContent(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.academicYears, key = { it.id }) { ay ->
-                                val isSelected = ay.id == state.selectedAcademicYearId
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { onSelectAcademicYear(ay.id) },
-                                    label = {
-                                        Text(
-                                            text = if (ay.isCurrent) "${ay.name} (текущий)" else ay.name,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    shape = PillShape
-                                )
-                            }
-                        }
+                        M3SplitFilterButton(
+                            items = state.academicYears,
+                            selectedItem = selectedYear,
+                            onItemSelected = { onSelectAcademicYear(it.id) },
+                            label = { if (it.isCurrent) "${it.name} (текущий)" else it.name },
+                            leadingIcon = Icons.Rounded.CalendarMonth,
+                            isActiveFilter = selectedYear.id != defaultYear.id,
+                            onReset = { onSelectAcademicYear(defaultYear.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -187,13 +187,15 @@ fun SoftSkillsScreenContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        M3ConnectedButtonGroup(
+                        M3SplitFilterButton(
                             items = state.periods,
                             selectedItem = selectedPeriod,
                             onItemSelected = { onSelectPeriod(it.periodId) },
                             label = { it.periodName },
-                            showIndicatorDot = { it.existTeacherAnswer },
-                            scrollable = state.periods.size > 3,
+                            subtitle = {
+                                if (it.existTeacherAnswer) "Есть оценка учителя" else null
+                            },
+                            leadingIcon = Icons.Rounded.CalendarMonth,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1104,12 +1106,20 @@ private fun SelfEvaluationModalSheet(
                                 val currentOpt = currentAnsId?.let { id ->
                                     options.firstOrNull { it.answerId == id }
                                 }
-                                M3ConnectedButtonGroup(
+                                M3SplitFilterButton(
                                     items = options,
                                     selectedItem = currentOpt,
-                                    onItemSelected = { opt -> selectedMap[q.questionId] = opt.answerId },
-                                    label = { "${it.answerWeight}%" },
-                                    scrollable = false,
+                                    onItemSelected = { opt ->
+                                        if (opt != null) selectedMap[q.questionId] = opt.answerId
+                                    },
+                                    label = { opt ->
+                                        if (opt != null) "${opt.answerWeight}%" else "Выбрать"
+                                    },
+                                    subtitle = { opt -> opt?.answer },
+                                    leadingIcon = Icons.Rounded.Edit,
+                                    isActiveFilter = currentOpt != null,
+                                    useBackdropBlur = false,
+                                    compact = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(

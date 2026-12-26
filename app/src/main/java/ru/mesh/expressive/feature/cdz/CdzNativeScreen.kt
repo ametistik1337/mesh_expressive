@@ -59,13 +59,14 @@ import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.KeyboardType
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
 import androidx.compose.material3.AlertDialog
 import ru.mesh.expressive.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1681,12 +1682,13 @@ internal fun CdzAutoFinishTimerDialog(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                M3ConnectedButtonGroup(
+                M3ExpandingIconToolbar(
                     items = listOf("INTERVAL", "EXACT_TIME"),
                     selectedItem = mode,
                     onItemSelected = { mode = it },
                     label = { if (it == "INTERVAL") "Через время" else "В точное время" },
-                    scrollable = false,
+                    icon = { if (it == "INTERVAL") Icons.Rounded.Timer else Icons.Rounded.Schedule },
+                    useBackdropBlur = false,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -50,7 +50,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,10 +61,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import ru.mesh.expressive.ui.viewmodel.MainTab
 
 data class DockSearchResultMinimal(
@@ -85,8 +91,13 @@ fun DockSearchBar(
     modifier: Modifier = Modifier
 ) {
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
+    val currentImeVisible by rememberUpdatedState(imeVisible)
+    val currentOnResultClick by rememberUpdatedState(onResultClick)
     var wasImeVisible by remember { mutableStateOf(false) }
+    var pendingResult by remember { mutableStateOf<DockSearchResultMinimal?>(null) }
     var lastNonEmptyResults by remember { mutableStateOf(results) }
     if (results.isNotEmpty()) {
         lastNonEmptyResults = results
@@ -96,14 +107,29 @@ fun DockSearchBar(
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
     )
 
+    fun handleResultSelected(item: DockSearchResultMinimal) {
+        if (pendingResult != null) return
+        pendingResult = item
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
+    }
+
+    LaunchedEffect(pendingResult) {
+        val target = pendingResult ?: return@LaunchedEffect
+        withTimeoutOrNull(450L) {
+            snapshotFlow { currentImeVisible }.first { !it }
+        }
+        currentOnResultClick(target)
     }
 
     LaunchedEffect(imeVisible) {
         if (imeVisible) {
             wasImeVisible = true
-        } else if (wasImeVisible) {
+        } else if (wasImeVisible && pendingResult == null) {
             onDismiss()
         }
     }
@@ -164,7 +190,7 @@ fun DockSearchBar(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 52.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable { onResultClick(item) }
+                                .clickable { handleResultSelected(item) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -264,7 +290,7 @@ fun DockSearchBar(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
                             onSearch = {
-                                results.firstOrNull()?.let { onResultClick(it) }
+                                results.firstOrNull()?.let { handleResultSelected(it) }
                             }
                         )
                     )

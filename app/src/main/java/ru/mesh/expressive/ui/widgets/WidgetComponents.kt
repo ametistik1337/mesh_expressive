@@ -35,6 +35,9 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import ru.mesh.expressive.R
 import ru.mesh.expressive.data.local.SessionManager
+import ru.mesh.expressive.data.model.MarkItem
+import ru.mesh.expressive.ui.components.formatMarkBadgeText
+import ru.mesh.expressive.ui.components.getMarkPlaqueColors
 import ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM
 import ru.mesh.expressive.ui.viewmodel.MainTab
 
@@ -155,15 +158,70 @@ fun ExpressiveInnerCard(
     )
 }
 
+fun formatWidgetMarkInlineText(mark: MarkItem): String {
+    val isPt = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
+    val base = formatMarkBadgeText(
+        rawValue = mark.rawValue,
+        numericValue = mark.value,
+        isPoint = isPt,
+        isExpired = mark.isPointExpired,
+        effectiveValue = mark.effectiveValue
+    )
+    val isCorrected = mark.isPointCorrected || mark.hasCorrection || mark.rawValue.contains("*")
+    return when {
+        isPt && !mark.isPointExpired && base != "•" -> "$base."
+        isCorrected && !isPt && !base.endsWith("*") -> "$base*"
+        else -> base
+    }
+}
+
+fun formatWidgetMarkDateShort(isoDate: String?): String {
+    val clean = isoDate?.substringBefore("T")?.substringBefore(" ")?.trim().orEmpty()
+    if (clean.length >= 10 && clean[4] == '-' && clean[7] == '-') {
+        return "${clean.substring(8, 10)}.${clean.substring(5, 7)}"
+    }
+    return clean
+}
+
+private fun markPillFontSizeSp(displayText: String, size: Dp): Float {
+    val baseSp = (size.value * 0.46f).coerceIn(9.5f, 13.5f)
+    val scaled = when {
+        displayText.length >= 4 -> baseSp * 0.62f
+        displayText.length == 3 -> baseSp * 0.70f
+        displayText.length == 2 -> baseSp * 0.84f
+        else -> baseSp
+    }
+    return scaled.coerceAtLeast(7.5f)
+}
+
 @Composable
 fun ExpressiveMarkPill(
-    text: String,
-    markValue: Int,
+    mark: MarkItem,
     isDark: Boolean,
-    size: Dp = 28.dp,
+    size: Dp = 24.dp,
     cornerRadius: Dp = 8.dp
 ) {
-    val (bg, fg) = WidgetThemeResolver.scoreColors(markValue, isDark)
+    val isPt = mark.isPoint || !mark.pointDate.isNullOrBlank() || mark.rawValue.endsWith(".") || mark.rawValue == "."
+    val isExpired = mark.isPointExpired
+    val isCorrected = mark.isPointCorrected || mark.hasCorrection || mark.rawValue.contains("*")
+    val (bg, fg, _) = getMarkPlaqueColors(
+        rawValue = mark.rawValue,
+        numericValue = mark.value,
+        isPoint = isPt,
+        isExpired = isExpired,
+        isDark = isDark
+    )
+    val baseText = formatMarkBadgeText(
+        rawValue = mark.rawValue,
+        numericValue = mark.value,
+        isPoint = isPt,
+        isExpired = isExpired,
+        effectiveValue = mark.effectiveValue
+    )
+    val displayText = if (isCorrected && !isPt && !baseText.endsWith("*")) "$baseText*" else baseText
+    val fontSizeSp = markPillFontSizeSp(displayText, size)
+    val maxWidthDp = (size.value - 2f).coerceAtLeast(16f)
+
     Box(
         modifier = GlanceModifier
             .size(size)
@@ -172,13 +230,94 @@ fun ExpressiveMarkPill(
         contentAlignment = Alignment.Center
     ) {
         WidgetFontText(
-            text = text,
+            text = displayText,
             color = fg,
-            fontSizeSp = 12f,
+            fontSizeSp = fontSizeSp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            maxWidthDp = 24f
+            maxWidthDp = maxWidthDp
         )
+        if (isPt) {
+            val dotColor = if (isExpired) {
+                if (isDark) Color(0xFFFF5252) else Color(0xFFD32F2F)
+            } else {
+                if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
+            }
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .padding(2.dp),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .size(4.dp)
+                        .cornerRadius(2.dp)
+                        .background(ColorProvider(dotColor))
+                ) {}
+            }
+        }
+    }
+}
+
+@Composable
+fun ExpressiveMarkPill(
+    text: String,
+    markValue: Int,
+    isDark: Boolean,
+    size: Dp = 28.dp,
+    cornerRadius: Dp = 8.dp
+) {
+    val trimmed = text.trim()
+    val isPt = trimmed.endsWith(".") || trimmed == "."
+    val (bg, fg, _) = getMarkPlaqueColors(
+        rawValue = trimmed,
+        numericValue = markValue,
+        isPoint = isPt,
+        isExpired = false,
+        isDark = isDark
+    )
+    val displayText = formatMarkBadgeText(
+        rawValue = trimmed,
+        numericValue = markValue,
+        isPoint = isPt,
+        isExpired = false,
+        effectiveValue = markValue
+    )
+    val fontSizeSp = markPillFontSizeSp(displayText, size)
+    val maxWidthDp = (size.value - 2f).coerceAtLeast(16f)
+
+    Box(
+        modifier = GlanceModifier
+            .size(size)
+            .cornerRadius(cornerRadius)
+            .background(ColorProvider(bg)),
+        contentAlignment = Alignment.Center
+    ) {
+        WidgetFontText(
+            text = displayText,
+            color = fg,
+            fontSizeSp = fontSizeSp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            maxWidthDp = maxWidthDp
+        )
+        if (isPt) {
+            val dotColor = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .padding(2.dp),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .size(4.dp)
+                        .cornerRadius(2.dp)
+                        .background(ColorProvider(dotColor))
+                ) {}
+            }
+        }
     }
 }
 

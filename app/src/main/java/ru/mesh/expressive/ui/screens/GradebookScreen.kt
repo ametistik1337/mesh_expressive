@@ -7,9 +7,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -33,7 +35,8 @@ import ru.mesh.expressive.data.remote.*
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
+import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
@@ -179,49 +182,67 @@ fun GradebookContent(
             }
 
             item {
-                M3ConnectedButtonGroup(
+                M3ExpandingIconToolbar(
                     items = GradebookCategory.entries,
                     selectedItem = activeCategory,
                     onItemSelected = onCategorySelected,
                     label = { it.title },
-                    showCheckmark = true,
-                    scrollable = true
+                    icon = { category ->
+                        when (category) {
+                            GradebookCategory.EXAMS_AND_TESTS -> Icons.Rounded.FactCheck
+                            GradebookCategory.COURSE_WORK -> Icons.Rounded.Description
+                            GradebookCategory.PRACTICE -> Icons.Rounded.Assignment
+                            GradebookCategory.GIA -> Icons.Rounded.School
+                        }
+                    }
                 )
             }
 
-            if (years.size > 1 && activeCategory != GradebookCategory.GIA) {
+            val showYears = years.size > 1 && activeCategory != GradebookCategory.GIA
+            val showSemesters = activeCategory != GradebookCategory.GIA && semesters.size > 1
+            if (showYears || showSemesters) {
                 item {
-                    val selectedYear = years.firstOrNull { it.academicYearId == activeYearId } ?: years.first()
-                    M3ConnectedButtonGroup(
-                        items = years,
-                        selectedItem = selectedYear,
-                        onItemSelected = { year ->
-                            year.academicYearId?.let(onYearSelected)
-                        },
-                        label = { year ->
-                            val course = year.classLevelName?.takeIf { it.isNotBlank() }
-                            val yr = year.academicYearName?.takeIf { it.isNotBlank() }
-                            listOfNotNull(course, yr).joinToString(" • ").ifBlank { "Учебный год" }
-                        },
-                        showCheckmark = false,
-                        scrollable = true
-                    )
-                }
-            }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (showYears) {
+                            val selectedYear = years.firstOrNull { it.academicYearId == activeYearId } ?: years.first()
+                            M3SplitFilterButton(
+                                items = years,
+                                selectedItem = selectedYear,
+                                onItemSelected = { year ->
+                                    year.academicYearId?.let(onYearSelected)
+                                },
+                                label = { year ->
+                                    val course = year.classLevelName?.takeIf { it.isNotBlank() }
+                                    val yr = year.academicYearName?.takeIf { it.isNotBlank() }
+                                    listOfNotNull(course, yr).joinToString(" • ").ifBlank { "Учебный год" }
+                                },
+                                leadingIcon = Icons.Rounded.CalendarMonth,
+                                isActiveFilter = false,
+                                compact = false
+                            )
+                        }
 
-            if (activeCategory != GradebookCategory.GIA && semesters.size > 1) {
-                item {
-                    val semesterIndices = semesters.indices.toList()
-                    M3ConnectedButtonGroup(
-                        items = semesterIndices,
-                        selectedItem = selectedSemesterIdx.coerceIn(semesterIndices.first(), semesterIndices.last()),
-                        onItemSelected = { selectedSemesterIdx = it },
-                        label = { idx ->
-                            semesters[idx].name?.takeIf { it.isNotBlank() } ?: "${idx + 1} семестр"
-                        },
-                        showCheckmark = false,
-                        scrollable = true
-                    )
+                        if (showSemesters) {
+                            val semesterIndices = semesters.indices.toList()
+                            M3SplitFilterButton(
+                                items = semesterIndices,
+                                selectedItem = selectedSemesterIdx.coerceIn(semesterIndices.first(), semesterIndices.last()),
+                                onItemSelected = { selectedSemesterIdx = it },
+                                label = { idx ->
+                                    semesters[idx].name?.takeIf { it.isNotBlank() } ?: "${idx + 1} семестр"
+                                },
+                                leadingIcon = Icons.Rounded.CalendarToday,
+                                isActiveFilter = false,
+                                compact = false
+                            )
+                        }
+                    }
                 }
             }
 
@@ -288,12 +309,21 @@ fun GradebookContent(
                                 GradebookDiplomaCard(diploma = diploma)
                             }
                         }
-                        itemsIndexed(forms) { idx, form ->
-                            GradebookGiaFormRow(
-                                form = form,
-                                index = idx,
-                                count = forms.size
-                            )
+                        if (forms.isNotEmpty()) {
+                            item(key = "gia_forms_group") {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    forms.forEachIndexed { idx, form ->
+                                        GradebookGiaFormRow(
+                                            form = form,
+                                            index = idx,
+                                            count = forms.size
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -311,30 +341,35 @@ fun GradebookContent(
                     } else {
                         forms.forEach { form ->
                             val sectionLabel = attestationFormTitle(form.attestationFormName)
-                            if (sectionLabel != null) {
-                                item(key = "header_${activeSemester?.attestationPeriodsId}_${form.attestationFormName}") {
-                                    Text(
-                                        text = sectionLabel,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
-                                    )
-                                }
-                            }
                             val subjects = form.subjects.orEmpty()
-                            itemsIndexed(
-                                items = subjects,
-                                key = { idx, subj ->
-                                    "${activeSemester?.attestationPeriodsId}_${form.attestationFormName}_${subj.subjectId}_${idx}"
+                            item(key = "form_${activeSemester?.attestationPeriodsId}_${form.attestationFormName}") {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (sectionLabel != null) {
+                                        Text(
+                                            text = sectionLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        subjects.forEachIndexed { idx, subj ->
+                                            GradebookSubjectRow(
+                                                subject = subj,
+                                                formName = form.attestationFormName,
+                                                index = idx,
+                                                count = subjects.size
+                                            )
+                                        }
+                                    }
                                 }
-                            ) { idx, subj ->
-                                GradebookSubjectRow(
-                                    subject = subj,
-                                    formName = form.attestationFormName,
-                                    index = idx,
-                                    count = subjects.size
-                                )
                             }
                         }
                     }

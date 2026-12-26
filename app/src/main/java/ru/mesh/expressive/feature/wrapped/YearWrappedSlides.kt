@@ -12,26 +12,35 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,6 +97,27 @@ private fun formatIntRu(n: Int): String =
 
 private fun formatGpa(v: Double): String =
     if (v > 0.0) String.format(Locale.US, "%.2f", v) else "—"
+
+private fun ruPlural(count: Int, one: String, few: String, many: String): String {
+    val mod100 = kotlin.math.abs(count) % 100
+    val mod10 = mod100 % 10
+    return when {
+        mod100 in 11..19 -> many
+        mod10 == 1 -> one
+        mod10 in 2..4 -> few
+        else -> many
+    }
+}
+
+private fun formatDaysLabel(totalMinutes: Int): String {
+    val days = totalMinutes / 1440.0
+    return if (days >= 10.0) {
+        val rounded = kotlin.math.round(days).toInt()
+        "$rounded ${ruPlural(rounded, "сутки", "суток", "суток")}"
+    } else {
+        String.format(Locale("ru"), "%.1f суток", days)
+    }
+}
 
 @Composable
 private fun StaggeredReveal(
@@ -1068,9 +1100,13 @@ private fun Slide10MonthlyChart(
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = m.shortLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isPeak) FontWeight.Black else FontWeight.Medium,
+                                text = m.fullName,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (isPeak) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isPeak) cs.primary else cs.onSurfaceVariant
                             )
                         }
@@ -1128,7 +1164,7 @@ private fun Slide11HalvesComparison(
         ) {
             StaggeredReveal(isActive, 220L, modifier = Modifier.weight(1f)) {
                 HalfYearTile(
-                    title = "СЕН — ОКТ",
+                    title = "Сентябрь —\nОктябрь",
                     gpa = formatGpa(halves.springGpa),
                     marks = "${halves.springMarksCount} оценок",
                     containerColor = cs.surfaceContainerHigh,
@@ -1138,7 +1174,7 @@ private fun Slide11HalvesComparison(
             }
             StaggeredReveal(isActive, 340L, modifier = Modifier.weight(1f)) {
                 HalfYearTile(
-                    title = "НОЯ — ЯНВ",
+                    title = "Ноябрь —\nЯнварь",
                     gpa = formatGpa(halves.autumnGpa),
                     marks = "${halves.autumnMarksCount} оценок",
                     containerColor = cs.primaryContainer,
@@ -1218,6 +1254,7 @@ private fun HalfYearTile(
 }
 
 // ======================= СЛАЙД 12: СЕРИЯ УСПЕХА =======================
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Slide12BestStreak(
     data: YearWrappedData,
@@ -1226,12 +1263,19 @@ private fun Slide12BestStreak(
     modifier: Modifier
 ) {
     val isPreview = LocalInspectionMode.current
+    val cs = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    var showStreakSheet by remember { mutableStateOf(false) }
+    val streakMarks = data.streakInfo.fivesStreakMarks
+    val hasDetails = streakMarks.isNotEmpty()
+
     val animStreak by animateIntAsState(
         targetValue = if (isActive || isPreview) data.streakInfo.bestFivesStreak else 0,
         animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
         label = "streak_anim"
     )
     val shownStreak = if (isPreview) data.streakInfo.bestFivesStreak else animStreak
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.Center,
@@ -1242,33 +1286,80 @@ private fun Slide12BestStreak(
         }
         Spacer(Modifier.height(16.dp))
         StaggeredReveal(isActive, 160L) {
-            Text(
-                text = "$shownStreak",
-                fontSize = 104.sp,
-                lineHeight = 100.sp,
-                fontWeight = FontWeight.Black,
-                color = palette.accent
-            )
-        }
-        StaggeredReveal(isActive, 280L) {
-            Text(
-                text = "пятёрок подряд",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = palette.onCanvas
-            )
+            Surface(
+                shape = RoundedCornerShape(32.dp),
+                color = cs.surfaceContainerHigh.copy(alpha = 0f),
+                modifier = Modifier.expressiveBounceClick(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showStreakSheet = true
+                    }
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "$shownStreak",
+                        fontSize = 104.sp,
+                        lineHeight = 100.sp,
+                        fontWeight = FontWeight.Black,
+                        color = palette.accent
+                    )
+                    Text(
+                        text = "${ruPlural(data.streakInfo.bestFivesStreak, "пятёрка", "пятёрки", "пятёрок")} подряд",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onCanvas
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
-        StaggeredReveal(isActive, 380L) {
-            Text(
-                text = data.streakInfo.fivesStreakRange,
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.onCanvasMuted
-            )
+        StaggeredReveal(isActive, 340L) {
+            Surface(
+                shape = PillShape,
+                color = cs.surfaceContainerHigh,
+                modifier = Modifier.expressiveBounceClick(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showStreakSheet = true
+                    }
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (hasDetails) "${data.streakInfo.fivesStreakRange} • Подробнее" else data.streakInfo.fivesStreakRange,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Открыть серию пятёрок",
+                        tint = cs.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(26.dp))
-        StaggeredReveal(isActive, 480L) {
-            Surface(shape = PillShape, color = palette.cardContainer) {
+        Spacer(Modifier.height(22.dp))
+        StaggeredReveal(isActive, 460L) {
+            Surface(
+                shape = PillShape,
+                color = palette.cardContainer,
+                modifier = Modifier.expressiveBounceClick(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showStreakSheet = true
+                    }
+                )
+            ) {
                 Text(
                     text = "Рекорд без троек (4 и 5): ${data.streakInfo.bestGoodStreak} подряд",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -1276,6 +1367,116 @@ private fun Slide12BestStreak(
                     fontWeight = FontWeight.SemiBold,
                     color = palette.onCard
                 )
+            }
+        }
+    }
+
+    if (showStreakSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showStreakSheet = false },
+            sheetState = sheetState,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = cs.surfaceContainerHigh.copy(alpha = 1f),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
+                Text(
+                    text = "Серия из ${data.streakInfo.bestFivesStreak} пятёрок подряд",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = data.streakInfo.fivesStreakRange,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(16.dp))
+                if (streakMarks.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        itemsIndexed(streakMarks) { idx, mark ->
+                            val segShape = ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape(idx, streakMarks.size)
+                            Surface(
+                                shape = segShape,
+                                color = cs.surfaceContainerLow.copy(alpha = 1f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = PillShape,
+                                        color = cs.primaryContainer.copy(alpha = 1f),
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "5",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Black,
+                                                color = cs.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = mark.subject,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = mark.controlForm,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = mark.dateFormatted,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = cs.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.surfaceContainerLow.copy(alpha = 1f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Подробный список оценок появится после загрузки данных дневника. Рекорд без троек (4 и 5): ${data.streakInfo.bestGoodStreak} подряд.",
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
     }
@@ -1330,13 +1531,20 @@ private fun Slide14SchoolTime(
     modifier: Modifier
 ) {
     val isPreview = LocalInspectionMode.current
+    val cs = MaterialTheme.colorScheme
     val st = data.schoolTime
-    val animMinutes by animateIntAsState(
-        targetValue = if (isActive || isPreview) st.totalMinutes else 0,
-        animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing),
-        label = "school_minutes"
+    val animHours by animateIntAsState(
+        targetValue = if (isActive || isPreview) st.totalHours else 0,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "school_hours"
     )
-    val shownMinutes = if (isPreview) st.totalMinutes else animMinutes
+    val shownHours = if (isPreview) st.totalHours else animHours
+    val daysEquivalent = remember(st.totalMinutes) { formatDaysLabel(st.totalMinutes) }
+    val totalSeconds = st.totalMinutes.toLong() * 60L
+    val formattedSeconds = remember(totalSeconds) {
+        NumberFormat.getIntegerInstance(Locale("ru")).format(totalSeconds)
+    }
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.Center,
@@ -1345,45 +1553,152 @@ private fun Slide14SchoolTime(
         StaggeredReveal(isActive, 0L) {
             SlideEyebrow("ВРЕМЯ В СТЕНАХ ШКОЛЫ", palette)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(20.dp))
         if (st.hasTurnstileData) {
-            StaggeredReveal(isActive, 160L) {
+            StaggeredReveal(isActive, 140L) {
                 Text(
-                    text = formatIntRu(shownMinutes),
-                    fontSize = 68.sp,
-                    lineHeight = 70.sp,
+                    text = formatIntRu(shownHours),
+                    fontSize = 84.sp,
+                    lineHeight = 84.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = (-2).sp,
+                    letterSpacing = (-3).sp,
                     color = palette.accent,
                     textAlign = TextAlign.Center
                 )
             }
-            StaggeredReveal(isActive, 280L) {
-                Text(
-                    text = "минут по данным турникета",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.onCanvas
-                )
+            StaggeredReveal(isActive, 220L) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${ruPlural(st.totalHours, "час", "часа", "часов")} в школе",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onCanvas,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "≈ $daysEquivalent • ${formatIntRu(st.totalMinutes)} ${ruPlural(st.totalMinutes, "минута", "минуты", "минут")}\n$formattedSeconds секунд",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.onCanvasMuted,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
             Spacer(Modifier.height(26.dp))
-            StaggeredReveal(isActive, 420L) {
+            StaggeredReveal(isActive, 360L) {
+                // Концентрическая M3 Expressive карточка: R_outer = 32dp, padding = 16dp -> R_inner = 16dp
                 M3HeroContainer(
-                    containerColor = palette.cardContainer,
+                    containerColor = cs.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        M3StatColumn("ЧАСОВ", formatIntRu(st.totalHours), palette.onCard.copy(alpha = 0.72f), palette.onCard)
-                        M3StatColumn("ДНЕЙ", "${st.totalDaysVisited}", palette.onCard.copy(alpha = 0.72f), palette.onCard)
-                        M3StatColumn("В ДЕНЬ", "${st.averageMinutesPerDay / 60}ч ${st.averageMinutesPerDay % 60}м", palette.onCard.copy(alpha = 0.72f), palette.onCard)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = palette.cardContainer,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "СУТОК ВСЕГО",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.onCard.copy(alpha = 0.72f),
+                                        letterSpacing = 0.8.sp
+                                    )
+                                    Text(
+                                        text = "≈ ${kotlin.math.round(st.totalMinutes / 1440.0).toInt()}",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = palette.onCard
+                                    )
+                                    Text(
+                                        text = "полных дней",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.onCard.copy(alpha = 0.78f)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = cs.surfaceContainerLow,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "УЧЕБНЫХ ДНЕЙ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                    Text(
+                                        text = "${st.totalDaysVisited}",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = cs.onSurface
+                                    )
+                                    Text(
+                                        text = "по турникету",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = cs.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "В среднем за день",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${st.averageMinutesPerDay / 60} ч ${st.averageMinutesPerDay % 60} мин",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.primary
+                                )
+                            }
+                        }
                     }
                 }
+            }
+            Spacer(Modifier.height(14.dp))
+            StaggeredReveal(isActive, 460L) {
+                val footerText = if (st.estimatedDaysCount > 0) {
+                    "по данным турникета (${st.estimatedDaysCount} ${ruPlural(st.estimatedDaysCount, "день", "дня", "дней")} без скана выхода — по среднему)"
+                } else {
+                    "по данным турникета"
+                }
+                Text(
+                    text = footerText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.onCanvasMuted,
+                    textAlign = TextAlign.Center
+                )
             }
         } else {
             StaggeredReveal(isActive, 160L) {
@@ -1898,7 +2213,7 @@ private fun Slide20SummaryCard(
                                     color = palette.onCard.copy(alpha = 0.72f)
                                 )
                                 Text(
-                                    text = "${formatIntRu(data.schoolTime.totalMinutes)} мин",
+                                    text = "${formatIntRu(data.schoolTime.totalHours)} ч • ≈ ${kotlin.math.round(data.schoolTime.totalMinutes / 1440.0).toInt()} сут",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.onCard

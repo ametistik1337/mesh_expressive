@@ -107,7 +107,7 @@ fun DashboardScreen(
     val todayIso = remember { java.time.LocalDate.now().toString() }
     val tomorrowIso = remember { java.time.LocalDate.now().plusDays(1).toString() }
 
-    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso, isCollegeMode, mergeCollegePairs) {
+    val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso, mergeCollegePairs) {
         val base = if (hideExtraActivities) {
             scheduleToday
                 .filterNot { it.isExtraActivity }
@@ -115,10 +115,10 @@ fun DashboardScreen(
         } else {
             scheduleToday
         }
-        val withPairs = if (isCollegeMode && mergeCollegePairs) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
+        val withPairs = if (mergeCollegePairs) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, todayIso, customClubs)
     }
-    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso, isCollegeMode, mergeCollegePairs) {
+    val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso, mergeCollegePairs) {
         val base = if (hideExtraActivities) {
             scheduleTomorrow
                 .filterNot { it.isExtraActivity }
@@ -126,7 +126,7 @@ fun DashboardScreen(
         } else {
             scheduleTomorrow
         }
-        val withPairs = if (isCollegeMode && mergeCollegePairs) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
+        val withPairs = if (mergeCollegePairs) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, tomorrowIso, customClubs)
     }
 
@@ -431,10 +431,16 @@ fun DashboardContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                rootOriginInRoot = coords.boundsInRoot().topLeft
-                rootSizePx = coords.size
-            }
+            .then(
+                if (isEditMode) {
+                    Modifier.onGloballyPositioned { coords ->
+                        rootOriginInRoot = coords.boundsInRoot().topLeft
+                        rootSizePx = coords.size
+                    }
+                } else {
+                    Modifier
+                }
+            )
     ) {
         ExpressivePullToRefreshBox(
             isRefreshing = isRefreshing && !isEditMode,
@@ -449,9 +455,15 @@ fun DashboardContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
-                    .onGloballyPositioned { coords ->
-                        gridBoundsInRoot = coords.boundsInRoot()
-                    },
+                    .then(
+                        if (isEditMode) {
+                            Modifier.onGloballyPositioned { coords ->
+                                gridBoundsInRoot = coords.boundsInRoot()
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp)

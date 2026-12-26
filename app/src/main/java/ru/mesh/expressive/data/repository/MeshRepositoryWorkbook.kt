@@ -37,12 +37,14 @@ internal data class WorkbookRequestContext(
     val personId: String,
     val subsystem: String,
     val roleId: String,
+    val profileId: String?,
     val isCollege: Boolean
 )
 
 internal fun MeshRepository.resolveWorkbookContext(): WorkbookRequestContext? {
-    val token = sessionManager.authToken?.takeIf { it.isNotBlank() } ?: return null
-    val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
+    val rawToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+    if (rawToken.isBlank()) return null
+    val bearer = "Bearer $rawToken"
     val personId = _studentProfile.value.contingentGuid
         .ifBlank { sessionManager.cachedProfile?.contingentGuid.orEmpty() }
         .trim()
@@ -53,11 +55,13 @@ internal fun MeshRepository.resolveWorkbookContext(): WorkbookRequestContext? {
     } else {
         if (RegionRegistry.collegeRoleId == "2") "2" else "1"
     }
+    val profileId = sessionManager.profileId.takeIf { it.isNotBlank() }
     return WorkbookRequestContext(
         bearer = bearer,
         personId = personId,
         subsystem = region.mesSubsystem,
         roleId = roleId,
+        profileId = profileId,
         isCollege = region.isCollege
     )
 }
@@ -91,19 +95,19 @@ suspend fun MeshRepository.fetchWorkbookOverview(forceRefresh: Boolean = false) 
         val api = ru.mesh.expressive.data.remote.MeshExtendedNetworkClient.workbookApi
         coroutineScope {
             val periodsDeferred = async {
-                runCatching { api.getPeriods(ctx.bearer, ctx.subsystem, ctx.roleId) }.getOrNull()
+                runCatching { api.getPeriods(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.profileId) }.getOrNull()
             }
             val subjectsDeferred = async {
                 runCatching {
                     if (ctx.isCollege) {
-                        api.getSubjectsCollege(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.personId)
+                        api.getSubjectsCollege(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.profileId, ctx.personId)
                     } else {
-                        api.getSubjects(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.personId)
+                        api.getSubjects(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.profileId, ctx.personId)
                     }
                 }.getOrNull()
             }
             val latestDeferred = async {
-                runCatching { api.getLatestWorks(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.personId) }.getOrNull()
+                runCatching { api.getLatestWorks(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.profileId, ctx.personId) }.getOrNull()
             }
 
             val periodsResp = periodsDeferred.await()
@@ -129,8 +133,11 @@ suspend fun MeshRepository.fetchWorkbookOverview(forceRefresh: Boolean = false) 
             val allFailed = periodsResp?.isSuccessful != true &&
                 subjectsResp?.isSuccessful != true &&
                 latestResp?.isSuccessful != true
+            val anyUnauthorized = periodsResp?.code() == 401 ||
+                subjectsResp?.code() == 401 ||
+                latestResp?.code() == 401
             val firstCode = periodsResp?.code() ?: subjectsResp?.code() ?: latestResp?.code()
-            if (allFailed && firstCode == 401) {
+            if (anyUnauthorized) {
                 notifyUnauthorized()
             }
 
@@ -171,6 +178,7 @@ suspend fun MeshRepository.fetchWorkbookSubjectWorks(
             token = ctx.bearer,
             subsystem = ctx.subsystem,
             roleId = ctx.roleId,
+            profileId = ctx.profileId,
             subjectId = subjectId,
             personId = ctx.personId,
             startDate = startDate,
@@ -184,6 +192,7 @@ suspend fun MeshRepository.fetchWorkbookSubjectWorks(
             )
             mapped
         } else {
+            if (resp.code() == 401) notifyUnauthorized()
             _workbookState.value = _workbookState.value.copy(
                 isLoadingWorks = false,
                 subjectWorks = emptyList(),
@@ -223,6 +232,7 @@ suspend fun MeshRepository.fetchWorkbookWorkDetail(
             token = ctx.bearer,
             subsystem = ctx.subsystem,
             roleId = ctx.roleId,
+            profileId = ctx.profileId,
             personId = ctx.personId,
             workType = workType.apiValue,
             lessonScheduleItemId = lessonScheduleItemId
@@ -246,6 +256,7 @@ suspend fun MeshRepository.fetchWorkbookWorkDetail(
                 null
             }
             else -> {
+                if (resp.code() == 401) notifyUnauthorized()
                 _workbookState.value = _workbookState.value.copy(
                     isLoadingDetail = false,
                     error = "Не удалось загрузить работу (HTTP ${resp.code()})"

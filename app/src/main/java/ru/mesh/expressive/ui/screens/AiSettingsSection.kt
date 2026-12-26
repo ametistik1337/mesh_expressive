@@ -31,7 +31,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import ru.mesh.expressive.ui.components.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import ru.mesh.expressive.ui.components.M3ExpressiveToggleChip
 import androidx.compose.material3.Icon
 import ru.mesh.expressive.ui.components.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -237,16 +237,10 @@ internal fun LazyListScope.aiSettingsItems(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         listOf(0, 2, 5, 10, 15, 30).forEach { mins ->
-                            FilterChip(
+                            M3ExpressiveToggleChip(
                                 selected = gradualCdzMinutes == mins,
                                 onClick = { onGradualCdzMinutesChange(mins) },
-                                shape = PillShape,
-                                label = {
-                                    Text(
-                                        text = if (mins == 0) "Авто (~15с/зад)" else "$mins мин",
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                },
+                                label = if (mins == 0) "Авто (~15с/зад)" else "$mins мин",
                             )
                         }
                     }
@@ -480,14 +474,13 @@ internal fun AiEndpointEditorDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         models.forEach { id ->
-                            FilterChip(
+                            M3ExpressiveToggleChip(
                                 selected = model == id,
                                 onClick = {
                                     model = id
                                     modelsError = null
                                 },
-                                label = { Text(id, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                shape = PillShape,
+                                label = id,
                             )
                         }
                     }

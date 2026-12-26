@@ -629,19 +629,20 @@ fun PrivacyModeSheetContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
-            M3ConnectedButtonGroup(
+            M3ExpandingIconToolbar(
                 items = listOf(
                     PrivacyPreset.PROFILE_ONLY,
                     PrivacyPreset.STUDY_ONLY,
                     PrivacyPreset.HIDE_ALL
                 ),
                 selectedItem = if (config.isEnabled) config.activePresetOrNull else null,
-                onItemSelected = { preset -> onSelectPreset(preset) },
+                onItemSelected = { preset -> preset?.let(onSelectPreset) },
                 label = { preset ->
                     when (preset) {
                         PrivacyPreset.PROFILE_ONLY -> "Профиль"
                         PrivacyPreset.STUDY_ONLY -> "Учёба"
                         PrivacyPreset.HIDE_ALL -> "Всё скрыть"
+                        null -> ""
                     }
                 },
                 icon = { preset ->
@@ -649,9 +650,11 @@ fun PrivacyModeSheetContent(
                         PrivacyPreset.PROFILE_ONLY -> Icons.Rounded.PersonOff
                         PrivacyPreset.STUDY_ONLY -> Icons.AutoMirrored.Rounded.MenuBook
                         PrivacyPreset.HIDE_ALL -> Icons.Rounded.Shield
+                        null -> Icons.Rounded.Shield
                     }
                 },
                 useBackdropBlur = false,
+                expandAllIfFits = true,
                 modifier = Modifier.fillMaxWidth()
             )
         }

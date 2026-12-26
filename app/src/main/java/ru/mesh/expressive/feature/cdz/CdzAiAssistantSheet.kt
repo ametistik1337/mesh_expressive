@@ -54,8 +54,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import ru.mesh.expressive.ui.components.Button
 import ru.mesh.expressive.ui.components.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import ru.mesh.expressive.ui.components.M3ExpressiveToggleChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,7 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
 import ru.mesh.expressive.ui.theme.ExpressiveBottomSheetShape
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
@@ -349,27 +348,10 @@ internal fun CdzAiAssistantSheetContent(
 
         val hasPartialProgress = unsolvedCount in 1 until taskCount
         if (hasPartialProgress) {
-            FilterChip(
+            M3ExpressiveToggleChip(
                 selected = onlyUnsolved,
                 onClick = { onOnlyUnsolvedChange(!onlyUnsolved) },
-                shape = PillShape,
-                label = {
-                    Text(
-                        text = "Только нерешённые ($unsolvedCount из $taskCount)",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                },
-                leadingIcon = if (onlyUnsolved) {
-                    {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
+                label = "Только нерешённые ($unsolvedCount из $taskCount)",
             )
         }
 
@@ -398,7 +380,7 @@ internal fun CdzAiAssistantSheetContent(
                 )
             }
         } else {
-            M3ConnectedButtonGroup(
+            M3ExpandingIconToolbar(
                 items = listOf(CdzPromptMode.NORMAL, CdzPromptMode.SCRIPT),
                 selectedItem = promptMode,
                 onItemSelected = onPromptModeChange,
@@ -408,7 +390,6 @@ internal fun CdzAiAssistantSheetContent(
                 icon = { mode ->
                     if (mode == CdzPromptMode.NORMAL) Icons.Rounded.Description else Icons.Rounded.AutoAwesome
                 },
-                scrollable = false,
                 useBackdropBlur = false,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -757,28 +738,11 @@ internal fun CdzAiAssistantSheetContent(
                 ) {
                     presets.forEach { mins ->
                         val selected = autoSolveDurationMinutes == mins
-                        FilterChip(
+                        M3ExpressiveToggleChip(
                             selected = selected,
                             onClick = { onAutoSolveDurationChange(mins) },
                             enabled = !applyingScript && !streaming,
-                            shape = PillShape,
-                            label = {
-                                Text(
-                                    text = if (mins == 0) "Авто (~15с/зад)" else "$mins мин",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            },
-                            leadingIcon = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(FilterChipDefaults.IconSize),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
+                            label = if (mins == 0) "Авто (~15с/зад)" else "$mins мин",
                         )
                     }
                 }

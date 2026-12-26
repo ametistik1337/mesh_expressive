@@ -78,6 +78,62 @@ fun SmokeVariant3VortexDarkPreview() {
     }
 }
 
+@Preview(name = "Slide 10 Monthly Full Names Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun Slide10MonthlyFullNamesDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "LAVENDER") {
+        WrappedPagerExperience(
+            data = YearWrappedDemoFactory.create(2026),
+            onClose = {},
+            initialPage = 9,
+            skipRevealLockForPreview = true,
+            smokeVariant = WrappedSmokeVariant.VORTEX_MIST
+        )
+    }
+}
+
+@Preview(name = "Slide 11 Halves Full Names Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun Slide11HalvesFullNamesDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "LAVENDER") {
+        WrappedPagerExperience(
+            data = YearWrappedDemoFactory.create(2026),
+            onClose = {},
+            initialPage = 10,
+            skipRevealLockForPreview = true,
+            smokeVariant = WrappedSmokeVariant.VORTEX_MIST
+        )
+    }
+}
+
+@Preview(name = "Slide 12 Clickable Streak Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun Slide12ClickableStreakDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "LAVENDER") {
+        WrappedPagerExperience(
+            data = YearWrappedDemoFactory.create(2026),
+            onClose = {},
+            initialPage = 11,
+            skipRevealLockForPreview = true,
+            smokeVariant = WrappedSmokeVariant.VORTEX_MIST
+        )
+    }
+}
+
+@Preview(name = "Slide 14 School Time Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+fun Slide14SchoolTimeDarkPreview() {
+    MeshExpressiveTheme(darkTheme = true, dynamicColor = false, accentId = "LAVENDER") {
+        WrappedPagerExperience(
+            data = YearWrappedDemoFactory.create(2026),
+            onClose = {},
+            initialPage = 13,
+            skipRevealLockForPreview = true,
+            smokeVariant = WrappedSmokeVariant.VORTEX_MIST
+        )
+    }
+}
+
 @Preview(name = "Variant 3 Vortex Mist Light", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 fun SmokeVariant3VortexLightPreview() {

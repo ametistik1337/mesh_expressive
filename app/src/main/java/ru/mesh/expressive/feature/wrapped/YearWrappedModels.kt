@@ -146,10 +146,17 @@ data class WrappedMonthStat(
     val averageGpa: Double
 )
 
+data class WrappedStreakMark(
+    val subject: String,
+    val dateFormatted: String,
+    val controlForm: String
+)
+
 data class WrappedStreakInfo(
     val bestFivesStreak: Int,
     val bestGoodStreak: Int, // 4 и 5 подряд
-    val fivesStreakRange: String
+    val fivesStreakRange: String,
+    val fivesStreakMarks: List<WrappedStreakMark> = emptyList()
 )
 
 data class WrappedHalfYearComparison(
@@ -172,7 +179,8 @@ data class WrappedSchoolTimeStats(
     val averageArrivalTime: String,
     val longestDayMinutes: Int,
     val longestDayDate: String,
-    val hasTurnstileData: Boolean
+    val hasTurnstileData: Boolean,
+    val estimatedDaysCount: Int = 0
 ) {
     val totalHours: Int get() = totalMinutes / 60
 }
@@ -334,7 +342,23 @@ object YearWrappedDemoFactory {
             streakInfo = WrappedStreakInfo(
                 bestFivesStreak = 18,
                 bestGoodStreak = 46,
-                fivesStreakRange = "14 окт — 29 окт"
+                fivesStreakRange = "14 октября — 29 октября",
+                fivesStreakMarks = listOf(
+                    WrappedStreakMark("Информатика", "14 октября", "Практическая работа"),
+                    WrappedStreakMark("Алгебра", "15 октября", "Ответ на уроке"),
+                    WrappedStreakMark("Английский язык", "16 октября", "Аудирование"),
+                    WrappedStreakMark("Физика", "17 октября", "Лабораторная работа"),
+                    WrappedStreakMark("История", "18 октября", "Работа на уроке"),
+                    WrappedStreakMark("Геометрия", "20 октября", "Самостоятельная работа"),
+                    WrappedStreakMark("Информатика", "21 октября", "Тест"),
+                    WrappedStreakMark("Литература", "22 октября", "Устный ответ"),
+                    WrappedStreakMark("Алгебра", "23 октября", "Домашняя работа"),
+                    WrappedStreakMark("Русский язык", "24 октября", "Словарный диктант"),
+                    WrappedStreakMark("Английский язык", "25 октября", "Проект"),
+                    WrappedStreakMark("Биология", "27 октября", "Ответ на уроке"),
+                    WrappedStreakMark("Физика", "28 октября", "Решение задач"),
+                    WrappedStreakMark("Информатика", "29 октября", "Контрольная работа")
+                )
             ),
             controlWorksCount = 64,
             maxMarkWeight = 3.0,

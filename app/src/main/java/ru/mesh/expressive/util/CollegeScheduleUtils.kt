@@ -83,7 +83,7 @@ object CollegeScheduleUtils {
         val firstDur = firstEnd - firstStart
         val secondDur = secondEnd - secondStart
         val gap = secondStart - firstEnd
-        return firstDur in 1..55 && secondDur in 1..55 && gap in 0..15
+        return firstDur in 1..55 && secondDur in 1..55 && gap in 0..25
     }
 
     fun countCollegePairs(lessons: List<LessonScheduleItem>): Int {

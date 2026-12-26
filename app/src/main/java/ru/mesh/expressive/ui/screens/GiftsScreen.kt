@@ -35,7 +35,9 @@ import ru.mesh.expressive.data.model.WorkExecutionStatus
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
 import ru.mesh.expressive.ui.components.M3CircularWavyLoader
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
+import ru.mesh.expressive.ui.components.M3ExpressiveToggleChip
+import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.theme.*
@@ -268,7 +270,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
 
             // 2. Tab Selector
             item {
-                M3ConnectedButtonGroup(
+                M3ExpandingIconToolbar(
                     items = GiftsTabMode.entries,
                     selectedItem = activeTab,
                     onItemSelected = { tab -> activeTab = tab },
@@ -280,7 +282,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                             GiftsTabMode.LEADERBOARD -> Icons.Rounded.EmojiEvents
                         }
                     },
-                    scrollable = false
+                    expandAllIfFits = true
                 )
             }
 
@@ -746,42 +748,19 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                 GiftsTabMode.FEED -> {
                     // 1. Фильтры ленты
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FeedFilterMode.values().forEach { mode ->
-                                val isSelected = feedFilter == mode
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        feedFilter = mode
-                                    },
-                                    label = {
-                                        Text(
-                                            text = mode.label,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        when (mode) {
-                                            FeedFilterMode.ALL_SCHOOL -> Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            FeedFilterMode.MINE -> Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            FeedFilterMode.BY_PERSON -> Icon(Icons.Rounded.Group, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    shape = PillShape,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                )
-                            }
-                        }
+                        M3SplitFilterButton(
+                            items = FeedFilterMode.entries,
+                            selectedItem = feedFilter,
+                            onItemSelected = { mode -> feedFilter = mode },
+                            label = { it.label },
+                            leadingIcon = when (feedFilter) {
+                                FeedFilterMode.ALL_SCHOOL -> Icons.Rounded.Public
+                                FeedFilterMode.MINE -> Icons.Rounded.Person
+                                FeedFilterMode.BY_PERSON -> Icons.Rounded.Group
+                            },
+                            isActiveFilter = feedFilter != FeedFilterMode.ALL_SCHOOL,
+                            onReset = { feedFilter = FeedFilterMode.ALL_SCHOOL }
+                        )
                     }
 
                     // 2. Выбор человека / одноклассника / ввод PID
@@ -823,20 +802,19 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                 .horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            FilterChip(
+                                            M3ExpressiveToggleChip(
                                                 selected = selectedPersonPid == null && customPidText.isBlank(),
                                                 onClick = {
                                                     selectedPersonPid = null
                                                     customPidText = ""
                                                 },
-                                                label = { Text("Все") },
-                                                shape = PillShape
+                                                label = "Все"
                                             )
 
                                             classmates.forEach { mate ->
                                                 val isPicked = (selectedPersonPid != null && selectedPersonPid == mate.profileId) ||
                                                                (customPidText.isNotBlank() && customPidText == mate.profileId.toString())
-                                                FilterChip(
+                                                M3ExpressiveToggleChip(
                                                     selected = isPicked,
                                                     onClick = {
                                                         if (isPicked) {
@@ -847,17 +825,7 @@ fun GiftsScreen(viewModel: MeshMainViewModel) {
                                                             customPidText = if (mate.profileId > 0) mate.profileId.toString() else mate.firstName
                                                         }
                                                     },
-                                                    leadingIcon = if (isPicked) {
-                                                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                                    } else null,
-                                                    label = {
-                                                        Text("${mate.firstName} ${mate.lastName.take(1)}.")
-                                                    },
-                                                    shape = PillShape,
-                                                    colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                                    )
+                                                    label = "${mate.firstName} ${mate.lastName.take(1)}."
                                                 )
                                             }
                                         }

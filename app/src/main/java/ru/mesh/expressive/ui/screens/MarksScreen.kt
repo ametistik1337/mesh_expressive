@@ -47,7 +47,9 @@ import ru.mesh.expressive.data.model.SubjectSummary
 import ru.mesh.expressive.ui.components.ExpressiveChipSegmentedToggle
 import ru.mesh.expressive.ui.components.ExpressiveMarkPlaque
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
+import ru.mesh.expressive.ui.components.M3ExpressiveToggleChip
+import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.components.expressiveBounceClick
 import ru.mesh.expressive.ui.components.privacyCategoryBlur
 import ru.mesh.expressive.ui.components.searchHighlight
@@ -522,33 +524,23 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
 
                 if (availableControlForms.size >= 2) {
                     item(key = "control_form_filter") {
-                        androidx.compose.foundation.lazy.LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        val totalCount = availableControlForms.sumOf { it.second }
+                        val filterOptions = listOf<Pair<String?, Int>>(null to totalCount) + availableControlForms.map { it.first to it.second }
+                        val selectedOption = filterOptions.firstOrNull {
+                            it.first != null && activeControlForm.equals(it.first, ignoreCase = true)
+                        } ?: filterOptions.first()
+                        M3SplitFilterButton(
+                            items = filterOptions,
+                            selectedItem = selectedOption,
+                            onItemSelected = { selectedControlForm = it.first },
+                            label = { it.first ?: "Все категории" },
+                            count = { it.second },
+                            leadingIcon = Icons.Rounded.FilterList,
+                            isActiveFilter = activeControlForm != null,
+                            onReset = { selectedControlForm = null },
+                            trailingInfo = if (activeControlForm != null) "${filteredSubjectSummaries.sumOf { it.marks.size }} оц." else null,
                             modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item(key = "cf_all") {
-                                FilterChip(
-                                    selected = activeControlForm == null,
-                                    onClick = { selectedControlForm = null },
-                                    label = { Text("Все") },
-                                    shape = PillShape
-                                )
-                            }
-                            items(
-                                items = availableControlForms,
-                                key = { "cf_${it.first}" }
-                            ) { (formName, count) ->
-                                val isSel = activeControlForm.equals(formName, ignoreCase = true)
-                                FilterChip(
-                                    selected = isSel,
-                                    onClick = {
-                                        selectedControlForm = if (isSel) null else formName
-                                    },
-                                    label = { Text("$formName • $count") },
-                                    shape = PillShape
-                                )
-                            }
-                        }
+                        )
                     }
                 }
 
@@ -734,16 +726,11 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     ) {
                         presets.forEach { preset ->
                             val isSelected = kotlin.math.abs(tempThreshold - preset) < 0.005f
-                            FilterChip(
+                            M3ExpressiveToggleChip(
                                 selected = isSelected,
                                 onClick = { tempThreshold = preset },
-                                label = {
-                                    Text(
-                                        text = String.format(java.util.Locale.US, "%.2f", preset),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                },
-                                shape = PillShape
+                                label = String.format(java.util.Locale.US, "%.2f", preset),
+                                showCheckmark = false
                             )
                         }
                     }
@@ -788,16 +775,27 @@ fun StudyPeriodSelectorRow(
     onPeriodSelected: (StudyPeriodOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    M3ConnectedButtonGroup(
-        items = periods,
-        selectedItem = selectedPeriod,
-        onItemSelected = onPeriodSelected,
-        label = { it.title },
-        showCheckmark = true,
-        showIndicatorDot = { it.isCurrent },
-        scrollable = true,
-        modifier = modifier
-    )
+    if (periods.size > 5) {
+        M3SplitFilterButton(
+            items = periods,
+            selectedItem = selectedPeriod,
+            onItemSelected = onPeriodSelected,
+            label = { it.title },
+            subtitle = { if (it.isCurrent) "Текущий период" else null },
+            leadingIcon = Icons.Rounded.CalendarMonth,
+            modifier = modifier
+        )
+    } else {
+        M3ExpandingIconToolbar(
+            items = periods,
+            selectedItem = selectedPeriod,
+            onItemSelected = onPeriodSelected,
+            label = { it.title },
+            icon = { if (it.isCurrent) Icons.Rounded.DateRange else Icons.Rounded.CalendarMonth },
+            showIndicatorDot = { it.isCurrent },
+            modifier = modifier
+        )
+    }
 }
 
 @Composable

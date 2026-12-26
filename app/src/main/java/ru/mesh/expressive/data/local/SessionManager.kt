@@ -516,7 +516,7 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putFloat("manual_rounding_limit_5", value).apply()
 
     var autoRefreshIntervalMinutes: Int
-        get() = prefs.getInt("auto_refresh_interval_minutes", 15)
+        get() = prefs.getInt("auto_refresh_interval_minutes", 5)
         set(value) = prefs.edit().putInt("auto_refresh_interval_minutes", value).apply()
 
     var isOnboardingCompleted: Boolean

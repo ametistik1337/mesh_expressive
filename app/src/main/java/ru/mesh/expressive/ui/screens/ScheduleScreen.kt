@@ -299,14 +299,14 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         sdf.format(cal.time)
     }
 
-    LaunchedEffect(pendingScheduleSubjectScroll, scheduleToday, scheduleTomorrow, selectedDayIndex, isCollegeMode, mergeCollegePairs, hideExtraActivities, customClubs) {
+    LaunchedEffect(pendingScheduleSubjectScroll, scheduleToday, scheduleTomorrow, selectedDayIndex, mergeCollegePairs, hideExtraActivities, customClubs) {
         val targetSubj = pendingScheduleSubjectScroll ?: return@LaunchedEffect
         val todayBase = if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
-        val todayPairs = if (isCollegeMode && mergeCollegePairs) CollegeScheduleUtils.mergeConsecutiveCollegePairs(todayBase) else todayBase
+        val todayPairs = if (mergeCollegePairs) CollegeScheduleUtils.mergeConsecutiveCollegePairs(todayBase) else todayBase
         val todayDisplay = CollegeScheduleUtils.mergeScheduleWithCustomClubs(todayPairs, todayDateStr, customClubs)
 
         val tomorrowBase = if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
-        val tomorrowPairs = if (isCollegeMode && mergeCollegePairs) CollegeScheduleUtils.mergeConsecutiveCollegePairs(tomorrowBase) else tomorrowBase
+        val tomorrowPairs = if (mergeCollegePairs) CollegeScheduleUtils.mergeConsecutiveCollegePairs(tomorrowBase) else tomorrowBase
         val tomorrowDisplay = CollegeScheduleUtils.mergeScheduleWithCustomClubs(tomorrowPairs, tomorrowDateStr, customClubs)
 
         val inToday = todayDisplay.indexOfFirst { it.subject.equals(targetSubj, ignoreCase = true) }
@@ -481,7 +481,8 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 val isLast = index == displayedWeekDays.size - 1
                                 val isToday = day.isToday
                                 val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
-                                val collegeBadge = if (isCollegeMode) {
+                                val showPairBadges = isCollegeMode && showCollegeIcons && mergeCollegePairs
+                                val collegeBadge = if (showPairBadges) {
                                     val dayRaw = weekSchedule[day.dateStr]
                                         ?: if (weekOffset == 0 && !isSunday) {
                                             when (day.dayIndex) {
@@ -573,7 +574,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(if (isCollegeMode) 46.dp else 40.dp)
+                                        .height(if (showPairBadges) 46.dp else 40.dp)
                                         .clip(shape)
                                         .clickable {
                                             if (!isSelected) {
@@ -590,7 +591,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                         modifier = Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (showCollegeIcons && topLeftShapeKind != null) {
+                                        if (showPairBadges && topLeftShapeKind != null) {
                                             CollegeCornerShapeIcon(
                                                 kind = topLeftShapeKind,
                                                 color = topLeftBadgeColor,
@@ -600,7 +601,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                                                     .size(7.dp)
                                             )
                                         }
-                                        if (showCollegeIcons && hasFewerPairsBadge) {
+                                        if (showPairBadges && hasFewerPairsBadge) {
                                             CollegeCornerShapeIcon(
                                                 kind = CollegeCornerShapeKind.STAR,
                                                 color = bottomRightBadgeColor,
@@ -647,7 +648,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                             }
                         }
 
-                        if (isCollegeMode && showCollegeIcons) {
+                        if (isCollegeMode && showCollegeIcons && mergeCollegePairs) {
                             Spacer(modifier = Modifier.height(7.dp))
                             FlowRow(
                                 modifier = Modifier
@@ -701,7 +702,7 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
             } else {
                 rawLessons
             }
-            val pairedLessons = if (isCollegeMode && mergeCollegePairs) {
+            val pairedLessons = if (mergeCollegePairs) {
                 CollegeScheduleUtils.mergeConsecutiveCollegePairs(baseLessons)
             } else {
                 baseLessons

@@ -80,7 +80,7 @@ fun buildCarouselSlides(snapshot: WidgetSnapshot): List<CarouselSlideItem> {
             badge = snapshot.activePeriodTitle,
             title = "Средний балл",
             value = gpaStr,
-            subtitle = "Последняя: ${snapshot.recentMarks.firstOrNull()?.let { "${it.rawValue} (${it.subject})" } ?: "—"}",
+            subtitle = "Последняя: ${snapshot.recentMarks.firstOrNull()?.let { "${formatWidgetMarkInlineText(it)} (${it.subject.ifBlank { "Предмет" }})" } ?: "—"}",
             targetTab = MainTab.MARKS
         ),
         CarouselSlideItem(

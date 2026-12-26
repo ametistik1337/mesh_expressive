@@ -36,7 +36,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
+import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.expressiveBounceClick
@@ -118,13 +119,19 @@ fun PortfolioScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            M3ConnectedButtonGroup(
+            M3ExpandingIconToolbar(
                 items = PortfolioSubTab.entries,
                 selectedItem = activeTab,
                 onItemSelected = { activeTab = it },
                 label = { it.title },
-                showCheckmark = true,
-                scrollable = true
+                icon = { tab ->
+                    when (tab) {
+                        PortfolioSubTab.STUDY -> Icons.Rounded.School
+                        PortfolioSubTab.OLYMPIADS -> Icons.Rounded.MilitaryTech
+                        PortfolioSubTab.ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
+                        PortfolioSubTab.EXAMS -> Icons.Rounded.AssignmentTurnedIn
+                    }
+                }
             )
         }
 
@@ -508,22 +515,21 @@ private fun PortfolioOlympiadsTab(
 
             if (filters.size > 2) {
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        filters.forEach { f ->
-                            val isSelected = selectedFilter == f
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedFilter = f },
-                                label = { Text(f, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                                shape = PillShape
-                            )
-                        }
-                    }
+                    M3SplitFilterButton(
+                        items = filters,
+                        selectedItem = selectedFilter,
+                        onItemSelected = { selectedFilter = it },
+                        label = { it },
+                        count = { f ->
+                            when (f) {
+                                "Все" -> olympiads.size
+                                "С наградой" -> olympiads.count { it.rewardName.isNotBlank() }
+                                else -> olympiads.count { it.level.equals(f, ignoreCase = true) }
+                            }
+                        },
+                        isActiveFilter = selectedFilter != "Все",
+                        onReset = { selectedFilter = "Все" }
+                    )
                 }
             }
         }
@@ -566,26 +572,18 @@ private fun PortfolioAchievementsListTab(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                categories.forEach { cat ->
-                    val isSelected = selectedCategory == cat
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { selectedCategory = cat },
-                        label = { Text(cat, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                        shape = PillShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-            }
+            M3SplitFilterButton(
+                items = categories,
+                selectedItem = selectedCategory,
+                onItemSelected = { selectedCategory = it },
+                label = { it },
+                count = { cat ->
+                    if (cat == "Все") achievements.size
+                    else achievements.count { it.category.contains(cat, ignoreCase = true) }
+                },
+                isActiveFilter = selectedCategory != "Все",
+                onReset = { selectedCategory = "Все" }
+            )
         }
 
         if (filteredList.isEmpty()) {
@@ -728,13 +726,19 @@ private fun PortfolioEntityDetailsFullScreen(
 
             if (availableTabs.size > 1) {
                 item {
-                    M3ConnectedButtonGroup(
+                    M3ExpandingIconToolbar(
                         items = availableTabs,
                         selectedItem = selectedTab,
                         onItemSelected = { selectedTab = it },
                         label = { it.title },
-                        showCheckmark = true,
-                        scrollable = true
+                        icon = { tab ->
+                            when (tab) {
+                                EntityDetailsTab.RESULTS -> Icons.Rounded.BarChart
+                                EntityDetailsTab.GENERAL -> Icons.Rounded.Info
+                                EntityDetailsTab.FILES -> Icons.Rounded.AttachFile
+                                EntityDetailsTab.REWARDS -> Icons.Rounded.WorkspacePremium
+                            }
+                        }
                     )
                 }
             }

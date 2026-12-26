@@ -1,7 +1,5 @@
 package ru.mesh.expressive.ui.screens
 
-import ru.mesh.expressive.ui.components.ExpressiveIconButton
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,32 +11,55 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.*
-import ru.mesh.expressive.ui.components.Button
-import ru.mesh.expressive.ui.components.OutlinedButton
-import ru.mesh.expressive.ui.components.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -50,14 +71,19 @@ import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.MarkItem
 import ru.mesh.expressive.data.model.RoundingLimits
 import ru.mesh.expressive.data.model.SubjectSummary
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.ExpressiveIconButton
+import ru.mesh.expressive.ui.components.OutlinedButton
+import ru.mesh.expressive.ui.components.TextButton
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.formatWeightSuperscript
+import ru.mesh.expressive.ui.theme.LocalIsDarkTheme
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.theme.PillShape
+import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.util.MarkCalculatorEngine
 import ru.mesh.expressive.util.MarkCombinationHint
+import ru.mesh.expressive.util.SafetyMargin
 import ru.mesh.expressive.util.SimulatedExistingMark
 import ru.mesh.expressive.util.SimulationResult
 import ru.mesh.expressive.util.VirtualMark
@@ -71,15 +97,15 @@ fun MarkCalculatorScreen(
     onBack: () -> Unit
 ) {
     val roundingLimits by viewModel.roundingLimits.collectAsState()
-    val defaultWeighted by viewModel.showWeightedGpa.collectAsState()
+    val fiveColorThreshold by viewModel.fiveColorThreshold.collectAsState()
+    val effectiveLimits = remember(roundingLimits, fiveColorThreshold) {
+        roundingLimits.copy(five = fiveColorThreshold.toDouble())
+    }
 
     MarkCalculatorContent(
         subject = subject,
-        roundingLimits = roundingLimits,
-        initialWeighted = defaultWeighted,
-        onBack = onBack,
-        onUpdateManualLimits = { t3, t4, t5 -> viewModel.updateManualRoundingLimits(t3, t4, t5) },
-        onResetLimitsToServer = { viewModel.resetRoundingLimitsToServer() }
+        roundingLimits = effectiveLimits,
+        onBack = onBack
     )
 }
 
@@ -88,17 +114,11 @@ fun MarkCalculatorScreen(
 fun MarkCalculatorContent(
     subject: SubjectSummary,
     roundingLimits: RoundingLimits,
-    initialWeighted: Boolean = true,
-    onBack: () -> Unit = {},
-    onUpdateManualLimits: (Double, Double, Double) -> Unit = { _, _, _ -> },
-    onResetLimitsToServer: () -> Unit = {}
+    onBack: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
-    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+    val isDark = LocalIsDarkTheme.current
 
-    var showWeighted by remember(subject.subjectId, initialWeighted) {
-        mutableStateOf(initialWeighted)
-    }
     var selectedWeight by remember { mutableDoubleStateOf(1.0) }
     var nextVirtualId by remember { mutableLongStateOf(1L) }
 
@@ -109,14 +129,13 @@ fun MarkCalculatorContent(
         mutableStateOf<List<VirtualMark>>(emptyList())
     }
     var editingExistingMark by remember { mutableStateOf<SimulatedExistingMark?>(null) }
-    var showLimitsDialog by remember { mutableStateOf(false) }
 
-    val simResult = remember(subject, existingMarks, virtualMarks, showWeighted, roundingLimits) {
+    val simResult = remember(subject, existingMarks, virtualMarks, roundingLimits) {
         MarkCalculatorEngine.calculate(
             subject = subject,
             existingMarks = existingMarks,
             virtualMarks = virtualMarks,
-            showWeighted = showWeighted,
+            showWeighted = true,
             limits = roundingLimits
         )
     }
@@ -127,6 +146,10 @@ fun MarkCalculatorContent(
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         existingMarks = MarkCalculatorEngine.buildInitialExistingMarks(subject)
         virtualMarks = emptyList()
+    }
+
+    val compactGoals = remember(simResult.goalHints, selectedWeight) {
+        buildCompactGoalRows(simResult.goalHints, selectedWeight)
     }
 
     Scaffold(
@@ -145,43 +168,23 @@ fun MarkCalculatorContent(
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = subject.subject,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val limitsLabel = when {
-                            roundingLimits.isManualOverride -> "Свои пороги округления"
-                            roundingLimits.isFromServer -> "Школьные пороги МЭШ"
-                            else -> "Стандарт МЭШ (${formatScore(roundingLimits.three)} / ${formatScore(roundingLimits.four)} / ${formatScore(roundingLimits.five)})"
-                        }
-                        Text(
-                            text = limitsLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = subject.subject,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
                 actions = {
                     if (hasChanges) {
-                        ExpressiveIconButton(tooltipText = "Сбросить песочницу", onClick = resetAll) {
+                        ExpressiveIconButton(tooltipText = "Сбросить", onClick = resetAll) {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = "Сбросить песочницу",
+                                contentDescription = "Сбросить",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                    }
-                    ExpressiveIconButton(tooltipText = "Пороги округления", onClick = { showLimitsDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Пороги округления"
-                        )
                     }
                 }
             )
@@ -193,89 +196,62 @@ fun MarkCalculatorContent(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Hero Score Card
-            HeroSimulationCard(
+            // 1. Score Summary Card (always weighted)
+            CalculatorHeroCard(
                 simResult = simResult,
                 limits = roundingLimits,
-                showWeighted = showWeighted,
-                onToggleWeighted = { showWeighted = it },
                 isDark = isDark
             )
 
-            // 2. Quick Add Sandbox
-            val sandboxCardShape = RoundedCornerShape(22.dp)
+            // 2. Add Marks Pad
+            val padShape = RoundedCornerShape(24.dp)
             Surface(
-                shape = sandboxCardShape,
+                shape = padShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .cardBackdropBlur(sandboxCardShape)
+                    .cardBackdropBlur(padShape)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Добавить оценки в песочницу",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (virtualMarks.isNotEmpty()) {
-                            Text(
-                                text = "+${virtualMarks.size} шт.",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                    WeightConnectedRow(
+                        weights = listOf(1.0, 2.0, 3.0, 4.0, 5.0),
+                        selectedWeight = selectedWeight,
+                        onSelect = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedWeight = it
                         }
-                    }
-
-                    if (showWeighted) {
-                        val weights = listOf(1.0, 2.0, 3.0, 4.0, 5.0)
-                        M3ConnectedButtonGroup(
-                            items = weights,
-                            selectedItem = selectedWeight,
-                            onItemSelected = { selectedWeight = it },
-                            label = { "x${it.toInt()}" },
-                            showCheckmark = false,
-                            scrollable = false
-                        )
-                    }
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(5, 4, 3, 2).forEach { value ->
                             val (bg, fg) = gradeColors(value, isDark)
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    virtualMarks = virtualMarks + VirtualMark(
+                                        id = nextVirtualId++,
+                                        value = value,
+                                        weight = selectedWeight
+                                    )
+                                },
+                                shape = RoundedCornerShape(18.dp),
                                 color = bg,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(54.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        val w = if (showWeighted) selectedWeight else 1.0
-                                        virtualMarks = virtualMarks + VirtualMark(
-                                            id = nextVirtualId++,
-                                            value = value,
-                                            weight = w
-                                        )
-                                    }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = if (showWeighted && selectedWeight > 1.0) {
+                                        text = if (selectedWeight > 1.0) {
                                             "$value${formatWeightSuperscript(selectedWeight)}"
                                         } else {
                                             value.toString()
@@ -291,210 +267,159 @@ fun MarkCalculatorContent(
 
                     AnimatedVisibility(
                         visible = virtualMarks.isNotEmpty(),
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
+                        enter = expandVertically(spring(dampingRatio = 0.9f, stiffness = 700f)) +
+                            fadeIn(spring(dampingRatio = 1.0f, stiffness = 1600f)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = 700f)) +
+                            fadeOut(spring(dampingRatio = 1.0f, stiffness = 1600f))
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                virtualMarks.forEach { vm ->
-                                    val (bg, fg) = gradeColors(vm.value, isDark)
-                                    Surface(
-                                        shape = PillShape,
-                                        color = bg,
-                                        modifier = Modifier
-                                            .clip(PillShape)
-                                            .clickable {
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    virtualMarks.forEach { vm ->
+                                        val (bg, fg) = gradeColors(vm.value, isDark)
+                                        Surface(
+                                            onClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 virtualMarks = virtualMarks.filterNot { it.id == vm.id }
-                                            }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            },
+                                            shape = PillShape,
+                                            color = bg
                                         ) {
-                                            Text(
-                                                text = if (showWeighted && vm.weight > 1.0) {
-                                                    "${vm.value}${formatWeightSuperscript(vm.weight)}"
-                                                } else {
-                                                    vm.value.toString()
-                                                },
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = fg
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Удалить",
-                                                tint = fg.copy(alpha = 0.75f),
-                                                modifier = Modifier.size(14.dp)
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (vm.weight > 1.0) {
+                                                        "${vm.value}${formatWeightSuperscript(vm.weight)}"
+                                                    } else {
+                                                        vm.value.toString()
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = fg
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Удалить",
+                                                    tint = fg.copy(alpha = 0.72f),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
+                                TextButton(onClick = { virtualMarks = emptyList() }) {
+                                    Text("Очистить")
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 3. Outcomes Matrix & Safety Margin
-            if (simResult.goalHints.isNotEmpty() || simResult.safetyMargin != null) {
-                val matrixCardShape = RoundedCornerShape(22.dp)
-                Surface(
-                    shape = matrixCardShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .cardBackdropBlur(matrixCardShape)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Матрица исходов",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        simResult.goalHints.forEach { (grade, hints) ->
-                            val threshold = roundingLimits.thresholdFor(grade)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "До «$grade» (от ${formatScore(threshold)}) — нажми для добавления:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    hints.forEach { hint ->
-                                        HintActionChip(
-                                            hint = hint,
-                                            isDark = isDark,
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                val added = mutableListOf<VirtualMark>()
-                                                repeat(hint.fivesCount) {
-                                                    added.add(VirtualMark(id = nextVirtualId++, value = 5, weight = hint.weight))
-                                                }
-                                                repeat(hint.foursCount) {
-                                                    added.add(VirtualMark(id = nextVirtualId++, value = 4, weight = hint.weight))
-                                                }
-                                                virtualMarks = virtualMarks + added
-                                            }
-                                        )
+            // 3. Goals & Margin (segmented M3 list, 2dp gap)
+            val totalGoalRows = compactGoals.size + if (simResult.safetyMargin != null) 1 else 0
+            if (totalGoalRows > 0) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "До оценки",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        var rowIdx = 0
+                        compactGoals.forEach { hint ->
+                            GoalSuggestionRow(
+                                hint = hint,
+                                shape = expressiveSheetSegmentShape(rowIdx++, totalGoalRows),
+                                isDark = isDark,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val added = mutableListOf<VirtualMark>()
+                                    repeat(hint.fivesCount) {
+                                        added.add(VirtualMark(id = nextVirtualId++, value = 5, weight = hint.weight))
                                     }
+                                    repeat(hint.foursCount) {
+                                        added.add(VirtualMark(id = nextVirtualId++, value = 4, weight = hint.weight))
+                                    }
+                                    virtualMarks = virtualMarks + added
                                 }
-                            }
+                            )
                         }
-
                         simResult.safetyMargin?.let { margin ->
-                            if (simResult.goalHints.isNotEmpty()) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Запас прочности для «${margin.currentGrade}» (от ${formatScore(margin.threshold)})",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        val twosText = if (margin.safeTwosX1 == Int.MAX_VALUE) "сколько угодно" else "${margin.safeTwosX1} шт."
-                                        val threesText = if (margin.safeThreesX1 == Int.MAX_VALUE) "сколько угодно" else "${margin.safeThreesX1} шт."
-                                        Text(
-                                            text = "Можно получить с весом x1: двоек — $twosText, троек — $threesText",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Interactive Existing Marks
-            val existingMarksCardShape = RoundedCornerShape(22.dp)
-            Surface(
-                shape = existingMarksCardShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .cardBackdropBlur(existingMarksCardShape)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Текущие оценки (${existingMarks.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (simResult.activePointsCount > 0 || simResult.expiredPointsCount > 0) {
-                            Text(
-                                text = buildString {
-                                    if (simResult.activePointsCount > 0) append("Точек: ${simResult.activePointsCount}")
-                                    if (simResult.expiredPointsCount > 0) {
-                                        if (isNotEmpty()) append(" • ")
-                                        append("Сгорело: ${simResult.expiredPointsCount}")
-                                    }
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary
+                            SafetyMarginRow(
+                                margin = margin,
+                                shape = expressiveSheetSegmentShape(rowIdx, totalGoalRows)
                             )
                         }
                     }
+                }
+            }
 
-                    if (existingMarks.isEmpty()) {
-                        Text(
-                            text = "Список отдельных оценок пуст — расчёт идёт от среднего балла.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            text = "Нажмите на оценку или точку, чтобы закрыть, заменить или временно исключить её.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            // 4. Existing Marks (compact, tappable)
+            if (existingMarks.isNotEmpty()) {
+                val marksCardShape = RoundedCornerShape(22.dp)
+                Surface(
+                    shape = marksCardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .cardBackdropBlur(marksCardShape)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Оценки · ${existingMarks.size}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val pointSummary = buildString {
+                                if (simResult.activePointsCount > 0) append("Точек: ${simResult.activePointsCount}")
+                                if (simResult.expiredPointsCount > 0) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("Просрочено: ${simResult.expiredPointsCount}")
+                                }
+                            }
+                            if (pointSummary.isNotEmpty()) {
+                                Text(
+                                    text = pointSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
 
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             existingMarks.forEach { item ->
-                                ExistingSimMarkPlaque(
+                                ExistingSimMarkTile(
                                     item = item,
-                                    showWeighted = showWeighted,
                                     isDark = isDark,
                                     onClick = { editingExistingMark = item }
                                 )
@@ -530,34 +455,17 @@ fun MarkCalculatorContent(
             }
         )
     }
-
-    if (showLimitsDialog) {
-        RoundingLimitsDialog(
-            currentLimits = roundingLimits,
-            onDismiss = { showLimitsDialog = false },
-            onSave = { t3, t4, t5 ->
-                onUpdateManualLimits(t3, t4, t5)
-                showLimitsDialog = false
-            },
-            onResetToServer = {
-                onResetLimitsToServer()
-                showLimitsDialog = false
-            }
-        )
-    }
 }
 
 @Composable
-private fun HeroSimulationCard(
+private fun CalculatorHeroCard(
     simResult: SimulationResult,
     limits: RoundingLimits,
-    showWeighted: Boolean,
-    onToggleWeighted: (Boolean) -> Unit,
     isDark: Boolean
 ) {
     val animatedAvg by animateFloatAsState(
         targetValue = simResult.simAverage.toFloat(),
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 520f),
         label = "simAvg"
     )
     val finalMark = simResult.simFinalMark
@@ -566,20 +474,28 @@ private fun HeroSimulationCard(
     } else {
         MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
     }
-    val animGradeBg by animateColorAsState(targetValue = gradeBg, label = "gradeBg")
-    val animGradeFg by animateColorAsState(targetValue = gradeFg, label = "gradeFg")
+    val animGradeBg by animateColorAsState(
+        targetValue = gradeBg,
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 1600f),
+        label = "gradeBg"
+    )
+    val animGradeFg by animateColorAsState(
+        targetValue = gradeFg,
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 1600f),
+        label = "gradeFg"
+    )
 
-    val heroCardShape = RoundedCornerShape(24.dp)
+    val heroShape = RoundedCornerShape(28.dp)
     Surface(
-        shape = heroCardShape,
+        shape = heroShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
             .fillMaxWidth()
-            .cardBackdropBlur(heroCardShape)
+            .cardBackdropBlur(heroShape)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -587,19 +503,15 @@ private fun HeroSimulationCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Прогноз среднего балла",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = if (simResult.simAverage > 0.0) formatScore(animatedAvg.toDouble()) else "—",
-                            fontSize = 40.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 48.sp,
+                            lineHeight = 48.sp,
+                            fontWeight = FontWeight.Black,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (abs(simResult.delta) >= 0.005) {
@@ -611,8 +523,8 @@ private fun HeroSimulationCard(
                             }
                             Surface(
                                 shape = PillShape,
-                                color = deltaColor.copy(alpha = 0.14f),
-                                modifier = Modifier.padding(bottom = 6.dp)
+                                color = deltaColor.copy(alpha = 0.16f),
+                                modifier = Modifier.padding(bottom = 8.dp)
                             ) {
                                 Text(
                                     text = (if (isPositive) "+" else "") + formatScore(simResult.delta),
@@ -624,156 +536,286 @@ private fun HeroSimulationCard(
                             }
                         }
                     }
-                    if (simResult.baseAverage > 0.0) {
+
+                    if (abs(simResult.delta) >= 0.005 && simResult.baseAverage > 0.0) {
                         Text(
-                            text = "База: ${formatScore(simResult.baseAverage)} (итог ${simResult.baseFinalMark})",
+                            text = "было ${formatScore(simResult.baseAverage)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                // Final mark badge
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = animGradeBg,
-                    modifier = Modifier.size(68.dp)
+                    modifier = Modifier.size(60.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = if (finalMark in 2..5) finalMark.toString() else "—",
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Black,
                             color = animGradeFg
-                        )
-                        Text(
-                            text = "итог",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = animGradeFg.copy(alpha = 0.8f)
                         )
                     }
                 }
             }
 
-            // Threshold track 2.00 .. 5.00
-            ThresholdProgressTrack(
+            ThresholdLinearBar(
                 average = animatedAvg.toDouble(),
                 limits = limits,
                 barColor = animGradeFg,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
-
-            // Weighted vs Simple toggle
-            M3ConnectedButtonGroup(
-                items = listOf(true, false),
-                selectedItem = showWeighted,
-                onItemSelected = onToggleWeighted,
-                label = { if (it) "Взвешенный" else "Без весов" },
-                showCheckmark = true,
-                scrollable = false
-            )
         }
     }
 }
 
 @Composable
-private fun ThresholdProgressTrack(
+private fun ThresholdLinearBar(
     average: Double,
     limits: RoundingLimits,
     barColor: Color,
     trackColor: Color
 ) {
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val tickColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val thresholds = listOf(limits.three, limits.four, limits.five)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(14.dp)
+                .height(8.dp)
         ) {
-            val h = 8.dp.toPx()
-            val y = (size.height - h) / 2f
+            val h = size.height
             val r = CornerRadius(h / 2f, h / 2f)
 
             drawRoundRect(
                 color = trackColor,
-                topLeft = Offset(0f, y),
+                topLeft = Offset.Zero,
                 size = Size(size.width, h),
                 cornerRadius = r
             )
 
             val norm = ((average - 2.0) / 3.0).coerceIn(0.0, 1.0).toFloat()
-            if (norm > 0f) {
+            if (norm > 0.005f) {
                 drawRoundRect(
                     color = barColor,
-                    topLeft = Offset(0f, y),
-                    size = Size(size.width * norm, h),
+                    topLeft = Offset.Zero,
+                    size = Size((size.width * norm).coerceAtLeast(h), h),
                     cornerRadius = r
                 )
             }
 
-                listOf(limits.three, limits.four, limits.five).forEach { t ->
-                    val tx = (((t - 2.0) / 3.0).coerceIn(0.0, 1.0).toFloat()) * size.width
-                    drawLine(
-                        color = dividerColor,
-                        start = Offset(tx, 0f),
-                        end = Offset(tx, size.height),
-                        strokeWidth = 2.dp.toPx()
-                    )
-                }
+            val cutW = 2.5.dp.toPx()
+            thresholds.forEach { t ->
+                val tx = (((t - 2.0) / 3.0).coerceIn(0.0, 1.0).toFloat()) * size.width
+                drawRect(
+                    color = tickColor,
+                    topLeft = Offset(tx - cutW / 2f, 0f),
+                    size = Size(cutW, h)
+                )
+            }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("2.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("3: ${formatScore(limits.three)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("4: ${formatScore(limits.four)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("5: ${formatScore(limits.five)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("5.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val totalW = maxWidth
+            val labelW = 36.dp
+            thresholds.forEach { t ->
+                val frac = ((t - 2.0) / 3.0).coerceIn(0.0, 1.0).toFloat()
+                val x = (totalW * frac - labelW / 2f).coerceIn(0.dp, (totalW - labelW).coerceAtLeast(0.dp))
+                Text(
+                    text = formatScore(t),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.offset(x = x)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun HintActionChip(
+private fun WeightConnectedRow(
+    weights: List<Double>,
+    selectedWeight: Double,
+    onSelect: (Double) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        weights.forEachIndexed { index, w ->
+            val isSelected = w == selectedWeight
+            val isFirst = index == 0
+            val isLast = index == weights.lastIndex
+            val shape: Shape = when {
+                isFirst -> RoundedCornerShape(
+                    topStart = CornerSize(50),
+                    bottomStart = CornerSize(50),
+                    topEnd = CornerSize(8.dp),
+                    bottomEnd = CornerSize(8.dp)
+                )
+                isLast -> RoundedCornerShape(
+                    topStart = CornerSize(8.dp),
+                    bottomStart = CornerSize(8.dp),
+                    topEnd = CornerSize(50),
+                    bottomEnd = CornerSize(50)
+                )
+                else -> RoundedCornerShape(8.dp)
+            }
+            val bgColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                animationSpec = spring(dampingRatio = 1.0f, stiffness = 1600f),
+                label = "weightBg"
+            )
+            val fgColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = spring(dampingRatio = 1.0f, stiffness = 1600f),
+                label = "weightFg"
+            )
+
+            Surface(
+                onClick = { onSelect(w) },
+                shape = shape,
+                color = bgColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "×${w.toInt()}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = fgColor,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalSuggestionRow(
     hint: MarkCombinationHint,
+    shape: Shape,
     isDark: Boolean,
     onClick: () -> Unit
 ) {
-    val label = buildString {
-        if (hint.fivesCount > 0) append("${hint.fivesCount}× [5]")
-        if (hint.foursCount > 0) {
-            if (isNotEmpty()) append(" + ")
-            append("${hint.foursCount}× [4]")
-        }
-        if (hint.weight > 1.0) append(" x${hint.weight.toInt()}")
-        append(" -> ${formatScore(hint.resultingAverage)}")
-    }
     val (bg, fg) = gradeColors(hint.targetGrade, isDark)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bg.copy(alpha = 0.85f),
+        onClick = onClick,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .fillMaxWidth()
+            .cardBackdropBlur(shape)
     ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = fg
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = bg,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = hint.targetGrade.toString(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = fg
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = formatHintText(hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "станет ${formatScore(hint.resultingAverage)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                shape = PillShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Добавить",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(6.dp)
+                        .size(18.dp)
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun ExistingSimMarkPlaque(
+private fun SafetyMarginRow(
+    margin: SafetyMargin,
+    shape: Shape
+) {
+    val twos = if (margin.safeTwosX1 == Int.MAX_VALUE) "∞" else "${margin.safeTwosX1}"
+    val threes = if (margin.safeThreesX1 == Int.MAX_VALUE) "∞" else "${margin.safeThreesX1}"
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(shape)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Запас для «${margin.currentGrade}» (×1)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "двоек: $twos · троек: $threes",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExistingSimMarkTile(
     item: SimulatedExistingMark,
-    showWeighted: Boolean,
     isDark: Boolean,
     onClick: () -> Unit
 ) {
@@ -805,18 +847,17 @@ private fun ExistingSimMarkPlaque(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
         color = bg,
         border = border,
         modifier = Modifier
-            .size(width = 46.dp, height = 42.dp)
+            .size(width = 44.dp, height = 42.dp)
             .alpha(if (item.isExcluded) 0.42f else 1f)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
-                text = if (showWeighted && item.original.weight > 1.0) {
+                text = if (item.original.weight > 1.0) {
                     "$displayText${formatWeightSuperscript(item.original.weight)}"
                 } else {
                     displayText
@@ -830,7 +871,7 @@ private fun ExistingSimMarkPlaque(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(3.dp)
+                        .padding(4.dp)
                         .size(6.dp)
                         .background(MaterialTheme.colorScheme.primary, CircleShape)
                 )
@@ -847,23 +888,20 @@ private fun ExistingMarkEditDialog(
     onToggleExclude: () -> Unit,
     onRestore: () -> Unit
 ) {
-    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+    val isDark = LocalIsDarkTheme.current
     val title = when {
-        item.isPointLike && item.original.isPointExpired -> "Просроченная точка (вес x${item.original.weight.toInt()})"
-        item.isPointLike -> "Активная точка (вес x${item.original.weight.toInt()})"
-        else -> "Оценка «${item.original.rawValue}» (вес x${item.original.weight.toInt()})"
+        item.isPointLike && item.original.isPointExpired -> "Просроченная точка ×${item.original.weight.toInt()}"
+        item.isPointLike -> "Точка ×${item.original.weight.toInt()}"
+        else -> "Оценка ${item.original.rawValue} ×${item.original.weight.toInt()}"
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+        title = {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = if (item.isPointLike) "Закрыть точку в симуляции как:" else "Временно заменить в симуляции на:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -871,13 +909,12 @@ private fun ExistingMarkEditDialog(
                     listOf(5, 4, 3, 2).forEach { v ->
                         val (bg, fg) = gradeColors(v, isDark)
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            onClick = { onSelectOverride(v) },
+                            shape = RoundedCornerShape(14.dp),
                             color = bg,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelectOverride(v) }
+                                .height(48.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(v.toString(), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = fg)
@@ -890,14 +927,14 @@ private fun ExistingMarkEditDialog(
                     shape = PillShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (item.isExcluded) "Вернуть в расчёт" else "Исключить из расчёта")
+                    Text(if (item.isExcluded) "Вернуть" else "Исключить")
                 }
                 if (item.isModified) {
                     TextButton(
                         onClick = onRestore,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Сбросить к исходной")
+                        Text("Сбросить")
                     }
                 }
             }
@@ -909,135 +946,52 @@ private fun ExistingMarkEditDialog(
     )
 }
 
-@Composable
-private fun RoundingLimitsDialog(
-    currentLimits: RoundingLimits,
-    onDismiss: () -> Unit,
-    onSave: (Double, Double, Double) -> Unit,
-    onResetToServer: () -> Unit
-) {
-    var l3 by remember(currentLimits) { mutableFloatStateOf(currentLimits.three.toFloat()) }
-    var l4 by remember(currentLimits) { mutableFloatStateOf(currentLimits.four.toFloat()) }
-    var l5 by remember(currentLimits) { mutableFloatStateOf(currentLimits.five.toFloat()) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Пороги округления", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LimitSliderRow("Оценка «3» от", l3, 2.30f..2.90f) { l3 = it }
-                LimitSliderRow("Оценка «4» от", l4, 3.30f..3.90f) { l4 = it }
-                LimitSliderRow("Оценка «5» от", l5, 4.30f..4.90f) { l5 = it }
-                if (currentLimits.isManualOverride) {
-                    TextButton(onClick = onResetToServer, modifier = Modifier.fillMaxWidth()) {
-                        Text("Сбросить к школьным порогам")
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(l3.toDouble(), l4.toDouble(), l5.toDouble()) },
-                shape = PillShape
-            ) {
-                Text("Применить")
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
-    )
-}
-
-@Composable
-private fun LimitSliderRow(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
-    var isEditing by remember { mutableStateOf(false) }
-    var textInput by remember { mutableStateOf(formatScore(value.toDouble())) }
-    LaunchedEffect(value, isEditing) {
-        if (!isEditing) {
-            textInput = formatScore(value.toDouble())
+private fun buildCompactGoalRows(
+    goalHints: Map<Int, List<MarkCombinationHint>>,
+    selectedWeight: Double
+): List<MarkCombinationHint> = buildList {
+    for (grade in listOf(5, 4, 3)) {
+        val list = goalHints[grade].orEmpty()
+        if (list.isEmpty()) continue
+        val preferred = list.firstOrNull { abs(it.weight - selectedWeight) < 0.01 && it.fivesCount > 0 }
+            ?: list.firstOrNull { it.weight == 1.0 && it.fivesCount > 0 }
+            ?: list.first()
+        add(preferred)
+        val altFours = list.firstOrNull { it.foursCount > 0 && it.fivesCount == 0 && it != preferred }
+        if (altFours != null && altFours.foursCount <= 8) {
+            add(altFours)
         }
-    }
-
-    val commitInput = {
-        val parsed = textInput.replace(',', '.').trim().toFloatOrNull()
-        if (parsed != null) {
-            val clamped = parsed.coerceIn(range.start, range.endInclusive)
-            val rounded = kotlin.math.round(clamped * 100f) / 100f
-            onChange(rounded)
-        }
-        isEditing = false
-    }
-
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            if (isEditing) {
-                OutlinedTextField(
-                    value = textInput,
-                    onValueChange = { input ->
-                        if (input.length <= 5 && input.all { it.isDigit() || it == '.' || it == ',' }) {
-                            textInput = input
-                            val parsed = input.replace(',', '.').trim().toFloatOrNull()
-                            if (parsed != null && parsed in range) {
-                                onChange(kotlin.math.round(parsed * 100f) / 100f)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    ),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
-                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
-                    ),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                        onDone = { commitInput() }
-                    ),
-                    modifier = Modifier.width(84.dp)
-                )
-            } else {
-                Text(
-                    text = formatScore(value.toDouble()),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            textInput = formatScore(value.toDouble())
-                            isEditing = true
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-        }
-        Slider(
-            value = value,
-            onValueChange = { onChange(kotlin.math.round(it * 100f) / 100f) },
-            valueRange = range
-        )
     }
 }
 
-private fun gradeColors(value: Int, isDark: Boolean): Pair<Color, Color> {
-    return when (value) {
-        5 -> if (isDark) Color(0xFF1B3B22) to Color(0xFF81C784) else Color(0xFFE8F5E9) to Color(0xFF2E7D32)
-        4 -> if (isDark) Color(0xFF1A3248) to Color(0xFF64B5F6) else Color(0xFFE3F2FD) to Color(0xFF1565C0)
-        3 -> if (isDark) Color(0xFF423015) to Color(0xFFFFB74D) else Color(0xFFFFF8E1) to Color(0xFFEF6C00)
-        else -> if (isDark) Color(0xFF4A1E21) to Color(0xFFE57373) else Color(0xFFFFEBEE) to Color(0xFFC62828)
+private fun formatHintText(hint: MarkCombinationHint): String {
+    val weightSuffix = if (hint.weight > 1.0) " ×${hint.weight.toInt()}" else ""
+    return when {
+        hint.fivesCount > 0 && hint.foursCount == 0 ->
+            "${hint.fivesCount} ${pluralRu(hint.fivesCount, "пятёрка", "пятёрки", "пятёрок")}$weightSuffix"
+        hint.foursCount > 0 && hint.fivesCount == 0 ->
+            "${hint.foursCount} ${pluralRu(hint.foursCount, "четвёрка", "четвёрки", "четвёрок")}$weightSuffix"
+        else ->
+            "${hint.fivesCount}×5 + ${hint.foursCount}×4$weightSuffix"
     }
+}
+
+private fun pluralRu(n: Int, one: String, few: String, many: String): String {
+    val mod100 = n % 100
+    val mod10 = n % 10
+    return when {
+        mod100 in 11..14 -> many
+        mod10 == 1 -> one
+        mod10 in 2..4 -> few
+        else -> many
+    }
+}
+
+private fun gradeColors(value: Int, isDark: Boolean): Pair<Color, Color> = when (value) {
+    5 -> if (isDark) Color(0xFF1B3B22) to Color(0xFF81C784) else Color(0xFFE8F5E9) to Color(0xFF2E7D32)
+    4 -> if (isDark) Color(0xFF1A3248) to Color(0xFF64B5F6) else Color(0xFFE3F2FD) to Color(0xFF1565C0)
+    3 -> if (isDark) Color(0xFF423015) to Color(0xFFFFB74D) else Color(0xFFFFF8E1) to Color(0xFFEF6C00)
+    else -> if (isDark) Color(0xFF4A1E21) to Color(0xFFE57373) else Color(0xFFFFEBEE) to Color(0xFFC62828)
 }
 
 private fun formatScore(value: Double): String = String.format(Locale.US, "%.2f", value)
@@ -1045,7 +999,7 @@ private fun formatScore(value: Double): String = String.format(Locale.US, "%.2f"
 @Preview(showBackground = true, widthDp = 412, heightDp = 915)
 @Composable
 private fun MarkCalculatorPreviewLight() {
-    MeshExpressiveTheme(darkTheme = false, dynamicColor = false) {
+    MeshExpressiveTheme(darkTheme = false, accentId = "MONOCHROME") {
         MarkCalculatorContent(
             subject = SubjectSummary(
                 subject = "Алгебра",
@@ -1057,7 +1011,7 @@ private fun MarkCalculatorPreviewLight() {
                     MarkItem(id = "4", value = 4, rawValue = "4", weight = 1.0)
                 )
             ),
-            roundingLimits = RoundingLimits(three = 2.60, four = 3.60, five = 4.60, isFromServer = true)
+            roundingLimits = RoundingLimits(three = 2.60, four = 3.60, five = 4.50, isFromServer = true)
         )
     }
 }
@@ -1065,7 +1019,7 @@ private fun MarkCalculatorPreviewLight() {
 @Preview(showBackground = true, widthDp = 412, heightDp = 915)
 @Composable
 private fun MarkCalculatorPreviewDark() {
-    MeshExpressiveTheme(darkTheme = true, dynamicColor = false) {
+    MeshExpressiveTheme(darkTheme = true, accentId = "MONOCHROME") {
         MarkCalculatorContent(
             subject = SubjectSummary(
                 subject = "Физика",
@@ -1076,7 +1030,7 @@ private fun MarkCalculatorPreviewDark() {
                     MarkItem(id = "3", value = 0, rawValue = ".", isPoint = true, pointDate = "2020-01-01", weight = 1.0)
                 )
             ),
-            roundingLimits = RoundingLimits(three = 2.60, four = 3.60, five = 4.60, isFromServer = false)
+            roundingLimits = RoundingLimits(three = 2.60, four = 3.60, five = 4.50, isFromServer = false)
         )
     }
 }

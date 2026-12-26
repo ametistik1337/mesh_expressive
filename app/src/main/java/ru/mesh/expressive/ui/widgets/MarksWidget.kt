@@ -361,7 +361,7 @@ private fun MarksSubjectsList(snapshot: WidgetSnapshot, palette: WidgetPalette, 
             LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                 itemsIndexed(subjects, itemId = { idx, s -> (s.subjectId.takeIf { it != 0L } ?: (s.subject.hashCode().toLong() shl 16) + idx) }) { idx, subj ->
                     val avg = subj.getEffectiveAverage(snapshot.showWeightedGpa)
-                    val (sBg, sFg) = WidgetThemeResolver.gpaColors(if (avg > 0.0) avg else 4.0, palette.isDarkActive)
+                    val (sBg, sFg) = WidgetThemeResolver.gpaColors(if (avg > 0.0) avg else 4.0, palette.isDarkActive, snapshot.fiveColorThreshold)
                     Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 3.dp)) {
                         ExpressiveSegmentedRow(
                             index = idx,
@@ -380,7 +380,7 @@ private fun MarksSubjectsList(snapshot: WidgetSnapshot, palette: WidgetPalette, 
                                     maxLines = 1,
                                     maxWidthDp = 170f
                                 )
-                                val recentStr = subj.marks.take(6).joinToString(" ") { it.rawValue.ifBlank { it.value.toString() } }
+                                val recentStr = subj.marks.take(6).joinToString(" ") { formatWidgetMarkInlineText(it) }
                                 if (recentStr.isNotBlank()) {
                                     WidgetFontText(
                                         text = recentStr,

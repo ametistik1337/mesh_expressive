@@ -738,25 +738,40 @@ class YearWrappedRepository(
             }
             cursor = cursor.plusDays(7)
         }
-        val semaphore = Semaphore(8)
-        chunks.map { (fromDate, toDate) ->
+        val semaphore = Semaphore(4)
+        val result = chunks.map { (fromDate, toDate) ->
             async {
                 semaphore.withPermit {
+                    val f = fromDate.format(isoFormatter)
+                    val t = toDate.format(isoFormatter)
                     runCatching {
-                        val resp = MeshNetworkClient.entrancesApi.getVisitDurations(
+                        var resp = MeshNetworkClient.entrancesApi.getVisitDurations(
                             token = bearer,
                             subsystem = "familymp",
                             clientType = "diary-mobile",
                             profileId = profileId,
                             personId = personGuid,
-                            from = fromDate.format(isoFormatter),
-                            to = toDate.format(isoFormatter)
+                            from = f,
+                            to = t
                         )
+                        if (resp.code() == 429 || resp.code() in 500..599) {
+                            kotlinx.coroutines.delay(350)
+                            resp = MeshNetworkClient.entrancesApi.getVisitDurations(
+                                token = bearer,
+                                subsystem = "familymp",
+                                clientType = "diary-mobile",
+                                profileId = profileId,
+                                personId = personGuid,
+                                from = f,
+                                to = t
+                            )
+                        }
                         if (resp.isSuccessful) resp.body()?.payload.orEmpty() else emptyList()
                     }.getOrDefault(emptyList())
                 }
             }
         }.awaitAll().flatten().distinctBy { it.date }
+        result
     }
 
     private suspend fun fetchYearCanteenOrders(
@@ -949,20 +964,28 @@ class YearWrappedRepository(
         var curFiveStart: LocalDate? = null
         var bestFiveStart: LocalDate? = null
         var bestFiveEnd: LocalDate? = null
+        val curFiveMarks = mutableListOf<ParsedMark>()
+        var bestFiveMarks = emptyList<ParsedMark>()
         var curGood = 0
         var bestGood = 0
         for (m in gradedMarks) {
             if (m.numeric == 5) {
-                if (curFive == 0) curFiveStart = m.date
+                if (curFive == 0) {
+                    curFiveStart = m.date
+                    curFiveMarks.clear()
+                }
                 curFive++
+                curFiveMarks.add(m)
                 if (curFive > bestFive) {
                     bestFive = curFive
                     bestFiveStart = curFiveStart
                     bestFiveEnd = m.date
+                    bestFiveMarks = curFiveMarks.toList()
                 }
             } else {
                 curFive = 0
                 curFiveStart = null
+                curFiveMarks.clear()
             }
             if ((m.numeric ?: 0) >= 4) {
                 curGood++
@@ -972,9 +995,16 @@ class YearWrappedRepository(
             }
         }
         val streakRange = if (bestFiveStart != null && bestFiveEnd != null && bestFive >= 2) {
-            "${bestFiveStart.format(dayMonthShortFormatter)} — ${bestFiveEnd.format(dayMonthShortFormatter)}"
+            "${bestFiveStart.format(dayMonthFormatter)} — ${bestFiveEnd.format(dayMonthFormatter)}"
         } else {
             "Весь $year год"
+        }
+        val streakMarks = bestFiveMarks.map { pm ->
+            WrappedStreakMark(
+                subject = pm.subject,
+                dateFormatted = pm.date.format(dayMonthFormatter),
+                controlForm = pm.controlForm.ifBlank { "Работа на уроке" }
+            )
         }
 
         // Контрольные и максимальный вес
@@ -1082,7 +1112,8 @@ class YearWrappedRepository(
             streakInfo = WrappedStreakInfo(
                 bestFivesStreak = bestFive,
                 bestGoodStreak = bestGood,
-                fivesStreakRange = streakRange
+                fivesStreakRange = streakRange,
+                fivesStreakMarks = streakMarks
             ),
             controlWorksCount = controlWorksCount,
             maxMarkWeight = maxMarkWeight,
@@ -1097,7 +1128,9 @@ class YearWrappedRepository(
     }
 
     private fun computeSchoolTime(visits: List<DateVisitsDTO>): WrappedSchoolTimeStats {
-        var totalMin = 0
+        var completeMin = 0
+        var completeDays = 0
+        var incompletePastDays = 0
         var daysCount = 0
         var earliestTime: LocalTime? = null
         var earliestDate = ""
@@ -1107,6 +1140,7 @@ class YearWrappedRepository(
         var arrivalCount = 0
         var longestDayMin = 0
         var longestDayDate = ""
+        val today = LocalDate.now()
 
         for (dayDto in visits) {
             val date = runCatching { LocalDate.parse(dayDto.date.substringBefore("T")) }.getOrNull() ?: continue
@@ -1142,13 +1176,26 @@ class YearWrappedRepository(
             }
             if (dayHasValidEntry || dayTotalMin > 0) {
                 daysCount++
-                totalMin += dayTotalMin
-                if (dayTotalMin > longestDayMin) {
-                    longestDayMin = dayTotalMin
-                    longestDayDate = prettyDate
+                if (dayTotalMin > 0) {
+                    completeDays++
+                    completeMin += dayTotalMin
+                    if (dayTotalMin > longestDayMin) {
+                        longestDayMin = dayTotalMin
+                        longestDayDate = prettyDate
+                    }
+                } else if (date.isBefore(today)) {
+                    incompletePastDays++
                 }
             }
         }
+
+        // Для прошлых дней без скана выхода (isIncomplete = true) не прибавляем 0 минут,
+        // а оцениваем по реальному среднему полных дней.
+        val avgCompleteMin = when {
+            completeDays > 0 -> completeMin / completeDays
+            else -> 390
+        }
+        val estimatedTotalMin = completeMin + incompletePastDays * avgCompleteMin
 
         val avgArrival = if (arrivalCount > 0) {
             val avg = arrivalSumMin / arrivalCount
@@ -1156,9 +1203,9 @@ class YearWrappedRepository(
         } else "08:15"
 
         return WrappedSchoolTimeStats(
-            totalMinutes = totalMin,
+            totalMinutes = estimatedTotalMin,
             totalDaysVisited = daysCount,
-            averageMinutesPerDay = if (daysCount > 0) totalMin / daysCount else 0,
+            averageMinutesPerDay = if (daysCount > 0) avgCompleteMin else 0,
             earliestArrivalTime = earliestTime?.let { String.format(Locale.US, "%02d:%02d", it.hour, it.minute) } ?: "—",
             earliestArrivalDate = earliestDate,
             latestExitTime = latestTime?.let { String.format(Locale.US, "%02d:%02d", it.hour, it.minute) } ?: "—",
@@ -1166,7 +1213,8 @@ class YearWrappedRepository(
             averageArrivalTime = avgArrival,
             longestDayMinutes = longestDayMin,
             longestDayDate = longestDayDate,
-            hasTurnstileData = daysCount > 0 && totalMin > 0
+            hasTurnstileData = daysCount > 0 && estimatedTotalMin > 0,
+            estimatedDaysCount = incompletePastDays
         )
     }
 

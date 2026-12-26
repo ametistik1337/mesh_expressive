@@ -41,7 +41,9 @@ import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.ui.components.ExpressiveEmptyState
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
+import ru.mesh.expressive.ui.components.M3ExpressiveToggleChip
+import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.components.M3WavyProgressIndicator
 import ru.mesh.expressive.ui.components.cardBackdropBlur
 import ru.mesh.expressive.ui.components.expressiveBounceClick
@@ -97,13 +99,19 @@ fun ExamsScreen(viewModel: MeshMainViewModel) {
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            M3ConnectedButtonGroup(
+            M3ExpandingIconToolbar(
                 items = ExamsSubTab.entries,
                 selectedItem = activeSubTab,
                 onItemSelected = { activeSubTab = it },
                 label = { it.title },
-                showCheckmark = true,
-                scrollable = false,
+                icon = { tab ->
+                    when (tab) {
+                        ExamsSubTab.RESULTS -> Icons.Rounded.AssignmentTurnedIn
+                        ExamsSubTab.PREP -> Icons.Rounded.MenuBook
+                        ExamsSubTab.RATING -> Icons.Rounded.BarChart
+                    }
+                },
+                expandAllIfFits = true,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -235,25 +243,18 @@ private fun ExamsResultsTab(
 
             if (tags.size > 2) {
                 item {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(tags) { tag ->
-                            val isSelected = selectedTag == tag
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedTag = tag },
-                                label = {
-                                    Text(
-                                        text = tag,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                shape = PillShape
-                            )
-                        }
-                    }
+                    M3SplitFilterButton(
+                        items = tags,
+                        selectedItem = selectedTag,
+                        onItemSelected = { selectedTag = it },
+                        label = { it },
+                        count = { tag ->
+                            if (tag == "Все") exams.size
+                            else exams.count { it.tagLabel == tag }
+                        },
+                        isActiveFilter = selectedTag != "Все",
+                        onReset = { selectedTag = "Все" }
+                    )
                 }
             }
         }
@@ -698,6 +699,7 @@ private fun GovExamDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -957,11 +959,10 @@ private fun ExamsPrepTab(
             ) {
                 items(levels) { lvl ->
                     val isSelected = selectedLevel == lvl
-                    FilterChip(
+                    M3ExpressiveToggleChip(
                         selected = isSelected,
                         onClick = { selectedLevel = lvl },
-                        label = { Text(lvl, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                        shape = PillShape
+                        label = lvl
                     )
                 }
             }
@@ -1074,6 +1075,7 @@ private fun PrepExamBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 280.dp, max = 560.dp)
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {

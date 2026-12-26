@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Grade
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
@@ -53,7 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.mesh.expressive.data.local.SessionManager
-import ru.mesh.expressive.ui.components.M3ConnectedButtonGroup
+import ru.mesh.expressive.ui.components.M3ExpandingIconToolbar
+import ru.mesh.expressive.ui.components.M3SplitFilterButton
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.widgets.CarouselWidgetReceiver
 import ru.mesh.expressive.ui.widgets.CountdownWidgetReceiver
@@ -426,7 +428,7 @@ fun LazyListScope.widgetsSettingsItems(
                     listOf(30 to "30 с", 60 to "1 м", 180 to "3 м", 300 to "5 м")
                 }
                 val selectedTick = tickOptions.find { it.first == tickSec } ?: tickOptions[1]
-                M3ConnectedButtonGroup(
+                M3SplitFilterButton(
                     items = tickOptions,
                     selectedItem = selectedTick,
                     onItemSelected = { opt ->
@@ -435,8 +437,7 @@ fun LazyListScope.widgetsSettingsItems(
                         WidgetUpdateManager.scheduleNextTick(context)
                     },
                     label = { it.second },
-                    showCheckmark = false,
-                    scrollable = false
+                    leadingIcon = Icons.Rounded.Schedule
                 )
             }
             ExpressiveSegmentedCard(index = 1, count = 3) {
@@ -449,7 +450,7 @@ fun LazyListScope.widgetsSettingsItems(
                     listOf(100 to "100%", 90 to "90%", 75 to "75%")
                 }
                 val selectedAlpha = alphaOptions.find { it.first == alphaPct } ?: alphaOptions[0]
-                M3ConnectedButtonGroup(
+                M3ExpandingIconToolbar(
                     items = alphaOptions,
                     selectedItem = selectedAlpha,
                     onItemSelected = { opt ->
@@ -458,8 +459,8 @@ fun LazyListScope.widgetsSettingsItems(
                         WidgetUpdateManager.triggerAsyncUpdate(context)
                     },
                     label = { it.second },
-                    showCheckmark = false,
-                    scrollable = false
+                    icon = { Icons.Rounded.Layers },
+                    expandAllIfFits = true
                 )
             }
             ExpressiveSegmentedCard(index = 2, count = 3) {

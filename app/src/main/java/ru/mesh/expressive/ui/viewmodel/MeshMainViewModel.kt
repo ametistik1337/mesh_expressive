@@ -1104,16 +1104,16 @@ class MeshMainViewModel(
         if (sessionManager.isLoggedIn) {
             refreshData()
         }
-        // Отдельный поток автообновления оценок каждые 2 минуты (без лишней нагрузки на остальные эндпоинты)
+        // Отдельный поток автообновления оценок каждую 1 минуту (без лишней нагрузки на остальные эндпоинты)
         viewModelScope.launch {
             while (true) {
-                kotlinx.coroutines.delay(2 * 60_000L)
+                kotlinx.coroutines.delay(60_000L)
                 if (sessionManager.isLoggedIn) {
                     repository.refreshMarksOnly()
                 }
             }
         }
-        // Основной поток полного автообновления (по умолчанию раз в 15 минут)
+        // Основной поток полного автообновления (по умолчанию раз в 5 минут)
         viewModelScope.launch {
             while (true) {
                 val intervalMin = _autoRefreshMinutes.value.coerceAtLeast(5)

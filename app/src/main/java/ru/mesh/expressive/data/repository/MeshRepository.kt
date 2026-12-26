@@ -7281,23 +7281,26 @@ class MeshRepository(val sessionManager: SessionManager) {
         bytes: ByteArray,
         mimeType: String
     ): Result<String> {
-        val token = sessionManager.authToken
-            ?: return Result.failure(IllegalStateException("Не выполнена авторизация"))
+        val rawToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+        if (rawToken.isBlank()) {
+            return Result.failure(IllegalStateException("Не выполнена авторизация"))
+        }
         val profileId = sessionManager.profileId
         val activeRegion = RegionRegistry.currentRegion
         val baseSchoolUrl = activeRegion.apiSchoolUrl.trimEnd('/')
         val ejPrefix = activeRegion.ejApiPrefix
-        val client = okhttp3.OkHttpClient()
+        val meshClient = MeshNetworkClient.okHttpClient
+        val storageClient = okhttp3.OkHttpClient()
 
         val accessReq = okhttp3.Request.Builder()
             .url("$baseSchoolUrl/$ejPrefix/attachments/v1/files/by_student_work/$workId/storage_access")
             .post("{}".toRequestBody("application/json".toMediaType()))
-            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Authorization", "Bearer $rawToken")
             .addHeader("Profile-id", profileId)
             .addHeader("X-Mes-Subsystem", activeRegion.mesSubsystem)
             .build()
 
-        val accessResp = client.newCall(accessReq).execute()
+        val accessResp = meshClient.newCall(accessReq).execute()
         val accessBody = accessResp.body?.string() ?: ""
         if (!accessResp.isSuccessful) {
             return Result.failure(IllegalStateException("Ошибка доступа к хранилищу: HTTP ${accessResp.code} $accessBody"))
@@ -7325,7 +7328,7 @@ class MeshRepository(val sessionManager: SessionManager) {
             .addHeader("Authorization", "Bearer $storageToken")
             .build()
 
-        val uploadResp = client.newCall(uploadReq).execute()
+        val uploadResp = storageClient.newCall(uploadReq).execute()
         if (!uploadResp.isSuccessful) {
             val err = uploadResp.body?.string() ?: ""
             return Result.failure(IllegalStateException("Ошибка загрузки файла: HTTP ${uploadResp.code} $err"))
@@ -7346,11 +7349,13 @@ class MeshRepository(val sessionManager: SessionManager) {
             if (bytes.size > WorkbookTimeUtils.MAX_FILE_SIZE_BYTES) {
                 return@withContext Result.failure(IllegalStateException("Размер файла превышает 5 МБ"))
             }
-            val token = sessionManager.authToken
-                ?: return@withContext Result.failure(IllegalStateException("Не выполнена авторизация"))
+            val initialToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
+            if (initialToken.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Не выполнена авторизация"))
+            }
             val studentId = sessionManager.studentId
             val profileId = sessionManager.profileId
-            val client = okhttp3.OkHttpClient()
+            val client = MeshNetworkClient.okHttpClient
             val gson = com.google.gson.Gson()
 
             var workId = lessonWorkIdCache[lessonScheduleItemId]
@@ -7367,10 +7372,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val activeRegion = RegionRegistry.currentRegion
                 val baseSchoolUrl = activeRegion.apiSchoolUrl.trimEnd('/')
                 val ejPrefix = activeRegion.ejApiPrefix
+                val createToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken).ifBlank { initialToken }
                 val createReq = okhttp3.Request.Builder()
                     .url("$baseSchoolUrl/$ejPrefix/attachments/v1/student_work")
                     .post(createJson.toRequestBody("application/json".toMediaType()))
-                    .addHeader("Authorization", "Bearer $token")
+                    .addHeader("Authorization", "Bearer $createToken")
                     .addHeader("Profile-id", profileId)
                     .addHeader("X-Mes-Subsystem", activeRegion.mesSubsystem)
                     .build()
@@ -7414,10 +7420,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                     )
                 )
             )
+            val attachToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken).ifBlank { initialToken }
             val attachReq = okhttp3.Request.Builder()
                 .url("${RegionRegistry.currentRegion.apiSchoolUrl.trimEnd('/')}/${RegionRegistry.currentRegion.ejApiPrefix}/attachments/v1/files/by_student_work/$workId")
                 .post(attachJson.toRequestBody("application/json".toMediaType()))
-                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Authorization", "Bearer $attachToken")
                 .addHeader("Profile-id", profileId)
                 .addHeader("X-Mes-Subsystem", RegionRegistry.currentRegion.mesSubsystem)
                 .build()

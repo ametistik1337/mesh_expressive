@@ -575,6 +575,7 @@ interface MeshWorkbookApi {
         @Header("Authorization") token: String,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("x-mes-roleid") roleId: String? = null,
+        @Header("Profile-id") profileId: String? = null,
         @Query("personId") personId: String
     ): Response<List<WorkbookLatestWorkDto>>
 
@@ -582,7 +583,8 @@ interface MeshWorkbookApi {
     suspend fun getPeriods(
         @Header("Authorization") token: String,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
-        @Header("x-mes-roleid") roleId: String? = null
+        @Header("x-mes-roleid") roleId: String? = null,
+        @Header("Profile-id") profileId: String? = null
     ): Response<List<WorkbookPeriodDto>>
 
     @GET("api/ej/workbook/v1/workBook/subjects/all")
@@ -590,6 +592,7 @@ interface MeshWorkbookApi {
         @Header("Authorization") token: String,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("x-mes-roleid") roleId: String? = null,
+        @Header("Profile-id") profileId: String? = null,
         @Query("personId") personId: String
     ): Response<List<WorkbookSubjectDto>>
 
@@ -598,6 +601,7 @@ interface MeshWorkbookApi {
         @Header("Authorization") token: String,
         @Header("X-Mes-Subsystem") subsystem: String = "familypom",
         @Header("x-mes-roleid") roleId: String? = null,
+        @Header("Profile-id") profileId: String? = null,
         @Query("personId") personId: String
     ): Response<List<WorkbookSubjectDto>>
 
@@ -606,6 +610,7 @@ interface MeshWorkbookApi {
         @Header("Authorization") token: String,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("x-mes-roleid") roleId: String? = null,
+        @Header("Profile-id") profileId: String? = null,
         @Path("subject_id") subjectId: Long,
         @Query("personId") personId: String,
         @Query("startDate") startDate: String,
@@ -617,6 +622,7 @@ interface MeshWorkbookApi {
         @Header("Authorization") token: String,
         @Header("X-Mes-Subsystem") subsystem: String = "familymp",
         @Header("x-mes-roleid") roleId: String? = null,
+        @Header("Profile-id") profileId: String? = null,
         @Query("personId") personId: String,
         @Query("workType") workType: String,
         @Query("lessonScheduleItemId") lessonScheduleItemId: Long
