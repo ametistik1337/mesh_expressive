@@ -1122,11 +1122,18 @@ class MeshRepository(val sessionManager: SessionManager) {
             ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
             ?.takeIf { it.isNotBlank() }
         if (refreshedToken != null) {
-            sessionManager.authToken = refreshedToken
-            _tokenRefreshedEvent.tryEmit(refreshedToken)
+            val isSameAsFailed = failedRaw.isNotEmpty() && refreshedToken == failedRaw
+            if (!isSameAsFailed) {
+                sessionManager.authToken = refreshedToken
+                _tokenRefreshedEvent.tryEmit(refreshedToken)
+                return@withLock MeshNetworkClient.TokenRefreshOutcome(
+                    newToken = refreshedToken,
+                    shouldNotifyUnauthorized = false
+                )
+            }
             return@withLock MeshNetworkClient.TokenRefreshOutcome(
-                newToken = refreshedToken,
-                shouldNotifyUnauthorized = false
+                newToken = null,
+                shouldNotifyUnauthorized = !is403Trigger
             )
         }
 
@@ -1162,14 +1169,19 @@ class MeshRepository(val sessionManager: SessionManager) {
         val cookieCooldownActive = region.usesMosRuOAuth &&
             !sessionManager.authCookies.isNullOrBlank() &&
             !ru.mesh.expressive.data.remote.MeshAntiFraudGuard.canAttemptCookieRefresh()
-        if (cookieCooldownActive && strictlyValid) {
+        if (region.isGosuslugiProvider.not() &&
+            cookieCooldownActive &&
+            strictlyValid &&
+            is403Trigger
+        ) {
             return@withLock MeshNetworkClient.TokenRefreshOutcome(
                 newToken = null,
                 shouldNotifyUnauthorized = false
             )
         }
         if (!force && !is403Trigger && strictlyValid &&
-            !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(curAfter)
+            !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(curAfter) &&
+            (failedRaw.isEmpty() || curAfter != failedRaw)
         ) {
             return@withLock MeshNetworkClient.TokenRefreshOutcome(
                 newToken = curAfter,

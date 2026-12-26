@@ -1041,15 +1041,21 @@ class MeshMainViewModel(
         if (!sessionManager.isLoggedIn || _isTokenRefreshing.value) return
         _isTokenRefreshing.value = true
         _isTokenRefreshOverlayDismissed.value = false
+        val prevToken = ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(sessionManager.authToken)
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
-                repository.refreshTokenWithOutcome(force = !fromUnauthorizedEvent)
+                repository.refreshTokenWithOutcome(
+                    failedToken = prevToken.ifBlank { null },
+                    force = true
+                )
             }
-            val safeToken = outcome.newToken?.takeIf { it.isNotBlank() }
-            if (safeToken != null) {
+            val safeToken = outcome.newToken
+                ?.let { ru.mesh.expressive.data.local.TokenUtils.normalizeRawToken(it) }
+                ?.takeIf { it.isNotBlank() }
+            if (safeToken != null && (prevToken.isBlank() || safeToken != prevToken)) {
                 onTokenRefreshSuccess(safeToken)
             } else if (outcome.networkError ||
-                !outcome.shouldNotifyUnauthorized ||
+                (!outcome.shouldNotifyUnauthorized && !fromUnauthorizedEvent) ||
                 (!fromUnauthorizedEvent && ru.mesh.expressive.data.local.TokenUtils.isTokenValidAndNotExpired(sessionManager.authToken))
             ) {
                 _isTokenRefreshing.value = false
@@ -1161,7 +1167,7 @@ class MeshMainViewModel(
                         "Suppressed repeated auto token refresh after 401 within 60s (count=$consecutivePostRefresh401Count, tokenValid=$tokenValid)"
                     )
                     _isTokenRefreshing.value = false
-                    if (!tokenValid) {
+                    if (!repository.isOffline.value) {
                         _showReAuthDialog.value = true
                     }
                     return@collect

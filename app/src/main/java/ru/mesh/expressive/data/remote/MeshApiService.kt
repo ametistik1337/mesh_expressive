@@ -1292,6 +1292,15 @@ object MeshNetworkClient {
             path.contains("/sps/oauth/")
     }
 
+    internal fun isSessionTerminated401(bodySnippet: String): Boolean {
+        if (bodySnippet.isBlank() || bodySnippet.contains("\"apikey\":null", ignoreCase = true)) {
+            return false
+        }
+        return bodySnippet.contains("authentication_error", ignoreCase = true) ||
+            bodySnippet.contains("Предыдущая сессия", ignoreCase = true) ||
+            bodySnippet.contains("Войдите в ЭЖД заново", ignoreCase = true)
+    }
+
     internal fun isCoreDiaryEndpoint(path: String): Boolean {
         val normalizedPath = path.removePrefix("/api/profeducation")
         return normalizedPath.startsWith("/api/family/mobile/v1/profile") ||
@@ -1398,8 +1407,10 @@ object MeshNetworkClient {
             urlChanged = true
         }
 
+        val useDirectSchoolApi = RegionRegistry.collegeUseDirectFamilyMobile ||
+            RegionRegistry.collegeMobileSubsystemOverride == "familymp"
         val skipProfeducationRewrite = request.header("X-Skip-Profeducation-Rewrite") == "1" ||
-            RegionRegistry.collegeUseDirectFamilyMobile
+            useDirectSchoolApi
 
         if (region.isCollege) {
             val encodedPath = url.encodedPath
@@ -1462,8 +1473,20 @@ object MeshNetworkClient {
         val path = finalUrl.encodedPath
         val isFamilyMobilePath = path.startsWith("/api/family/mobile/") ||
             path.startsWith("/api/profeducation/family/mobile/")
+        val isDirectSchoolFallbackPath = region.isCollege &&
+            !path.startsWith("/api/profeducation/") && (
+                (useDirectSchoolApi && (
+                    path.startsWith("/api/family/mobile/") ||
+                        path.startsWith("/api/eventcalendar/") ||
+                        path.startsWith("/api/ej/")
+                    )) ||
+                    path.startsWith("/api/additional_education/") ||
+                    path.startsWith("/api/circles/") ||
+                    path.startsWith("/api/soft_skills/")
+                )
         val effectiveMobileSubsystem = when {
             !forceSubsystemHeader.isNullOrBlank() -> forceSubsystemHeader
+            isDirectSchoolFallbackPath -> RegionRegistry.collegeMobileSubsystemOverride ?: "familymp"
             region.isCollege && isFamilyMobilePath -> RegionRegistry.collegeMobileSubsystemOverride
             else -> null
         }
@@ -1487,7 +1510,10 @@ object MeshNetworkClient {
             path.startsWith("/api/profeducation/workbook/") ||
             path.startsWith("/api/ej/attachments/") ||
             path.startsWith("/api/profeducation/attachments/")
-        if (region.isCollege && !path.contains("/acl/") && !path.startsWith("/api/family/web/") && request.header("X-Mes-RoleId") == null) {
+        if (isDirectSchoolFallbackPath) {
+            reqBuilder.header("X-Mes-RoleId", if (collegeRoleId == "2") "2" else "1")
+            reqChanged = true
+        } else if (region.isCollege && !path.contains("/acl/") && !path.startsWith("/api/family/web/") && request.header("X-Mes-RoleId") == null) {
             reqBuilder.addHeader("X-Mes-RoleId", collegeRoleId)
             reqChanged = true
         } else if (region.isMoscowRegion && !region.isCollege && (isFamilyMobilePath || isEjOrProfCore || isWorkbookOrAttachmentsPath) && request.header("X-Mes-RoleId") == null) {
@@ -1613,7 +1639,7 @@ object MeshNetworkClient {
         }
 
         val response = chain.proceed(activeRequest)
-        if (!response.isSuccessful && response.code !in 300..399) {
+        val responseSnippet = if (!response.isSuccessful && response.code !in 300..399) {
             val snippet = try {
                 response.peekBody(512).string().replace("\n", " ")
             } catch (_: Exception) { "" }
@@ -1621,13 +1647,12 @@ object MeshNetworkClient {
                 "MESH_HTTP",
                 "${activeRequest.method} $path -> ${response.code} $snippet"
             )
-            if (response.code == 401 || response.code == 403) {
-                android.util.Log.w(
-                    "MeshHttpDiag",
-                    "${activeRequest.method} $path -> ${response.code} sub=${activeRequest.header("X-Mes-Subsystem") ?: activeRequest.header("x-mes-subsystem")} role=${activeRequest.header("X-Mes-RoleId") ?: activeRequest.header("x-mes-roleid")} pid=${activeRequest.header("Profile-Id") ?: activeRequest.header("profile-id")} hasAuth=${activeRequest.header("Authorization") != null} hasAT=${activeRequest.header("Auth-Token") != null} body=$snippet"
-                )
-            }
+            snippet
+        } else {
+            ""
         }
+        val isSessionTerminated = response.code == 401 &&
+            isSessionTerminated401(responseSnippet)
 
         val now = System.currentTimeMillis()
         if (response.code == 429) {
@@ -1666,14 +1691,17 @@ object MeshNetworkClient {
                     response.close()
                     val retriedRequest = rebuildRequestWithToken(activeRequest, freshToken, markRetried = true)
                     val retryResponse = chain.proceed(retriedRequest)
-                    if (retryResponse.code == 401 && isCoreDiaryEndpoint(path)) {
+                    if (retryResponse.code == 401 && (isCoreDiaryEndpoint(path) || isSessionTerminated)) {
                         notifyUnauthorizedThrottled()
                     }
                     return@Interceptor retryResponse
-                } else if (outcome.shouldNotifyUnauthorized &&
-                    !outcome.networkError &&
-                    isCoreDiaryEndpoint(path) &&
-                    !(was403 && !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(tokenForExpiryCheck, leewayMs = 0L))
+                } else if (!outcome.networkError && (
+                        isSessionTerminated || (
+                            outcome.shouldNotifyUnauthorized &&
+                                isCoreDiaryEndpoint(path) &&
+                                !(was403 && !ru.mesh.expressive.data.local.TokenUtils.isJwtExpired(tokenForExpiryCheck, leewayMs = 0L))
+                            )
+                        )
                 ) {
                     notifyUnauthorizedThrottled()
                 }

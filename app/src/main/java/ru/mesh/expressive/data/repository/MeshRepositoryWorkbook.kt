@@ -99,7 +99,10 @@ suspend fun MeshRepository.fetchWorkbookOverview(forceRefresh: Boolean = false) 
             }
             val subjectsDeferred = async {
                 runCatching {
-                    if (ctx.isCollege) {
+                    val useCollegeWorkbook = ctx.isCollege &&
+                        !RegionRegistry.collegeUseDirectFamilyMobile &&
+                        RegionRegistry.collegeMobileSubsystemOverride != "familymp"
+                    if (useCollegeWorkbook) {
                         api.getSubjectsCollege(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.profileId, ctx.personId)
                     } else {
                         api.getSubjects(ctx.bearer, ctx.subsystem, ctx.roleId, ctx.profileId, ctx.personId)
