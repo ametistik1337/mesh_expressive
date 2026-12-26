@@ -11,10 +11,21 @@ import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.HomeworksShortItemDTO
 import ru.mesh.expressive.data.model.MarkByDateItemDTO
 import ru.mesh.expressive.data.remote.AttendanceDayItemDTO
+import ru.mesh.expressive.data.remote.AttendanceLessonItemDTO
 import ru.mesh.expressive.data.remote.DateVisitsDTO
+import ru.mesh.expressive.data.remote.EpguCollegeHomeworkDto
+import ru.mesh.expressive.data.remote.EpguCollegeLessonDto
+import ru.mesh.expressive.data.remote.EpguCollegeMarkDto
+import ru.mesh.expressive.data.remote.EpguDatamartRequest
+import ru.mesh.expressive.data.remote.EpguDatamartResponse
+import ru.mesh.expressive.data.remote.EpguHomeworkDto
+import ru.mesh.expressive.data.remote.EpguLessonDto
+import ru.mesh.expressive.data.remote.EpguMarkDto
+import ru.mesh.expressive.data.remote.GosuslugiIntervalHelper
 import ru.mesh.expressive.data.remote.MeshNetworkClient
 import ru.mesh.expressive.data.remote.OrderItemDTO
 import ru.mesh.expressive.data.remote.RegionRegistry
+import ru.mesh.expressive.data.repository.GosuslugiMapper
 import ru.mesh.expressive.data.repository.MeshRepository
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -58,13 +69,30 @@ class YearWrappedRepository(
         val schoolName = profile.schoolName
 
         val rawToken = sessionManager.authToken?.trim().orEmpty()
-        if (!sessionManager.isLoggedIn || rawToken.isBlank()) {
+        val hasEpguAuth = !sessionManager.epguAccessToken.isNullOrBlank() || !sessionManager.epguSessionId.isNullOrBlank()
+        if (!sessionManager.isLoggedIn || (rawToken.isBlank() && !hasEpguAuth)) {
             onProgress(1f, "Готово")
             return@withContext YearWrappedDemoFactory.create(
                 year = year,
                 studentName = studentName,
                 className = className,
                 schoolName = schoolName
+            )
+        }
+
+        val today = LocalDate.now()
+        val yearStart = LocalDate.of(year, 9, 1)
+        val yearEnd = minOf(LocalDate.of(year + 1, 1, 13), today)
+
+        if (RegionRegistry.currentRegion.isGosuslugiProvider) {
+            return@withContext collectEpguYearWrapped(
+                year = year,
+                studentName = studentName,
+                className = className,
+                schoolName = schoolName,
+                yearStart = yearStart,
+                yearEnd = yearEnd,
+                onProgress = onProgress
             )
         }
 
@@ -78,9 +106,6 @@ class YearWrappedRepository(
             ?: 0L
         val personGuid = profile.contingentGuid
         val subsystem = RegionRegistry.currentRegion.mesSubsystem.ifBlank { "familymp" }
-        val today = LocalDate.now()
-        val yearStart = LocalDate.of(year, 9, 1)
-        val yearEnd = minOf(LocalDate.of(year + 1, 1, 13), today)
         val fromIso = yearStart.format(isoFormatter)
         val toIso = yearEnd.format(isoFormatter)
 
@@ -798,15 +823,182 @@ class YearWrappedRepository(
         return resp?.takeIf { it.isSuccessful }?.body()?.orders.orEmpty()
     }
 
+    private suspend fun collectEpguYearWrapped(
+        year: Int,
+        studentName: String,
+        className: String,
+        schoolName: String,
+        yearStart: LocalDate,
+        yearEnd: LocalDate,
+        onProgress: (progress: Float, stage: String) -> Unit
+    ): YearWrappedData = coroutineScope {
+        onProgress(0.14f, "Собираем оценки с сентября...")
+        val studentId = sessionManager.epguStudentId?.takeIf { it.isNotBlank() }
+            ?: meshRepository.studentProfile.value.id.takeIf { it.isNotBlank() }
+            ?: ""
+        val isCollege = sessionManager.epguIsCollege
+        val marksObjType = if (isCollege) "student_marks_college" else "student_marks"
+        val lessonsObjType = if (isCollege) "student_lessons_college" else "student_lessons"
+        val hwObjType = if (isCollege) "student_homeworks_materials_college" else "student_homeworks_materials"
+
+        val dmList = mutableListOf<EpguDatamartResponse>()
+        if (studentId.isNotBlank() && !yearStart.isAfter(yearEnd)) {
+            val intervals = GosuslugiIntervalHelper.intervalIdsForRange(yearStart, yearEnd)
+            val requests = buildList {
+                for (wId in intervals) {
+                    add(EpguDatamartRequest(marksObjType, studentId, wId))
+                    add(EpguDatamartRequest(lessonsObjType, studentId, wId))
+                    add(EpguDatamartRequest(hwObjType, studentId, wId))
+                }
+            }
+            val chunks = requests.chunked(25)
+            val semaphore = Semaphore(2)
+            onProgress(0.35f, "Загружаем данные с Госуслуг...")
+            val responses = chunks.map { chunk ->
+                async {
+                    semaphore.withPermit {
+                        try {
+                            val resp = meshRepository.fetchDatamartChunkWithPolling(chunk)
+                            if (resp.isSuccessful && resp.code() != 202) {
+                                resp.body().orEmpty()
+                            } else {
+                                emptyList()
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                }
+            }.awaitAll()
+            responses.forEach { dmList.addAll(it) }
+        }
+
+        onProgress(0.72f, "Анализируем ритм и рекорды...")
+        val rawMarks = if (isCollege) {
+            GosuslugiMapper.convertCollegeMarks(
+                GosuslugiMapper.extractItems(dmList, marksObjType, EpguCollegeMarkDto::class.java)
+            )
+        } else {
+            GosuslugiMapper.extractItems(dmList, marksObjType, EpguMarkDto::class.java)
+        }
+        val rawLessons = if (isCollege) {
+            GosuslugiMapper.convertCollegeLessons(
+                GosuslugiMapper.extractItems(dmList, lessonsObjType, EpguCollegeLessonDto::class.java)
+            )
+        } else {
+            GosuslugiMapper.extractItems(dmList, lessonsObjType, EpguLessonDto::class.java)
+        }
+        val rawHomeworks = if (isCollege) {
+            GosuslugiMapper.convertCollegeHomeworks(
+                GosuslugiMapper.extractItems(dmList, hwObjType, EpguCollegeHomeworkDto::class.java)
+            )
+        } else {
+            GosuslugiMapper.extractItems(dmList, hwObjType, EpguHomeworkDto::class.java)
+        }
+
+        val lessonSubjectById = rawLessons
+            .filter { !it.lessonId.isNullOrBlank() && !it.subjectName.isNullOrBlank() }
+            .associate { it.lessonId!! to it.subjectName!! }
+        val subjectNameById = rawLessons
+            .filter { !it.subjectId.isNullOrBlank() && !it.subjectName.isNullOrBlank() }
+            .associate { it.subjectId!! to it.subjectName!! }
+
+        val dmMarks = GosuslugiMapper.mapMarks(
+            marks = rawMarks,
+            targetStudentId = studentId.takeIf { it.isNotBlank() },
+            lessonSubjectById = lessonSubjectById,
+            subjectNameById = subjectNameById
+        ).distinctBy { m ->
+            m.id.ifBlank { "${m.date}_${m.subject}_${m.rawValue}_${m.createdAt}" }
+        }.map { m ->
+            val rawDate = m.date.ifBlank { m.createdAt.orEmpty() }
+                .substringBefore("T").substringBefore(" ").trim()
+            MarkByDateItemDTO(
+                id = m.id.toLongOrNull(),
+                value = m.rawValue.ifBlank { if (m.isPoint) "." else m.value.toString() },
+                weight = m.weight,
+                date = rawDate,
+                subjectName = m.subject,
+                controlFormName = m.controlFormName,
+                comment = m.comment,
+                createdAt = m.createdAt,
+                isExam = m.isExam,
+                isPoint = m.isPoint,
+                pointDate = m.pointDate
+            )
+        }
+
+        val effectiveMarks = if (dmMarks.isNotEmpty()) dmMarks else fallbackMarksFromLoadedSubjects(year)
+
+        val attendanceSummary = if (rawLessons.isNotEmpty()) {
+            GosuslugiMapper.mapAttendance(rawLessons)
+        } else {
+            meshRepository.attendance.value
+        }
+        val attendanceDays = attendanceSummary.days.map { day ->
+            AttendanceDayItemDTO(
+                date = day.rawDate,
+                summary = day.summary,
+                lessons = day.missedLessons.map { ml ->
+                    AttendanceLessonItemDTO(
+                        subjectName = ml.subjectName,
+                        description = ml.reason
+                    )
+                }
+            )
+        }
+
+        val mappedHomeworks = if (rawHomeworks.isNotEmpty()) {
+            GosuslugiMapper.mapHomeworks(rawHomeworks)
+        } else {
+            meshRepository.homeworkList.value
+        }
+        val homeworkDtos = mappedHomeworks
+            .distinctBy { hw -> hw.id.ifBlank { "${hw.date}_${hw.subject}_${hw.description}" } }
+            .map { hw ->
+                HomeworksShortItemDTO(
+                    homeworkEntryStudentId = hw.id.toLongOrNull() ?: hw.id.hashCode().toLong(),
+                    lessonId = hw.lessonId,
+                    subjectId = hw.subjectId,
+                    subjectName = hw.subject,
+                    description = hw.description,
+                    date = hw.date,
+                    dateAssignedOn = hw.assignedDate,
+                    isDone = hw.isDone
+                )
+            }
+
+        onProgress(0.92f, "Собираем 20 слайдов твоих итогов...")
+        val built = aggregateYearWrapped(
+            year = year,
+            studentName = studentName,
+            className = className,
+            schoolName = schoolName,
+            marks = effectiveMarks,
+            attendanceDays = attendanceDays,
+            homeworks = homeworkDtos,
+            visits = emptyList(),
+            orders = emptyList()
+        )
+        onProgress(1f, "Готово")
+        built
+    }
+
     private fun fallbackMarksFromLoadedSubjects(year: Int): List<MarkByDateItemDTO> {
-        val prefix = "$year-"
+        val yearPrefix = "$year-"
+        val nextYearJanPrefix = "${year + 1}-01-"
         return meshRepository.subjectSummaries.value.flatMap { summary ->
             summary.marks.mapNotNull { m ->
-                val rawDate = m.createdAt?.substringBefore("T").orEmpty()
-                if (rawDate.isNotBlank() && !rawDate.startsWith(prefix)) return@mapNotNull null
+                val rawDate = m.date.ifBlank { m.createdAt.orEmpty() }
+                    .substringBefore("T").substringBefore(" ").trim()
+                if (rawDate.isNotBlank() && !rawDate.startsWith(yearPrefix) && !rawDate.startsWith(nextYearJanPrefix)) {
+                    return@mapNotNull null
+                }
                 MarkByDateItemDTO(
                     id = m.id.toLongOrNull(),
-                    value = m.rawValue.ifBlank { m.value.toString() },
+                    value = m.rawValue.ifBlank { if (m.isPoint) "." else m.value.toString() },
                     weight = m.weight,
                     date = rawDate.ifBlank { "$year-10-01" },
                     subjectName = summary.subject,
@@ -1086,11 +1278,17 @@ class YearWrappedRepository(
 
         val activeWeeks = parsedMarks.map { "${it.date.year}-${it.date.dayOfYear / 7}" }.distinct().size.coerceAtLeast(1)
 
+        val defaultSchoolName = if (RegionRegistry.currentRegion.isGosuslugiProvider) {
+            RegionRegistry.currentRegion.name
+        } else {
+            "Московская электронная школа"
+        }
+
         return YearWrappedData(
             year = year,
             studentName = studentName,
             className = className.ifBlank { "Класс" },
-            schoolName = schoolName.ifBlank { "Московская электронная школа" },
+            schoolName = schoolName.ifBlank { defaultSchoolName },
             isDemo = false,
             firstMark = firstMark,
             totalMarks = totalMarks,

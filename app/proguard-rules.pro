@@ -51,3 +51,10 @@
 # Coil / Glance / ZXing
 -dontwarn coil.**
 -dontwarn com.google.zxing.**
+
+# Prevent R8 from inlining API 31+/33+ graphics classes into lower-API callers
+# (avoids NoClassDefFoundError for RuntimeShader / RenderEffect on Android 10-12)
+-keep class ru.mesh.expressive.ui.components.LiquidGlassAgslApi33 { *; }
+-keep class ru.mesh.expressive.ui.components.LiveBackdropBlurApi31 { *; }
+-keep class ru.mesh.expressive.feature.wrapped.WrappedSmokeShaderApi33 { *; }
+-keep class ru.mesh.expressive.feature.wrapped.WrappedSmokeShaderApi33$Handle { *; }

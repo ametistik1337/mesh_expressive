@@ -1211,6 +1211,7 @@ class MeshRepository(val sessionManager: SessionManager) {
     private val isFetchingRemote = java.util.concurrent.atomic.AtomicBoolean(false)
     private val pendingForceRefresh = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastRefreshHadOfflineFailure = false
+    @Volatile private var epguDspAchievementsUnavailable = false
 
     private fun awaitCoalescedTokenRefresh(
         failedToken: String?,
@@ -2520,6 +2521,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         // иначе первый экран показывает 2025-2026 и не запрашивает новый год.
         _softSkillsState.value = SoftSkillsUiState()
         _isOffline.value = false
+        epguDspAchievementsUnavailable = false
     }
 
 
@@ -6656,7 +6658,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                 .joinToString(",") { "${it.intervalId}:${it.dataStatus}:${it.data?.size ?: 0}" }
             ru.mesh.expressive.util.RegionDiagnosticsLog.log(
                 "EPGU_MARKS",
-                "raw=${marks.size}, pMarks=${periodMarks.size}, sum=${summaries.size}, mapped=${summaries.sumOf { it.marks.size }}, dm=[$dmMarksInfo]" +
+                "raw=${marks.size}, pMarks=${periodMarks.size}, stat=${statSubjects.size}, sum=${summaries.size}, mapped=${summaries.sumOf { it.marks.size }}, dm=[$dmMarksInfo]" +
                     if (sampleMark != null) {
                         ", sample(subj=${sampleMark.subjectName}, date=${sampleMark.markDate}, pid=${sampleMark.periodId}, lid=${sampleMark.lessonId}, v1=${sampleMark.markValue1}, tests=${sampleMark.studentsTest?.size ?: 0}, sidOk=${sampleMark.studentId.isNullOrBlank() || sampleMark.studentId.equals(studentId, ignoreCase = true)})"
                     } else ""
@@ -6713,21 +6715,25 @@ class MeshRepository(val sessionManager: SessionManager) {
             }
 
             // Загрузка достижений ДСП (ГТО, волонтёрство, олимпиады)
-            runCatching {
-                val dspReq = listOf(
-                    ru.mesh.expressive.data.remote.EpguDatamartRequest("gto", studentId, null),
-                    ru.mesh.expressive.data.remote.EpguDatamartRequest("volunteer_activity", studentId, null),
-                    ru.mesh.expressive.data.remote.EpguDatamartRequest("olympiads_information", studentId, null)
-                )
-                val dspResp = executeGosuslugiWithRefresh { gosuslugiApi.fetchDspAchievements(dspReq) }
-                if (dspResp.isSuccessful) {
-                    val dspBody = dspResp.body().orEmpty()
-                    val gto = GosuslugiMapper.extractItems(dspBody, "gto", ru.mesh.expressive.data.remote.EpguGtoDto::class.java)
-                    val vol = GosuslugiMapper.extractItems(dspBody, "volunteer_activity", ru.mesh.expressive.data.remote.EpguVolunteerDto::class.java)
-                    val oly = GosuslugiMapper.extractItems(dspBody, "olympiads_information", ru.mesh.expressive.data.remote.EpguOlympiadDto::class.java)
-                    val achievements = GosuslugiMapper.mapDspAchievements(gto, vol, oly)
-                    _portfolioAchievements.value = achievements
-                    sessionManager.cachedPortfolioAchievements = achievements
+            if (!epguDspAchievementsUnavailable) {
+                runCatching {
+                    val dspReq = listOf(
+                        ru.mesh.expressive.data.remote.EpguDatamartRequest("gto", studentId, null),
+                        ru.mesh.expressive.data.remote.EpguDatamartRequest("volunteer_activity", studentId, null),
+                        ru.mesh.expressive.data.remote.EpguDatamartRequest("olympiads_information", studentId, null)
+                    )
+                    val dspResp = executeGosuslugiWithRefresh { gosuslugiApi.fetchDspAchievements(dspReq) }
+                    if (dspResp.isSuccessful) {
+                        val dspBody = dspResp.body().orEmpty()
+                        val gto = GosuslugiMapper.extractItems(dspBody, "gto", ru.mesh.expressive.data.remote.EpguGtoDto::class.java)
+                        val vol = GosuslugiMapper.extractItems(dspBody, "volunteer_activity", ru.mesh.expressive.data.remote.EpguVolunteerDto::class.java)
+                        val oly = GosuslugiMapper.extractItems(dspBody, "olympiads_information", ru.mesh.expressive.data.remote.EpguOlympiadDto::class.java)
+                        val achievements = GosuslugiMapper.mapDspAchievements(gto, vol, oly)
+                        _portfolioAchievements.value = achievements
+                        sessionManager.cachedPortfolioAchievements = achievements
+                    } else if (dspResp.code() == 404) {
+                        epguDspAchievementsUnavailable = true
+                    }
                 }
             }
 
@@ -6773,7 +6779,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
     }
 
-    private suspend fun fetchDatamartChunkWithPolling(
+    internal suspend fun fetchDatamartChunkWithPolling(
         chunk: List<ru.mesh.expressive.data.remote.EpguDatamartRequest>
     ): retrofit2.Response<List<ru.mesh.expressive.data.remote.EpguDatamartResponse>> {
         var lastResp = executeGosuslugiWithRefresh { gosuslugiApi.fetchDatamart(chunk) }
@@ -7247,6 +7253,7 @@ class MeshRepository(val sessionManager: SessionManager) {
         }
         repoScope.coroutineContext.cancelChildren()
         _isOffline.value = false
+        epguDspAchievementsUnavailable = false
         _childrenList.value = emptyList()
         _isParentAccount.value = false
         ru.mesh.expressive.data.remote.GosuslugiApiClient.clearCookies()

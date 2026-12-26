@@ -116,6 +116,56 @@ object DateUtils {
     private val isoDateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
     private val ruFullDateRegex = Regex("^\\d{2}\\.\\d{2}\\.\\d{4}$")
     private val ruShortDateRegex = Regex("^\\d{1,2}\\.\\d{1,2}$")
+    private val ordinalSuffixRegex = Regex("(\\d+)\\s*-?\\s*(?:й|я|е|ое|ая|ий|ый|ее)\\b")
+    private val romanNumeralTokenRegex = Regex("(?<=^|[\\s(\\-])(iv|iii|ii|i)(?=$|[\\s).\\-])")
+
+    private fun normalizePeriodTitle(title: String): String {
+        val base = title.trim().lowercase(Locale("ru"))
+            .replace("ё", "е")
+            .replace(ordinalSuffixRegex, "$1")
+            .replace(romanNumeralTokenRegex) { match ->
+                when (match.value) {
+                    "i" -> "1"
+                    "ii" -> "2"
+                    "iii" -> "3"
+                    "iv" -> "4"
+                    else -> match.value
+                }
+            }
+            .replace(Regex("[^\\p{L}\\d\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (base.isBlank()) return ""
+        return base.split(" ").joinToString(" ") { token ->
+            when {
+                token.startsWith("четв") -> "четверт"
+                token.startsWith("трим") -> "триместр"
+                token.startsWith("полуг") -> "полугод"
+                token.startsWith("сем") -> "семестр"
+                token.startsWith("мод") -> "модул"
+                else -> token
+            }
+        }
+    }
+
+    internal fun periodTitlesMatch(a: String, b: String): Boolean {
+        val ta = a.trim()
+        val tb = b.trim()
+        if (ta.isBlank() || tb.isBlank()) return false
+        if (ta.contains(tb, ignoreCase = true) || tb.contains(ta, ignoreCase = true)) {
+            return true
+        }
+        val na = normalizePeriodTitle(ta)
+        val nb = normalizePeriodTitle(tb)
+        if (na.isBlank() || nb.isBlank()) return false
+        if (na == nb) return true
+        val numA = Regex("\\d+").find(na)?.value
+        val numB = Regex("\\d+").find(nb)?.value
+        val stemKeywords = listOf("четверт", "триместр", "полугод", "семестр", "модул")
+        val stemA = stemKeywords.firstOrNull { na.contains(it) }
+        val stemB = stemKeywords.firstOrNull { nb.contains(it) }
+        return numA != null && numA == numB && stemA != null && stemA == stemB
+    }
 
     fun shortenPeriodTitle(title: String): String {
         val trimmed = title.trim()
@@ -321,10 +371,10 @@ object DateUtils {
 
         if (periodMode != "AUTO") {
             val modeKeyword = when (periodMode) {
-                "QUARTERS" -> "четверт"
-                "TRIMESTERS" -> "триместр"
-                "SEMESTERS" -> "полугод"
-                "MODULES" -> "модул"
+                "QUARTERS" -> "четв"
+                "TRIMESTERS" -> "трим"
+                "SEMESTERS" -> "полуг"
+                "MODULES" -> "мод"
                 else -> null
             }
             val matchingCore = if (modeKeyword != null) {
@@ -334,9 +384,8 @@ object DateUtils {
                 fromSubjects.filterKeys { it.lowercase().contains(modeKeyword) }
             } else emptyMap()
             if (matchingReal.isNotEmpty()) {
-                val coreByTitle = matchingCore.associateBy { it.title.lowercase() }
                 val sorted = matchingReal.map { (title, range) ->
-                    val coreMatch = coreByTitle[title.lowercase()]
+                    val coreMatch = matchingCore.firstOrNull { periodTitlesMatch(it.title, title) }
                     StudyPeriodOption(
                         id = coreMatch?.id ?: title,
                         title = title,
@@ -441,8 +490,7 @@ object DateUtils {
         }
 
         val matchingPeriod = subj.periods.firstOrNull { p ->
-            p.title.contains(period.title, ignoreCase = true) ||
-                period.title.contains(p.title, ignoreCase = true)
+            periodTitlesMatch(p.title, period.title)
         }
 
         val periodMarksByDate = if (period.startDate.isNotBlank() && period.endDate.isNotBlank()) {

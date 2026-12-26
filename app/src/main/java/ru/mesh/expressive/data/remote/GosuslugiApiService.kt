@@ -362,7 +362,7 @@ data class EpguMenuDto(
 data class EpguStatSubjectItemDto(
     @SerializedName("subject_id") val subjectId: String? = null,
     @SerializedName("subject_name") val subjectName: String? = null,
-    @SerializedName("total") val total: Double? = null,
+    @SerializedName("total") val total: String? = null,
     @SerializedName("fivepoint_total") val fivepointTotal: Double? = null
 )
 

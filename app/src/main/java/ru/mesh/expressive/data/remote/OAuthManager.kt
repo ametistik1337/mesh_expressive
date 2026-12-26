@@ -368,11 +368,20 @@ class OAuthManager(
             .build()
         return try {
             executeCall(probe).use { resp ->
-                val body = if (resp.code in 400..499) resp.body?.string().orEmpty() else ""
-                val rejected = resp.code in listOf(400, 401) && (
-                    body.contains("invalid_client", ignoreCase = true) ||
-                        body.contains("Unknown client", ignoreCase = true)
-                    )
+                val contentType = resp.header("Content-Type").orEmpty()
+                val shouldInspectBody = resp.code in listOf(400, 401, 403) ||
+                    (resp.code == 200 && contentType.contains("json", ignoreCase = true))
+                val body = if (shouldInspectBody) {
+                    runCatching { resp.peekBody(2048).string() }.getOrDefault("")
+                } else {
+                    ""
+                }
+                val location = resp.header("Location").orEmpty()
+                val rejected = body.contains("invalid_client", ignoreCase = true) ||
+                    body.contains("unauthorized_client", ignoreCase = true) ||
+                    body.contains("Unknown client", ignoreCase = true) ||
+                    body.contains("Неизвестный клиент", ignoreCase = true) ||
+                    location.contains("invalid_client", ignoreCase = true)
                 !rejected
             }
         } catch (_: Exception) {
@@ -711,16 +720,17 @@ class OAuthManager(
 
                 executeCall(tokenRequest).use { tokenResponse ->
                     mosTokenJson = tokenResponse.body?.string() ?: ""
-                    if (tokenResponse.isSuccessful) {
+                    if (tokenResponse.isSuccessful && !mosTokenJson.contains("\"invalid_client\"", ignoreCase = true)) {
                         teSuccess = true
                     } else {
                         RegionDiagnosticsLog.log(
                             "OAUTH_TE",
                             "oauth/te (po=$isCollege, attempt=$attempt) -> HTTP ${tokenResponse.code} ${mosTokenJson.take(160)}"
                         )
-                        val isClientRejected = tokenResponse.code in listOf(400, 401) && (
+                        val isClientRejected = (tokenResponse.code in listOf(200, 400, 401)) && (
                             mosTokenJson.contains("invalid_client", ignoreCase = true) ||
-                                mosTokenJson.contains("unauthorized_client", ignoreCase = true)
+                                mosTokenJson.contains("unauthorized_client", ignoreCase = true) ||
+                                mosTokenJson.contains("Unknown client", ignoreCase = true)
                             )
                         if (isClientRejected && attempt == 0) {
                             clearClientCredentials(isCollege)

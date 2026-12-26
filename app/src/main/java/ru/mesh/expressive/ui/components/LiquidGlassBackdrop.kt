@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -269,9 +270,10 @@ internal class LiquidGlassDrawCache {
     var lastRadii: CornerRadiiPx? = null
 }
 
-private object SharedLiquidGlassShader {
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object LiquidGlassAgslApi33 {
     @Volatile
-    var runtimeShader: Any? = null
+    var runtimeShader: RuntimeShader? = null
     @Volatile
     var shaderBrush: ShaderBrush? = null
 
@@ -280,15 +282,18 @@ private object SharedLiquidGlassShader {
     private var boundScreenW: Int = -1
     private var boundScreenH: Int = -1
 
-    fun getOrCreate(): Pair<RuntimeShader, ShaderBrush>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
-        val existingRs = runtimeShader as? RuntimeShader
+    fun prewarm() {
+        getOrCreate()
+    }
+
+    private fun getOrCreate(): Pair<RuntimeShader, ShaderBrush> {
+        val existingRs = runtimeShader
         val existingBrush = shaderBrush
         if (existingRs != null && existingBrush != null) {
             return existingRs to existingBrush
         }
         return synchronized(this) {
-            val rs = (runtimeShader as? RuntimeShader) ?: RuntimeShader(LIQUID_GLASS_AGSL).also {
+            val rs = runtimeShader ?: RuntimeShader(LIQUID_GLASS_AGSL).also {
                 runtimeShader = it
             }
             val brush = shaderBrush ?: ShaderBrush(rs).also {
@@ -298,14 +303,13 @@ private object SharedLiquidGlassShader {
         }
     }
 
-    fun ensureWallpaperBound(
+    private fun ensureWallpaperBound(
         rs: RuntimeShader,
         blurredBmp: Bitmap,
         sharpBmp: Bitmap,
         screenW: Int,
         screenH: Int
     ) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (boundBlurredBmp === blurredBmp &&
             boundSharpBmp === sharpBmp &&
             boundScreenW == screenW &&
@@ -336,10 +340,63 @@ private object SharedLiquidGlassShader {
         boundScreenW = screenW
         boundScreenH = screenH
     }
+
+    fun draw(
+        scope: DrawScope,
+        blurredBmp: Bitmap,
+        sharpBmp: Bitmap,
+        state: BlurredWallpaperState,
+        posX: Float,
+        posY: Float,
+        radii: CornerRadiiPx,
+        lightDirX: Float,
+        lightDirY: Float,
+        isDarkTheme: Boolean
+    ): Boolean = with(scope) {
+        if (blurredBmp.isRecycled || sharpBmp.isRecycled) return false
+        val w = size.width
+        val h = size.height
+        if (w < 2f || h < 2f) return false
+
+        val (rs, brush) = getOrCreate()
+        ensureWallpaperBound(
+            rs = rs,
+            blurredBmp = blurredBmp,
+            sharpBmp = sharpBmp,
+            screenW = state.screenWidthPx,
+            screenH = state.screenHeightPx
+        )
+
+        val minSide = min(w, h)
+        val bevelPx = min(30.dp.toPx(), minSide * 0.42f).coerceAtLeast(12f)
+        val thicknessPx = min(46.dp.toPx(), minSide * 0.52f).coerceAtLeast(18f)
+
+        rs.apply {
+            setFloatUniform("uSize", w, h)
+            setFloatUniform("uPos", posX, posY)
+            setFloatUniform("uRadii", radii.topRight, radii.bottomRight, radii.topLeft, radii.bottomLeft)
+            setFloatUniform("uLightDir", lightDirX, lightDirY)
+            setFloatUniform("uBevelPx", bevelPx)
+            setFloatUniform("uThicknessPx", thicknessPx)
+            setFloatUniform("uIsDark", if (isDarkTheme) 1f else 0f)
+            setFloatUniform(
+                "uDimColor",
+                state.dimColor.red,
+                state.dimColor.green,
+                state.dimColor.blue,
+                state.dimColor.alpha
+            )
+        }
+
+        drawRect(brush = brush)
+        return true
+    }
 }
 
 internal fun prewarmLiquidGlassShader() {
-    SharedLiquidGlassShader.getOrCreate()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching { LiquidGlassAgslApi33.prewarm() }
+    }
 }
 
 private fun DrawScope.drawLiquidGlassAgsl(
@@ -355,44 +412,18 @@ private fun DrawScope.drawLiquidGlassAgsl(
     @Suppress("UNUSED_PARAMETER") cache: LiquidGlassDrawCache?
 ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-    if (blurredBmp.isRecycled || sharpBmp.isRecycled) return false
-    val w = size.width
-    val h = size.height
-    if (w < 2f || h < 2f) return false
-
-    val (rs, brush) = SharedLiquidGlassShader.getOrCreate() ?: return false
-    SharedLiquidGlassShader.ensureWallpaperBound(
-        rs = rs,
+    return LiquidGlassAgslApi33.draw(
+        scope = this,
         blurredBmp = blurredBmp,
         sharpBmp = sharpBmp,
-        screenW = state.screenWidthPx,
-        screenH = state.screenHeightPx
+        state = state,
+        posX = posX,
+        posY = posY,
+        radii = radii,
+        lightDirX = lightDirX,
+        lightDirY = lightDirY,
+        isDarkTheme = isDarkTheme
     )
-
-    // Proportional bevel & optical thickness so both small pills and large cards refract cleanly
-    val minSide = min(w, h)
-    val bevelPx = min(30.dp.toPx(), minSide * 0.42f).coerceAtLeast(12f)
-    val thicknessPx = min(46.dp.toPx(), minSide * 0.52f).coerceAtLeast(18f)
-
-    rs.apply {
-        setFloatUniform("uSize", w, h)
-        setFloatUniform("uPos", posX, posY)
-        setFloatUniform("uRadii", radii.topRight, radii.bottomRight, radii.topLeft, radii.bottomLeft)
-        setFloatUniform("uLightDir", lightDirX, lightDirY)
-        setFloatUniform("uBevelPx", bevelPx)
-        setFloatUniform("uThicknessPx", thicknessPx)
-        setFloatUniform("uIsDark", if (isDarkTheme) 1f else 0f)
-        setFloatUniform(
-            "uDimColor",
-            state.dimColor.red,
-            state.dimColor.green,
-            state.dimColor.blue,
-            state.dimColor.alpha
-        )
-    }
-
-    drawRect(brush = brush)
-    return true
 }
 
 private fun DrawScope.drawLiquidGlassCanvasFallback(

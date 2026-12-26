@@ -11,6 +11,7 @@ import android.graphics.Shader
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -117,6 +118,14 @@ class LiveBackdropBlurState {
 
 val LocalLiveBackdropBlur = compositionLocalOf<LiveBackdropBlurState?> { null }
 
+@RequiresApi(Build.VERSION_CODES.S)
+private object LiveBackdropBlurApi31 {
+    fun applyBlur(blurredNode: Any?, radiusPx: Float) {
+        val effect = RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+        (blurredNode as? RenderNode)?.setRenderEffect(effect)
+    }
+}
+
 @Composable
 fun rememberLiveBackdropBlurState(blurRadiusDp: Float): LiveBackdropBlurState? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || blurRadiusDp <= 0.5f) {
@@ -130,12 +139,9 @@ fun rememberLiveBackdropBlurState(blurRadiusDp: Float): LiveBackdropBlurState? {
             blurredNode = RenderNode("liveBackdropBlurred")
         }
     }
-    val blurEffect = remember(radiusPx) {
-        RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
-    }
     if (state.blurRadiusPx != radiusPx) {
         state.blurRadiusPx = radiusPx
-        (state.blurredNode as? RenderNode)?.setRenderEffect(blurEffect)
+        LiveBackdropBlurApi31.applyBlur(state.blurredNode, radiusPx)
     }
     return state
 }

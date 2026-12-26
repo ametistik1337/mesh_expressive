@@ -107,8 +107,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
             todayDateStr in current.startDate..current.endDate
         val currentHasMarks = current != null && subjectSummaries.any { subj ->
             val hasPeriodData = subj.periods.any { p ->
-                (p.title.contains(current.title, ignoreCase = true) ||
-                    current.title.contains(p.title, ignoreCase = true)) &&
+                ru.mesh.expressive.util.DateUtils.periodTitlesMatch(p.title, current.title) &&
                     (p.marks.isNotEmpty() || p.average > 0.0 || !p.fixedValue.isNullOrBlank())
             }
             val hasDateMarks = current.startDate.isNotBlank() && current.endDate.isNotBlank() &&
@@ -196,12 +195,12 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     // Серверный средний балл за выбранный период:
     // для конкретной четверти — среднее официальных средних баллов предметов за этот период;
     // для "Весь год" (или если у предметов нет периодного average) — общий activeGpa с сервера МЭШ.
-    val serverPeriodGpa = remember(displaySubjectSummaries, selectedPeriod, activeGpa) {
+    val (serverPeriodGpa, hasPeriodServerGpa) = remember(displaySubjectSummaries, selectedPeriod, activeGpa) {
         if (selectedPeriod.id == "all") {
-            activeGpa
+            activeGpa to false
         } else {
             val avgs = displaySubjectSummaries.map { it.averageMark }.filter { it > 0.0 }
-            if (avgs.isNotEmpty()) avgs.average() else activeGpa
+            if (avgs.isNotEmpty()) avgs.average() to true else activeGpa to false
         }
     }
 
@@ -287,7 +286,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    val periodTag = if (selectedPeriod.id == "all") "Весь год" else selectedPeriod.title
+                                    val periodTag = if (selectedPeriod.id == "all" || !hasPeriodServerGpa) "Весь год" else selectedPeriod.title
                                     Text(
                                         text = "Средний балл (МЭШ • $periodTag)",
                                         style = MaterialTheme.typography.labelMedium,
@@ -1112,6 +1111,18 @@ fun getAttestationColors(value: String?, isDark: Boolean): Pair<Color, Color> {
     }
 }
 
+private fun formatMarksCount(count: Int): String {
+    val absMod100 = kotlin.math.abs(count) % 100
+    val absMod10 = absMod100 % 10
+    val word = when {
+        absMod100 in 11..14 -> "оценок"
+        absMod10 == 1 -> "оценка"
+        absMod10 in 2..4 -> "оценки"
+        else -> "оценок"
+    }
+    return "$count $word"
+}
+
 @Composable
 fun SubjectMarksCard(
     subjectSummary: SubjectSummary,
@@ -1193,9 +1204,12 @@ fun SubjectMarksCard(
                             else -> "Итоговая оценка выставлена"
                         }
                     }
+                    val marksCount = subjectSummary.marks.size
+                    val marksCountText = formatMarksCount(marksCount)
                     val subtitleText = when {
-                        hasFinalMark -> "${subjectSummary.marks.size} оценок • $finalMarkLabel"
-                        effAvg > 0.0 -> "${subjectSummary.marks.size} оценок • Прогноз: $predictedMark"
+                        hasFinalMark -> "$marksCountText • $finalMarkLabel"
+                        effAvg > 0.0 -> "$marksCountText • Прогноз: $predictedMark"
+                        marksCount > 0 -> "$marksCountText • Без ср. балла"
                         else -> "Оценок пока нет"
                     }
                     Text(

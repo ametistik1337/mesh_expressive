@@ -567,13 +567,21 @@ object GosuslugiMapper {
             .filter { !it.subjectName.isNullOrBlank() }
             .associateBy { it.subjectName!! }
 
-        val statBySubject = statSubjects
-            .flatMap { it.student.orEmpty() }
-            .filter { !it.subjectName.isNullOrBlank() }
-            .groupBy { it.subjectName!! }
-            .mapValues { (_, list) ->
-                list.mapNotNull { it.fivepointTotal ?: it.total }.lastOrNull { it > 0.0 } ?: 0.0
+        val statByPeriodAndSubject = mutableMapOf<Pair<String, String>, Double>()
+        val statBySubject = mutableMapOf<String, Double>()
+        for (stat in statSubjects) {
+            val pid = stat.periodId?.takeIf { it.isNotBlank() }
+            for (item in stat.student.orEmpty()) {
+                val subjName = item.subjectName?.takeIf { it.isNotBlank() } ?: continue
+                val value = item.fivepointTotal?.takeIf { it > 0.0 }
+                    ?: parseFlexibleDouble(item.total)?.takeIf { it > 0.0 }
+                    ?: continue
+                if (pid != null) {
+                    statByPeriodAndSubject[pid to subjName] = value
+                }
+                statBySubject[subjName] = value
             }
+        }
 
         val teacherBySubject = lessons
             .filter { !it.subjectName.isNullOrBlank() && (!it.lastName.isNullOrBlank() || !it.firstName.isNullOrBlank()) }
@@ -595,7 +603,7 @@ object GosuslugiMapper {
             val subjPeriodItems = periodItemsBySubject[subject].orEmpty()
             val subjYear = yearBySubject[subject]
 
-            val avg = statBySubject[subject] ?: 0.0
+            val avg = statBySubject[subject]?.takeIf { it > 0.0 } ?: computeWeightedAverage(subjMarks)
 
             val periods = subjPeriodItems.sortedBy { it.periodNum ?: 0 }.map { p ->
                 val start = extractDate(p.periodStartDate)
@@ -611,10 +619,13 @@ object GosuslugiMapper {
                         dateMatches
                     }
                 }
-                val pAvg = p.recentPlan?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                val serverPAvg = targetPeriodId?.let { statByPeriodAndSubject[it to subject] }?.takeIf { it > 0.0 }
+                    ?: parseFlexibleDouble(p.recentPlan)?.takeIf { it > 0.0 }
+                val pAvg = serverPAvg ?: computeWeightedAverage(pMarks)
 
                 val num = p.periodNum ?: 1
-                val title = p.periodTypeValue?.takeIf { it.isNotBlank() }?.let { "$num $it" } ?: "$num четверть"
+                val typeLabel = formatPeriodTypeLabel(p.periodTypeValue)
+                val title = "$num $typeLabel"
                 val fixed = p.fact?.takeIf { it.isNotBlank() }
                 SubjectPeriodInfo(
                     title = title,
@@ -644,6 +655,33 @@ object GosuslugiMapper {
         }
     }
 
+    private fun parseFlexibleDouble(raw: String?): Double? =
+        raw?.trim()?.replace(',', '.')?.toDoubleOrNull()
+
+    private fun computeWeightedAverage(marks: List<MarkItem>): Double {
+        val valid = marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 1..5 }
+        if (valid.isEmpty()) return 0.0
+        val totalW = valid.sumOf { it.weight }
+        return if (totalW > 0.0) {
+            valid.sumOf { it.effectiveValue * it.weight } / totalW
+        } else {
+            valid.map { it.effectiveValue }.average()
+        }
+    }
+
+    private fun formatPeriodTypeLabel(rawType: String?): String {
+        val trimmed = rawType?.trim().orEmpty()
+        return when (trimmed) {
+            "" -> "четверть"
+            "0" -> "семестр"
+            "1" -> "четверть"
+            "2" -> "модуль"
+            "3" -> "триместр"
+            "4" -> "полугодие"
+            else -> trimmed
+        }
+    }
+
     fun mapStudyPeriods(classes: List<EpguClassDto>): List<StudyPeriodOption> {
         val today = LocalDate.now().format(isoDateFormatter)
         val periods = classes.maxByOrNull { it.academYear ?: 0 }?.periods.orEmpty()
@@ -654,7 +692,7 @@ object GosuslugiMapper {
                 val num = p.periodNum ?: 1
                 val start = extractDate(p.periodStartDate)
                 val end = extractDate(p.periodEndDate)
-                val typeLabel = p.periodTypeValue?.takeIf { it.isNotBlank() } ?: "четверть"
+                val typeLabel = formatPeriodTypeLabel(p.periodTypeValue)
                 val isCurrent = start.isNotBlank() && end.isNotBlank() && today >= start && today <= end
                 StudyPeriodOption(
                     id = p.periodId ?: num.toString(),
@@ -673,7 +711,7 @@ object GosuslugiMapper {
             .sortedBy { it.periodNum ?: 0 }
             .map { p ->
                 val num = p.periodNum ?: 1
-                val typeLabel = p.periodTypeValue?.takeIf { it.isNotBlank() } ?: "четверть"
+                val typeLabel = formatPeriodTypeLabel(p.periodTypeValue)
                 val isVac = p.periodIsStudy == false
                 CorePeriodItemDTO(
                     id = p.periodId?.toLongOrNull() ?: num.toLong(),

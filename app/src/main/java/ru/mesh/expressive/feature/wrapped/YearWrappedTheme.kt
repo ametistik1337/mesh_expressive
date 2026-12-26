@@ -3,6 +3,7 @@ package ru.mesh.expressive.feature.wrapped
 import android.graphics.Bitmap
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -423,6 +424,43 @@ private fun shaderSourceFor(variant: WrappedSmokeVariant): String = when (varian
     WrappedSmokeVariant.VORTEX_MIST -> AGSL_VORTEX_MIST
 }
 
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object WrappedSmokeShaderApi33 {
+    class Handle(val shader: RuntimeShader, val brush: ShaderBrush)
+
+    fun create(variant: WrappedSmokeVariant): Any? =
+        runCatching {
+            val rs = RuntimeShader(shaderSourceFor(variant))
+            Handle(rs, ShaderBrush(rs))
+        }
+            .onFailure { android.util.Log.e("WrappedShader", "AGSL compile failed", it) }
+            .getOrNull()
+
+    fun draw(
+        scope: androidx.compose.ui.graphics.drawscope.DrawScope,
+        handle: Any,
+        timeSec: Float,
+        scrollProgress: Float,
+        base: Color,
+        c1: Color,
+        c2: Color,
+        accent: Color,
+        isDark: Boolean
+    ) {
+        val h = handle as? Handle ?: return
+        val rs = h.shader
+        rs.setFloatUniform("u_res", scope.size.width, scope.size.height)
+        rs.setFloatUniform("u_time", timeSec)
+        rs.setFloatUniform("u_scroll", scrollProgress)
+        rs.setFloatUniform("u_base", base.red, base.green, base.blue, 1f)
+        rs.setFloatUniform("u_c1", c1.red, c1.green, c1.blue, 1f)
+        rs.setFloatUniform("u_c2", c2.red, c2.green, c2.blue, 1f)
+        rs.setFloatUniform("u_accent", accent.red, accent.green, accent.blue, 1f)
+        rs.setFloatUniform("u_isDark", if (isDark) 1f else 0f)
+        scope.drawRect(brush = h.brush)
+    }
+}
+
 /**
  * Принудительный непрозрачный GLSL/AGSL фон с дымом Monet,
  * реагирующим на вертикальный скролл (`scrollProgress`).
@@ -452,24 +490,15 @@ fun WrappedM3Backdrop(
         label = "smoke_t"
     )
 
-    val runtimeShader = remember(variant, isPreview) {
+    val shaderHandle = remember(variant, isPreview) {
         if (!isPreview && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(shaderSourceFor(variant)) }
-                .onFailure { android.util.Log.e("WrappedShader", "AGSL compile failed", it) }
-                .getOrNull()
-        } else {
-            null
-        }
-    }
-    val shaderBrush = remember(runtimeShader) {
-        if (runtimeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ShaderBrush(runtimeShader)
+            WrappedSmokeShaderApi33.create(variant)
         } else {
             null
         }
     }
 
-    if (runtimeShader != null && shaderBrush != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (shaderHandle != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Canvas(
             modifier = modifier
                 .fillMaxSize()
@@ -478,15 +507,17 @@ fun WrappedM3Backdrop(
             // Читаем animTime и scrollProgress СТРОГО в Draw-фазе -> 0 рекомпозиций при скролле!
             val timeSec = if (motionEnabled) animTimeState.value else 3.2f
             val scrollProgress = scrollProgressProvider()
-            runtimeShader.setFloatUniform("u_res", size.width, size.height)
-            runtimeShader.setFloatUniform("u_time", timeSec)
-            runtimeShader.setFloatUniform("u_scroll", scrollProgress)
-            runtimeShader.setFloatUniform("u_base", palette.canvas.red, palette.canvas.green, palette.canvas.blue, 1f)
-            runtimeShader.setFloatUniform("u_c1", cs.primaryContainer.red, cs.primaryContainer.green, cs.primaryContainer.blue, 1f)
-            runtimeShader.setFloatUniform("u_c2", cs.tertiaryContainer.red, cs.tertiaryContainer.green, cs.tertiaryContainer.blue, 1f)
-            runtimeShader.setFloatUniform("u_accent", palette.smokePrimary.red, palette.smokePrimary.green, palette.smokePrimary.blue, 1f)
-            runtimeShader.setFloatUniform("u_isDark", if (isDark) 1f else 0f)
-            drawRect(brush = shaderBrush)
+            WrappedSmokeShaderApi33.draw(
+                scope = this,
+                handle = shaderHandle,
+                timeSec = timeSec,
+                scrollProgress = scrollProgress,
+                base = palette.canvas,
+                c1 = cs.primaryContainer,
+                c2 = cs.tertiaryContainer,
+                accent = palette.smokePrimary,
+                isDark = isDark
+            )
         }
     } else if (isPreview) {
         val scrollSnapshot = scrollProgressProvider()
