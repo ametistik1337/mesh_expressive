@@ -279,6 +279,10 @@ object WidgetBackgroundRenderer {
 
     private val widgetTypefaceCache = mutableMapOf<String, Typeface>()
 
+    fun invalidateTypefaceCache(fontId: String) {
+        widgetTypefaceCache.remove(fontId)
+    }
+
     fun renderWidgetTextBitmap(
         context: Context,
         text: String,

@@ -111,6 +111,9 @@ object DownloadableFontManager {
     }
 
     fun isFontAvailable(context: Context, fontId: String): Boolean {
+        if (CustomFontManager.isCustomFontId(fontId)) {
+            return CustomFontManager.getFontFile(context, fontId) != null
+        }
         val option = findFontOption(fontId)
         if (!option.isDownloadable) return true
         return getDownloadedFontFile(context, option) != null

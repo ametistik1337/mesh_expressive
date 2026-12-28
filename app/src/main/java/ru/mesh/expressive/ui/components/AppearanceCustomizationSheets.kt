@@ -1813,6 +1813,9 @@ fun AppIconPickerCard(
                             }
                         }
                     }
+                    if (rowOptions.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }

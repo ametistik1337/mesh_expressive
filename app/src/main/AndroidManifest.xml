@@ -123,6 +123,48 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".MainActivityAliasMeshLibrary"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mesh_library"
+            android:roundIcon="@mipmap/ic_launcher_mesh_library_round"
+            android:label="Дневник МЭШ"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityAliasCollegeOfficial"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_college_official"
+            android:roundIcon="@mipmap/ic_launcher_college_official_round"
+            android:label="Дневник МЭШ"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityAliasMySchool"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_my_school"
+            android:roundIcon="@mipmap/ic_launcher_my_school_round"
+            android:label="Дневник МЭШ"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -140,6 +182,18 @@
         <receiver
             android:name=".service.MarksSyncReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".service.HomeworkReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ru.mesh.expressive.ACTION_HOMEWORK_REMINDER" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".ui.widgets.WidgetTickReceiver"

@@ -41,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -302,7 +304,11 @@ fun LazyListScope.widgetsSettingsItems(
                 )
             }
             ExpressiveSegmentedCard(index = 6, count = 7) {
-                val currentFont = remember(widgetFontId) {
+                val customFontVersion by ru.mesh.expressive.ui.theme.CustomFontManager.fontVersion.collectAsState()
+                LaunchedEffect(context) {
+                    ru.mesh.expressive.ui.theme.CustomFontManager.init(context)
+                }
+                val currentFont = remember(widgetFontId, customFontVersion) {
                     ru.mesh.expressive.ui.theme.findFontOption(widgetFontId)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

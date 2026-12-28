@@ -190,12 +190,21 @@ fun MeshExpressiveTheme(
     androidx.compose.runtime.remember(themeContext) {
         AppFontPreferences.init(themeContext)
         DownloadableFontManager.init(themeContext)
+        CustomFontManager.init(themeContext)
     }
     val sfProHeadingsPref by AppFontPreferences.sfProHeadings.collectAsState()
     val fontVersion by DownloadableFontManager.fontVersion.collectAsState()
+    val customFontVersion by CustomFontManager.fontVersion.collectAsState()
     val effectiveSfProHeadings = sfProHeadings ?: sfProHeadingsPref
 
-    val typography = androidx.compose.runtime.remember(fontId, fontScale, fontWeightDelta, effectiveSfProHeadings, fontVersion) {
+    val typography = androidx.compose.runtime.remember(
+        fontId,
+        fontScale,
+        fontWeightDelta,
+        effectiveSfProHeadings,
+        fontVersion,
+        customFontVersion
+    ) {
         val headingFamily = if (effectiveSfProHeadings) {
             fontFamilyForId(APP_FONT_SF_PRO, fontWeightDelta)
         } else {
