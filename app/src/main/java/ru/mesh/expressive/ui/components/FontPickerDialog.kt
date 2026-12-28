@@ -1,5 +1,8 @@
 package ru.mesh.expressive.ui.components
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +25,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.UploadFile
 
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,7 +39,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,12 +53,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.launch
 import ru.mesh.expressive.ui.theme.APP_FONT_GOOGLE_SANS_FLEX
 import ru.mesh.expressive.ui.theme.APP_FONT_IMPACT
 import ru.mesh.expressive.ui.theme.APP_FONT_OPTIONS
 import ru.mesh.expressive.ui.theme.APP_FONT_SF_PRO
 import ru.mesh.expressive.ui.theme.APP_FONT_SYSTEM
 import ru.mesh.expressive.ui.theme.AppFontOption
+import ru.mesh.expressive.ui.theme.CustomFontImportResult
+import ru.mesh.expressive.ui.theme.CustomFontManager
 import ru.mesh.expressive.ui.theme.DownloadableFontManager
 import ru.mesh.expressive.ui.theme.FontDownloadState
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
@@ -95,17 +106,61 @@ private fun FontPickerDialogContent(
 ) {
     val context = LocalContext.current
     val isInspection = LocalInspectionMode.current
+    val coroutineScope = rememberCoroutineScope()
     LaunchedEffect(context, isInspection) {
         if (!isInspection && previewStatesOverride == null) {
             DownloadableFontManager.init(context)
+            CustomFontManager.init(context)
         }
     }
     val liveStates by DownloadableFontManager.states.collectAsState()
     val fontVersion by DownloadableFontManager.fontVersion.collectAsState()
+    val customEntries by CustomFontManager.entries.collectAsState()
+    val customFontVersion by CustomFontManager.fontVersion.collectAsState()
     val downloadStates = previewStatesOverride ?: liveStates
+
+    var isImporting by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf<String?>(null) }
+
+    val fontFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null || isInspection || previewStatesOverride != null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            isImporting = true
+            importError = null
+            when (val result = CustomFontManager.importFromUri(context, uri)) {
+                is CustomFontImportResult.Success -> {
+                    isImporting = false
+                    Toast.makeText(
+                        context,
+                        "Шрифт «${result.entry.displayName}» добавлен",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    onSelect(result.entry.id)
+                    onDismiss()
+                }
+                is CustomFontImportResult.Error -> {
+                    isImporting = false
+                    importError = result.message
+                }
+            }
+        }
+    }
 
     val totalDownloadedBytes = remember(downloadStates) {
         downloadStates.values.sumOf { (it as? FontDownloadState.Downloaded)?.sizeBytes ?: 0L }
+    }
+
+    val displayedOptions = remember(previewOptionsOverride, customEntries) {
+        if (previewOptionsOverride != null) {
+            previewOptionsOverride
+        } else {
+            val systemOpt = APP_FONT_OPTIONS.first()
+            val restBuiltIn = APP_FONT_OPTIONS.drop(1)
+            val customOpts = customEntries.map { it.toAppFontOption() }
+            listOf(systemOpt) + customOpts + restBuiltIn
+        }
     }
 
     Surface(
@@ -136,6 +191,78 @@ private fun FontPickerDialogContent(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            FilledTonalButton(
+                onClick = {
+                    if (!isImporting && !isInspection && previewStatesOverride == null) {
+                        importError = null
+                        fontFileLauncher.launch(arrayOf("*/*"))
+                    }
+                },
+                enabled = !isImporting,
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isImporting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Проверка файла шрифта...",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.UploadFile,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Загрузить шрифт из файла (.ttf / .otf)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = importError != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 1f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = importError.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { importError = null },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Скрыть",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(visible = totalDownloadedBytes > 0L) {
@@ -193,7 +320,7 @@ private fun FontPickerDialogContent(
                     .heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(previewOptionsOverride ?: APP_FONT_OPTIONS, key = { it.id }) { option ->
+                items(displayedOptions, key = { it.id }) { option ->
                     val downloadState = if (option.isDownloadable) {
                         downloadStates[option.id] ?: FontDownloadState.NotDownloaded
                     } else {
@@ -203,7 +330,14 @@ private fun FontPickerDialogContent(
                         downloadState is FontDownloadState.Downloaded
                     val isSelected = option.id == selectedFontId && isDownloadedOrBundled
 
-                    val previewFamily = remember(option.id, fontWeightDelta, fontVersion, downloadState, isInspection) {
+                    val previewFamily = remember(
+                        option.id,
+                        fontWeightDelta,
+                        fontVersion,
+                        customFontVersion,
+                        downloadState,
+                        isInspection
+                    ) {
                         if (isInspection) {
                             null
                         } else if (isDownloadedOrBundled && previewStatesOverride == null) {
@@ -252,9 +386,17 @@ private fun FontPickerDialogContent(
                         },
                         onDeleteClick = {
                             if (!isInspection && previewStatesOverride == null) {
-                                DownloadableFontManager.deleteDownloadedFont(context, option) {
-                                    if (selectedFontId == option.id) {
-                                        onSelect(APP_FONT_SYSTEM)
+                                if (option.isCustom) {
+                                    CustomFontManager.deleteCustomFont(context, option.id) {
+                                        if (selectedFontId == option.id) {
+                                            onSelect(APP_FONT_SYSTEM)
+                                        }
+                                    }
+                                } else {
+                                    DownloadableFontManager.deleteDownloadedFont(context, option) {
+                                        if (selectedFontId == option.id) {
+                                            onSelect(APP_FONT_SYSTEM)
+                                        }
                                     }
                                 }
                             }
@@ -433,13 +575,31 @@ private fun FontPickerRow(
                         }
                     }
                     null -> {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Выбрано",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Выбрано",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            if (option.isCustom) {
+                                IconButton(
+                                    onClick = onDeleteClick,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Удалить шрифт",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

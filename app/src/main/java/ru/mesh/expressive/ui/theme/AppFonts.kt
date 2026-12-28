@@ -30,10 +30,11 @@ data class AppFontOption(
     val resId: Int?,
     val downloadFileName: String? = null,
     val downloadUrl: String? = null,
-    val approxSizeLabel: String? = null
+    val approxSizeLabel: String? = null,
+    val isCustom: Boolean = false
 ) {
     val isDownloadable: Boolean
-        get() = resId == null && !downloadUrl.isNullOrBlank() && !downloadFileName.isNullOrBlank()
+        get() = !isCustom && resId == null && !downloadUrl.isNullOrBlank() && !downloadFileName.isNullOrBlank()
 }
 
 val APP_FONT_OPTIONS: List<AppFontOption> = listOf(
@@ -123,22 +124,32 @@ fun invalidateFontCache(fontId: String) {
 }
 
 fun findFontOption(fontId: String): AppFontOption =
-    APP_FONT_OPTIONS.firstOrNull { it.id == fontId } ?: APP_FONT_OPTIONS.first()
+    APP_FONT_OPTIONS.firstOrNull { it.id == fontId }
+        ?: CustomFontManager.findOption(fontId)
+        ?: APP_FONT_OPTIONS.first()
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 fun fontFamilyForId(fontId: String, fontWeightDelta: Int = 0): FontFamily? {
     val option = findFontOption(fontId)
     val resId = option.resId
+    val customFile = if (option.isCustom) {
+        CustomFontManager.resolveFontFile(option.id)
+    } else {
+        null
+    }
     val downloadedFile = if (resId == null && option.isDownloadable) {
         DownloadableFontManager.resolveDownloadedFile(option.id)
     } else {
         null
     }
-    if (resId == null && downloadedFile == null) return null
+    val fontFile = customFile ?: downloadedFile
+    if (resId == null && fontFile == null) return null
 
     val clampedDelta = fontWeightDelta.coerceIn(-100, 200)
     val cacheKey = "${option.id}_$clampedDelta"
-    return fontFamilyCache.getOrPut(cacheKey) {
+    fontFamilyCache[cacheKey]?.let { return it }
+
+    val built = runCatching {
         val weights = listOf(
             FontWeight.Light,
             FontWeight.Normal,
@@ -148,14 +159,18 @@ fun fontFamilyForId(fontId: String, fontWeightDelta: Int = 0): FontFamily? {
             FontWeight.ExtraBold,
             FontWeight.Black
         )
-        val isStatic = option.id in STATIC_FONT_IDS
+        val isStatic = if (option.isCustom) {
+            !CustomFontManager.isVariableFont(option.id)
+        } else {
+            option.id in STATIC_FONT_IDS
+        }
         FontFamily(
             weights.map { slotWeight ->
                 if (isStatic) {
                     if (resId != null) {
                         Font(resId = resId, weight = slotWeight)
                     } else {
-                        Font(file = downloadedFile!!, weight = slotWeight)
+                        Font(file = fontFile!!, weight = slotWeight)
                     }
                 } else {
                     val targetWght = (slotWeight.weight + clampedDelta).coerceIn(100, 900)
@@ -163,15 +178,22 @@ fun fontFamilyForId(fontId: String, fontWeightDelta: Int = 0): FontFamily? {
                     if (resId != null) {
                         Font(resId = resId, weight = slotWeight, variationSettings = settings)
                     } else {
-                        Font(file = downloadedFile!!, weight = slotWeight, variationSettings = settings)
+                        Font(file = fontFile!!, weight = slotWeight, variationSettings = settings)
                     }
                 }
             }
         )
-    }
+    }.getOrNull() ?: return null
+
+    fontFamilyCache[cacheKey] = built
+    return built
 }
 
 fun typefaceForId(context: Context, fontId: String): Typeface? {
+    if (CustomFontManager.isCustomFontId(fontId)) {
+        val customFile = CustomFontManager.getFontFile(context, fontId) ?: return null
+        return runCatching { Typeface.createFromFile(customFile) }.getOrNull()
+    }
     val option = findFontOption(fontId)
     val resId = option.resId
     if (resId != null) {

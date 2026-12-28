@@ -117,6 +117,7 @@ fun SettingsScreen(
     val bypassVpnForNetwork by viewModel.bypassVpnForNetwork.collectAsState()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
     val notifyConfig by viewModel.marksNotifyConfig.collectAsState()
+    val homeworkReminderEnabled by viewModel.homeworkReminderEnabled.collectAsState()
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val menuStyle by viewModel.menuStyle.collectAsState()
@@ -144,11 +145,21 @@ fun SettingsScreen(
     val cookieSessionLogin by viewModel.cookieSessionLogin.collectAsState()
     val customClubs by viewModel.customClubs.collectAsState()
 
+    var pendingNotifPermissionAction by remember { mutableStateOf<String?>(null) }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        val action = pendingNotifPermissionAction
+        pendingNotifPermissionAction = null
         if (granted) {
-            viewModel.updateMarksNotifyConfig(context) { it.copy(enabled = true) }
+            when (action) {
+                "HOMEWORK" -> viewModel.setHomeworkReminderEnabled(context, true)
+                "HOMEWORK_TEST" -> {
+                    viewModel.sendTestHomeworkReminder(context)
+                    Toast.makeText(context, "Напоминание о ДЗ отправлено", Toast.LENGTH_SHORT).show()
+                }
+                else -> viewModel.updateMarksNotifyConfig(context) { it.copy(enabled = true) }
+            }
         } else {
             Toast.makeText(context, "Разрешение на уведомления не выдано", Toast.LENGTH_SHORT).show()
         }
@@ -931,22 +942,24 @@ fun SettingsScreen(
                     count = 9
                 )
                 ExpressiveSegmentedCard(index = 8, count = 9, highlighted = highlightedSettingKey == "cfg_theme") {
-                    val currentFont = remember(appFontId) {
-                        ru.mesh.expressive.ui.theme.findFontOption(appFontId)
-                    }
                     val sfProHeadings by ru.mesh.expressive.ui.theme.AppFontPreferences.sfProHeadings.collectAsState()
                     val fontStates by ru.mesh.expressive.ui.theme.DownloadableFontManager.states.collectAsState()
                     val fontVersion by ru.mesh.expressive.ui.theme.DownloadableFontManager.fontVersion.collectAsState()
+                    val customFontVersion by ru.mesh.expressive.ui.theme.CustomFontManager.fontVersion.collectAsState()
                     LaunchedEffect(context) {
                         ru.mesh.expressive.ui.theme.AppFontPreferences.init(context)
                         ru.mesh.expressive.ui.theme.DownloadableFontManager.init(context)
+                        ru.mesh.expressive.ui.theme.CustomFontManager.init(context)
+                    }
+                    val currentFont = remember(appFontId, customFontVersion) {
+                        ru.mesh.expressive.ui.theme.findFontOption(appFontId)
                     }
                     val sfProOption = remember {
                         ru.mesh.expressive.ui.theme.findFontOption(ru.mesh.expressive.ui.theme.APP_FONT_SF_PRO)
                     }
                     val sfProDownloadState = fontStates[ru.mesh.expressive.ui.theme.APP_FONT_SF_PRO]
                         ?: ru.mesh.expressive.ui.theme.FontDownloadState.NotDownloaded
-                    val currentFontAvailable = remember(appFontId, fontVersion, fontStates) {
+                    val currentFontAvailable = remember(appFontId, fontVersion, customFontVersion, fontStates) {
                         ru.mesh.expressive.ui.theme.DownloadableFontManager.isFontAvailable(context, appFontId)
                     }
                     val currentFontSubtitle = if (currentFont.isDownloadable && !currentFontAvailable) {
@@ -1451,6 +1464,56 @@ fun SettingsScreen(
         } // end STUDY
 
         if (selectedSettingsTab.first == "NOTIFICATIONS") {
+        // 5.4. Section: Напоминание о ДЗ в 17:00
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSectionHeader("Напоминание о ДЗ")
+                val hwCardCount = if (homeworkReminderEnabled) 2 else 1
+                ExpressiveSegmentedCard(index = 0, count = hwCardCount, highlighted = highlightedSettingKey == "cfg_hw_notify") {
+                    SettingsToggleRow(
+                        icon = Icons.Rounded.Assignment,
+                        title = "Напоминание о ДЗ в 17:00",
+                        subtitle = "Каждый день в 17:00 присылать список предметов на завтра",
+                        isChecked = homeworkReminderEnabled,
+                        accentIcon = true,
+                        onCheckedChange = { enable ->
+                            if (enable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                                !ru.mesh.expressive.util.MarksNotificationManager.hasNotificationPermission(context)
+                            ) {
+                                pendingNotifPermissionAction = "HOMEWORK"
+                                notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.setHomeworkReminderEnabled(context, enable)
+                            }
+                        }
+                    )
+                }
+                if (homeworkReminderEnabled) {
+                    ExpressiveSegmentedCard(index = 1, count = hwCardCount) {
+                        FilledTonalButton(
+                            onClick = {
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                                    !ru.mesh.expressive.util.MarksNotificationManager.hasNotificationPermission(context)
+                                ) {
+                                    pendingNotifPermissionAction = "HOMEWORK_TEST"
+                                    notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.sendTestHomeworkReminder(context)
+                                    Toast.makeText(context, "Напоминание о ДЗ отправлено", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = PillShape,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Проверить напоминание о ДЗ")
+                        }
+                    }
+                }
+            }
+        }
+
         // 5.5. Section: Уведомления об оценках
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1466,6 +1529,7 @@ fun SettingsScreen(
                             if (enable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
                                 !ru.mesh.expressive.util.MarksNotificationManager.hasNotificationPermission(context)
                             ) {
+                                pendingNotifPermissionAction = "MARKS"
                                 notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             } else {
                                 viewModel.updateMarksNotifyConfig(context) { it.copy(enabled = enable) }

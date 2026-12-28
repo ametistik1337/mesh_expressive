@@ -16,7 +16,11 @@ class MeshApplication : Application() {
         appContext = applicationContext
         installCrashLogger()
         runCatching { ru.mesh.expressive.util.AppIconManager.ensureValidLauncherIcon(this) }
+        runCatching { ru.mesh.expressive.ui.theme.CustomFontManager.init(this) }
         val sessionManager = SessionManager(this)
+        if (sessionManager.homeworkReminderEnabled) {
+            runCatching { ru.mesh.expressive.util.HomeworkReminderManager.scheduleDailyReminder(this, sessionManager) }
+        }
         if (sessionManager.bypassVpnForNetwork) {
             bindPhysicalNetwork(this)
         }

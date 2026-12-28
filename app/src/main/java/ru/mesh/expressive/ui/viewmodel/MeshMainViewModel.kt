@@ -125,6 +125,7 @@ private val BASE_SEARCH_SETTINGS_ENTRIES = listOf(
     SearchSettingEntry("cfg_dock", "Нижняя панель (Dock)", "Стиль панели, вкладки, кнопка действия", "APPEARANCE"),
     SearchSettingEntry("cfg_drawer", "Боковое меню", "Стиль, скрытие и показ разделов меню", "APPEARANCE"),
     SearchSettingEntry("cfg_notify", "Уведомления об оценках", "Новые оценки, точки, дни рождения", "NOTIFICATIONS"),
+    SearchSettingEntry("cfg_hw_notify", "Напоминание о ДЗ в 17:00", "Список предметов с ДЗ на завтра в 17:00", "NOTIFICATIONS"),
     SearchSettingEntry("cfg_gpa", "Средний балл и округление", "Пороги оценок, цель GPA, взвешенный балл", "STUDY"),
     SearchSettingEntry("cfg_updates", "Обновления приложения", "Проверка новой версии на GitHub", "GENERAL")
 )
@@ -527,6 +528,24 @@ class MeshMainViewModel(
 
     fun sendTestMarksNotification(context: android.content.Context) {
         ru.mesh.expressive.util.MarksNotificationManager.sendTestNotification(context, sessionManager)
+    }
+
+    private val _homeworkReminderEnabled = MutableStateFlow(sessionManager.homeworkReminderEnabled)
+    val homeworkReminderEnabled: StateFlow<Boolean> = _homeworkReminderEnabled.asStateFlow()
+
+    fun setHomeworkReminderEnabled(context: android.content.Context, enabled: Boolean) {
+        sessionManager.homeworkReminderEnabled = enabled
+        _homeworkReminderEnabled.value = enabled
+        if (enabled) {
+            ru.mesh.expressive.util.HomeworkReminderManager.ensureChannel(context)
+            ru.mesh.expressive.util.HomeworkReminderManager.scheduleDailyReminder(context, sessionManager)
+        } else {
+            ru.mesh.expressive.util.HomeworkReminderManager.cancelDailyReminder(context)
+        }
+    }
+
+    fun sendTestHomeworkReminder(context: android.content.Context) {
+        ru.mesh.expressive.util.HomeworkReminderManager.sendTestReminder(context, sessionManager)
     }
 
     private val _customClubs = MutableStateFlow(sessionManager.customClubs)

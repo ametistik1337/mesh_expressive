@@ -1017,6 +1017,15 @@ class SessionManager(context: Context) {
         get() = prefs.getInt("marks_notify_interval_min", 2)
         set(value) = prefs.edit().putInt("marks_notify_interval_min", value).apply()
 
+    // --- Ежедневное напоминание о ДЗ в 17:00 ---
+    var homeworkReminderEnabled: Boolean
+        get() = prefs.getBoolean("homework_reminder_enabled", false)
+        set(value) = prefs.edit().putBoolean("homework_reminder_enabled", value).apply()
+
+    var homeworkReminderLastSentDate: String
+        get() = prefs.getString("homework_reminder_last_sent_date", "") ?: ""
+        set(value) = prefs.edit().putString("homework_reminder_last_sent_date", value).apply()
+
     var dashboardGpaScope: String
         get() = prefs.getString("dashboard_gpa_scope", "PERIOD") ?: "PERIOD"
         set(value) = prefs.edit().putString("dashboard_gpa_scope", value).apply()

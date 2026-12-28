@@ -1,6 +1,7 @@
 package ru.mesh.expressive.util
 
 import android.content.pm.PackageManager
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,13 +28,40 @@ class AppIconManagerTest {
 
     @Test
     fun `hasAnyActiveLauncherAlias recognizes MONO alias when enabled`() {
-        val states = mapOf(
-            AppIconOption.DEFAULT to PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            AppIconOption.MONO to PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            AppIconOption.MESH to PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            AppIconOption.COLLEGE to PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            AppIconOption.AUTIST1337 to PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-        )
+        val states = AppIconOption.entries.associateWith { option ->
+            if (option == AppIconOption.MONO) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+        }
         assertTrue(AppIconManager.hasAnyActiveLauncherAlias(states))
+    }
+
+    @Test
+    fun `hasAnyActiveLauncherAlias recognizes new official MESH icons when enabled`() {
+        val newIcons = listOf(
+            AppIconOption.COLLEGE_OFFICIAL,
+            AppIconOption.MESH_LIBRARY,
+            AppIconOption.MY_SCHOOL
+        )
+        newIcons.forEach { target ->
+            val states = AppIconOption.entries.associateWith { option ->
+                if (option == target) {
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                } else {
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+            }
+            assertTrue("Expected ${target.id} to be recognized as active", AppIconManager.hasAnyActiveLauncherAlias(states))
+        }
+    }
+
+    @Test
+    fun `all AppIconOption entries have unique ids, alias names, and icon resources`() {
+        val entries = AppIconOption.entries
+        assertEquals(entries.size, entries.map { it.id }.toSet().size)
+        assertEquals(entries.size, entries.map { it.aliasClassName }.toSet().size)
+        assertEquals(entries.size, entries.map { it.iconRes }.toSet().size)
     }
 }

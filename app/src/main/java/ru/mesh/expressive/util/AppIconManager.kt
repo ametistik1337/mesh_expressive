@@ -35,10 +35,31 @@ enum class AppIconOption(
     ),
     COLLEGE(
         id = "COLLEGE",
-        title = "МЭШ Колледж",
-        subtitle = "Синяя",
+        title = "Журнал МЭШ",
+        subtitle = "Тёмно-синяя",
         aliasClassName = "ru.mesh.expressive.MainActivityAliasCollege",
         iconRes = R.mipmap.ic_launcher_college
+    ),
+    COLLEGE_OFFICIAL(
+        id = "COLLEGE_OFFICIAL",
+        title = "Колледж МЭШ",
+        subtitle = "Голубая",
+        aliasClassName = "ru.mesh.expressive.MainActivityAliasCollegeOfficial",
+        iconRes = R.mipmap.ic_launcher_college_official
+    ),
+    MESH_LIBRARY(
+        id = "MESH_LIBRARY",
+        title = "Библиотека МЭШ",
+        subtitle = "Тёмно-оранжевая",
+        aliasClassName = "ru.mesh.expressive.MainActivityAliasMeshLibrary",
+        iconRes = R.mipmap.ic_launcher_mesh_library
+    ),
+    MY_SCHOOL(
+        id = "MY_SCHOOL",
+        title = "Моя школа",
+        subtitle = "ФГИС Дневник",
+        aliasClassName = "ru.mesh.expressive.MainActivityAliasMySchool",
+        iconRes = R.mipmap.ic_launcher_my_school
     ),
     AUTIST1337(
         id = "AUTIST1337",
