@@ -117,10 +117,42 @@ object DateUtils {
     private val ruFullDateRegex = Regex("^\\d{2}\\.\\d{2}\\.\\d{4}$")
     private val ruShortDateRegex = Regex("^\\d{1,2}\\.\\d{1,2}$")
     private val ordinalSuffixRegex = Regex("(\\d+)\\s*-?\\s*(?:й|я|е|ое|ая|ий|ый|ее)\\b")
-    private val romanNumeralTokenRegex = Regex("(?<=^|[\\s(\\-])(iv|iii|ii|i)(?=$|[\\s).\\-])")
+    private val romanNumeralTokenRegex = Regex("(?<=^|[\\s(\\-])(vi|v|iv|iii|ii|i)(?=$|[\\s).\\-])")
+    private val russianOrdinalWordRules = listOf(
+        Regex("(?<=^|\\s)перв(?:ый|ая|ое|ые|ого|ой|ому|ую|ым|ом|ых|ыми)(?=$|\\s)") to "1",
+        Regex("(?<=^|\\s)втор(?:ой|ая|ое|ые|ого|ому|ую|ым|ом|ых|ыми)(?=$|\\s)") to "2",
+        Regex("(?<=^|\\s)трет(?:ий|ья|ье|ьи|ьего|ьей|ьему|ью|ьим|ьем|ьих|ьими)(?=$|\\s)") to "3",
+        Regex("(?<=^|\\s)четверт(?:ый|ая|ое|ые|ого|ой|ому|ую|ым|ом|ых|ыми)(?=$|\\s)") to "4",
+        Regex("(?<=^|\\s)пят(?:ый|ая|ое|ые|ого|ой|ому|ую|ым|ом|ых|ыми)(?=$|\\s)") to "5",
+        Regex("(?<=^|\\s)шест(?:ой|ая|ое|ые|ого|ому|ую|ым|ом|ых|ыми)(?=$|\\s)") to "6"
+    )
+    private val quarterWordRegex = Regex("(?:^|[^\\p{L}])(?:четверт(?:[ьиеяюн]|(?=$|[^\\p{L}]))|четв(?=$|[^\\p{L}]))")
+    private val trimesterWordRegex = Regex("(?:^|[^\\p{L}])трим")
+    private val semesterWordRegex = Regex("(?:^|[^\\p{L}])(?:полуг|семестр|сем(?=$|[^\\p{L}]))")
+    private val moduleWordRegex = Regex("(?:^|[^\\p{L}])мод(?:ул|(?=$|[^\\p{L}]))")
+
+    internal fun isQuarterTitle(title: String): Boolean {
+        val norm = title.trim().lowercase(Locale("ru")).replace("ё", "е")
+        return norm.isNotBlank() && quarterWordRegex.containsMatchIn(norm)
+    }
+
+    internal fun isTrimesterTitle(title: String): Boolean {
+        val norm = title.trim().lowercase(Locale("ru")).replace("ё", "е")
+        return norm.isNotBlank() && trimesterWordRegex.containsMatchIn(norm)
+    }
+
+    internal fun isSemesterTitle(title: String): Boolean {
+        val norm = title.trim().lowercase(Locale("ru")).replace("ё", "е")
+        return norm.isNotBlank() && semesterWordRegex.containsMatchIn(norm)
+    }
+
+    internal fun isModuleTitle(title: String): Boolean {
+        val norm = title.trim().lowercase(Locale("ru")).replace("ё", "е")
+        return norm.isNotBlank() && moduleWordRegex.containsMatchIn(norm)
+    }
 
     private fun normalizePeriodTitle(title: String): String {
-        val base = title.trim().lowercase(Locale("ru"))
+        var base = title.trim().lowercase(Locale("ru"))
             .replace("ё", "е")
             .replace(ordinalSuffixRegex, "$1")
             .replace(romanNumeralTokenRegex) { match ->
@@ -129,6 +161,8 @@ object DateUtils {
                     "ii" -> "2"
                     "iii" -> "3"
                     "iv" -> "4"
+                    "v" -> "5"
+                    "vi" -> "6"
                     else -> match.value
                 }
             }
@@ -136,13 +170,17 @@ object DateUtils {
             .replace(Regex("\\s+"), " ")
             .trim()
         if (base.isBlank()) return ""
+        russianOrdinalWordRules.forEach { (regex, digit) ->
+            base = base.replace(regex, digit)
+        }
         return base.split(" ").joinToString(" ") { token ->
             when {
-                token.startsWith("четв") -> "четверт"
+                isQuarterTitle(token) -> "четверт"
                 token.startsWith("трим") -> "триместр"
                 token.startsWith("полуг") -> "полугод"
-                token.startsWith("сем") -> "семестр"
-                token.startsWith("мод") -> "модул"
+                token == "сем" || token.startsWith("семестр") -> "семестр"
+                token == "мод" || token.startsWith("модул") -> "модул"
+                token == "пер" || token.startsWith("период") -> "период"
                 else -> token
             }
         }
@@ -161,7 +199,7 @@ object DateUtils {
         if (na == nb) return true
         val numA = Regex("\\d+").find(na)?.value
         val numB = Regex("\\d+").find(nb)?.value
-        val stemKeywords = listOf("четверт", "триместр", "полугод", "семестр", "модул")
+        val stemKeywords = listOf("четверт", "триместр", "полугод", "семестр", "модул", "период")
         val stemA = stemKeywords.firstOrNull { na.contains(it) }
         val stemB = stemKeywords.firstOrNull { nb.contains(it) }
         return numA != null && numA == numB && stemA != null && stemA == stemB
@@ -370,18 +408,18 @@ object DateUtils {
         }
 
         if (periodMode != "AUTO") {
-            val modeKeyword = when (periodMode) {
-                "QUARTERS" -> "четв"
-                "TRIMESTERS" -> "трим"
-                "SEMESTERS" -> "полуг"
-                "MODULES" -> "мод"
+            val modeMatcher: ((String) -> Boolean)? = when (periodMode) {
+                "QUARTERS" -> ::isQuarterTitle
+                "TRIMESTERS" -> ::isTrimesterTitle
+                "SEMESTERS" -> ::isSemesterTitle
+                "MODULES" -> ::isModuleTitle
                 else -> null
             }
-            val matchingCore = if (modeKeyword != null) {
-                coreOptions.filter { it.title.lowercase().contains(modeKeyword) }
+            val matchingCore = if (modeMatcher != null) {
+                coreOptions.filter { modeMatcher(it.title) }
             } else emptyList()
-            val matchingReal = if (modeKeyword != null) {
-                fromSubjects.filterKeys { it.lowercase().contains(modeKeyword) }
+            val matchingReal = if (modeMatcher != null) {
+                fromSubjects.filterKeys { modeMatcher(it) }
             } else emptyMap()
             if (matchingReal.isNotEmpty()) {
                 val sorted = matchingReal.map { (title, range) ->
@@ -406,20 +444,26 @@ object DateUtils {
         if (fromSubjects.isNotEmpty()) {
             // Если школа отдаёт смешанные типы периодов (напр. часть предметов по четвертям/триместрам/полугодиям),
             // оставляем доминирующую систему (плюс ПА), чтобы в селекторе не слипались разные шкалы.
-            val systemKeywords = listOf("четверт", "триместр", "полугод", "модул")
-            val presentSystems = systemKeywords.filter { kw ->
-                fromSubjects.keys.any { it.lowercase().contains(kw) }
+            val systemMatchers: List<Pair<String, (String) -> Boolean>> = listOf(
+                "QUARTERS" to ::isQuarterTitle,
+                "TRIMESTERS" to ::isTrimesterTitle,
+                "SEMESTERS" to ::isSemesterTitle,
+                "MODULES" to ::isModuleTitle
+            )
+            val presentSystems = systemMatchers.filter { (_, matcher) ->
+                fromSubjects.keys.any { matcher(it) }
             }
             val filteredSubjects = if (presentSystems.size > 1) {
-                val dominantKeyword = presentSystems.maxByOrNull { kw ->
+                val dominant = presentSystems.maxByOrNull { (_, matcher) ->
                     fromSubjects.keys
-                        .filter { it.lowercase().contains(kw) }
+                        .filter { matcher(it) }
                         .maxOf { periodSubjectCounts[it] ?: 1 }
                 }
-                val droppedKeywords = presentSystems.filter { it != dominantKeyword }
+                val droppedMatchers = presentSystems
+                    .filter { it.first != dominant?.first }
+                    .map { it.second }
                 fromSubjects.filterKeys { key ->
-                    val low = key.lowercase()
-                    droppedKeywords.none { kw -> low.contains(kw) }
+                    droppedMatchers.none { matcher -> matcher(key) }
                 }
             } else {
                 fromSubjects
@@ -428,6 +472,7 @@ object DateUtils {
             val coreByTitle = coreOptions.associateBy { it.title.lowercase() }
             val sorted = filteredSubjects.map { (title, range) ->
                 val coreMatch = coreByTitle[title.lowercase()]
+                    ?: coreOptions.firstOrNull { periodTitlesMatch(it.title, title) }
                 StudyPeriodOption(
                     id = coreMatch?.id ?: title,
                     title = title,
@@ -491,7 +536,11 @@ object DateUtils {
 
         val matchingPeriod = subj.periods.firstOrNull { p ->
             periodTitlesMatch(p.title, period.title)
-        }
+        } ?: if (period.startDate.isNotBlank() && period.endDate.isNotBlank()) {
+            subj.periods.firstOrNull { p ->
+                p.startDate == period.startDate && p.endDate == period.endDate
+            }
+        } else null
 
         val periodMarksByDate = if (period.startDate.isNotBlank() && period.endDate.isNotBlank()) {
             subj.marks.filter { m ->

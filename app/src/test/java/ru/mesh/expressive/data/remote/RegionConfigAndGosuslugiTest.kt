@@ -182,7 +182,7 @@ class RegionConfigAndGosuslugiTest {
                 periodId = "1",
                 fivepointTotal = 4.5,
                 student = listOf(
-                    EpguStatSubjectItemDto(subjectId = "10", subjectName = "История", total = 4.67, fivepointTotal = 4.67)
+                    EpguStatSubjectItemDto(subjectId = "10", subjectName = "История", total = "4.67", fivepointTotal = 4.67)
                 )
             )
         )

@@ -1726,7 +1726,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                 val code = resp.code()
                 val errBody = runCatching { resp.errorBody()?.string().orEmpty() }.getOrDefault("")
                 if (code in setOf(502, 503, 504) ||
-                    (code == 500 && errBody.contains("BAD_GATEWAY", ignoreCase = true))
+                    (code == 500 && (
+                        errBody.contains("BAD_GATEWAY", ignoreCase = true) ||
+                            errBody.contains("ResourceAccessException", ignoreCase = true) ||
+                            errBody.contains("timed out", ignoreCase = true)
+                        ))
                 ) {
                     eventsFeedBackoffUntilMs = System.currentTimeMillis() + 10L * 60L * 1000L
                     ru.mesh.expressive.util.RegionDiagnosticsLog.log(
