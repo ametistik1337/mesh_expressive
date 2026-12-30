@@ -220,4 +220,83 @@ class DateUtilsTest {
         assertTrue(resolved[0].isCurrent)
         assertFalse(resolved[1].isCurrent)
     }
+
+    @Test
+    fun `quarters mode does not falsely match ordinal Chetvertyi period`() {
+        val core = listOf(
+            CorePeriodItemDTO(id = 1L, name = "Первый период", beginDate = "2026-09-01", endDate = "2026-10-16", isVacation = false),
+            CorePeriodItemDTO(id = 2L, name = "Второй период", beginDate = "2026-10-26", endDate = "2026-12-04", isVacation = false),
+            CorePeriodItemDTO(id = 3L, name = "Третий период", beginDate = "2026-12-14", endDate = "2027-02-19", isVacation = false),
+            CorePeriodItemDTO(id = 4L, name = "Четвертый период", beginDate = "2027-03-01", endDate = "2027-04-02", isVacation = false),
+            CorePeriodItemDTO(id = 5L, name = "Пятый период", beginDate = "2027-04-12", endDate = "2027-05-26", isVacation = false)
+        )
+        val summaries = listOf(
+            SubjectSummary(
+                subject = "Алгебра",
+                periods = listOf(
+                    SubjectPeriodInfo(title = "Первый период", startDate = "2026-09-01", endDate = "2026-10-16", average = 4.20),
+                    SubjectPeriodInfo(title = "Второй период", startDate = "2026-10-26", endDate = "2026-12-04", average = 4.10),
+                    SubjectPeriodInfo(title = "Третий период", startDate = "2026-12-14", endDate = "2027-02-19", average = 4.30),
+                    SubjectPeriodInfo(title = "Четвертый период", startDate = "2027-03-01", endDate = "2027-04-02", average = 0.0),
+                    SubjectPeriodInfo(title = "Пятый период", startDate = "2027-04-12", endDate = "2027-05-26", average = 0.0)
+                )
+            )
+        )
+
+        val quartersResolved = DateUtils.resolveStudyPeriods(
+            periodsSchedules = emptyList(),
+            subjectSummaries = summaries,
+            periodMode = "QUARTERS",
+            todayOverride = "2026-12-30",
+            corePeriods = core
+        )
+
+        assertEquals(listOf("1 четверть", "2 четверть", "3 четверть", "4 четверть"), quartersResolved.map { it.title })
+        assertTrue(quartersResolved[1].isCurrent)
+
+        val autoResolved = DateUtils.resolveStudyPeriods(
+            periodsSchedules = emptyList(),
+            subjectSummaries = summaries,
+            periodMode = "AUTO",
+            todayOverride = "2026-12-30",
+            corePeriods = core
+        )
+        assertEquals(
+            listOf("Первый период", "Второй период", "Третий период", "Четвертый период", "Пятый период"),
+            autoResolved.map { it.title }
+        )
+        assertTrue(autoResolved[2].isCurrent)
+    }
+
+    @Test
+    fun `auto mode keeps Chetvertyi modul and does not mistake it for quarter`() {
+        val summaries = listOf(
+            SubjectSummary(
+                subject = "Физика",
+                periods = listOf(
+                    SubjectPeriodInfo(title = "Первый модуль", startDate = "2026-09-01", endDate = "2026-10-04"),
+                    SubjectPeriodInfo(title = "Второй модуль", startDate = "2026-10-12", endDate = "2026-11-15"),
+                    SubjectPeriodInfo(title = "Третий модуль", startDate = "2026-11-23", endDate = "2026-12-30"),
+                    SubjectPeriodInfo(title = "Четвёртый модуль", startDate = "2027-01-11", endDate = "2027-02-21"),
+                    SubjectPeriodInfo(title = "Пятый модуль", startDate = "2027-03-01", endDate = "2027-04-11")
+                )
+            )
+        )
+
+        val autoResolved = DateUtils.resolveStudyPeriods(
+            periodsSchedules = emptyList(),
+            subjectSummaries = summaries,
+            periodMode = "AUTO",
+            todayOverride = "2026-12-30"
+        )
+        assertEquals(5, autoResolved.size)
+        assertTrue(autoResolved.any { it.title == "Четвёртый модуль" })
+        assertTrue(DateUtils.periodTitlesMatch("Четвёртый модуль", "4 модуль"))
+        assertTrue(DateUtils.periodTitlesMatch("Четвертый период", "4 период"))
+        assertTrue(DateUtils.periodTitlesMatch("Четвертая четверть", "4 четверть"))
+        assertFalse(DateUtils.isQuarterTitle("Четвертый период"))
+        assertFalse(DateUtils.isQuarterTitle("Четвёртый модуль"))
+        assertTrue(DateUtils.isQuarterTitle("Четвертая четверть"))
+        assertTrue(DateUtils.isQuarterTitle("4 четв."))
+    }
 }

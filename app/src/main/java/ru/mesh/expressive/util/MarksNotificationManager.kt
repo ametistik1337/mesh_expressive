@@ -231,7 +231,11 @@ object MarksNotificationManager {
                 }
             }
             if (code in setOf(502, 503, 504) ||
-                (code == 500 && body.contains("BAD_GATEWAY", ignoreCase = true))
+                (code == 500 && (
+                    body.contains("BAD_GATEWAY", ignoreCase = true) ||
+                        body.contains("ResourceAccessException", ignoreCase = true) ||
+                        body.contains("timed out", ignoreCase = true)
+                    ))
             ) {
                 notificationsSearchBackoffUntilMs = System.currentTimeMillis() + NOTIFICATIONS_SEARCH_BACKOFF_MS
                 RegionDiagnosticsLog.log(
